@@ -40,7 +40,7 @@ final class FiscalCodeReportControllerTest extends TestCase
 
     public function test_explicit_year_overrides_current_db_year(): void
     {
-        $this->pdo->exec('INSERT INTO fiscal_years (id, year, is_current) VALUES (1, 2569, 1)');
+        $this->pdo->exec('INSERT INTO fiscal_years (id, year, is_current) VALUES (1, 2569, 1), (2, 2570, 0)');
         $_GET = ['year' => '2570'];
 
         $this->assertSame(2570, $this->resolveFiscalYear());
@@ -52,6 +52,28 @@ final class FiscalCodeReportControllerTest extends TestCase
 
         $config = require __DIR__ . '/../../../config/app.php';
         $this->assertSame((int) $config['fiscal_year']['current'], $this->resolveFiscalYear());
+    }
+
+    public function test_rejects_year_not_present_in_master(): void
+    {
+        $this->pdo->exec('INSERT INTO fiscal_years (id, year, is_current) VALUES (1, 2569, 1)');
+        $_GET = ['year' => '2570'];
+
+        $this->assertFalse($this->isRequestedYearValid());
+    }
+
+    public function test_accepts_year_when_master_is_empty(): void
+    {
+        $_GET = ['year' => '2570'];
+
+        $this->assertTrue($this->isRequestedYearValid());
+    }
+
+    private function isRequestedYearValid(): bool
+    {
+        $method = new \ReflectionMethod($this->controller, 'isRequestedYearValid');
+
+        return (bool) $method->invoke($this->controller);
     }
 
     private function resolveFiscalYear(): int

@@ -13,7 +13,10 @@ const selectedYear = ref<number | undefined>(undefined)
 watch(
   yearsQuery.data,
   (years) => {
-    if (selectedYear.value !== undefined || !years?.length) return
+    if (!years?.length) return
+    const options = years.map((year) => year.year)
+    const stillAvailable = selectedYear.value !== undefined && options.includes(selectedYear.value)
+    if (stillAvailable) return
     selectedYear.value = (years.find((year) => year.is_current) ?? years[0]).year
   },
   { immediate: true },
