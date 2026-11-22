@@ -117,6 +117,16 @@ final class DisbursementService
      * to their own organization or an organization within their RBAC scope.
      * READ paths use canReadOrg (subtree-aware, Phase 10).
      */
+    private function isUniqueConflict(\PDOException $e): bool
+    {
+        if (($e->errorInfo[0] ?? '') !== '23000') {
+            return false;
+        }
+
+        // MySQL duplicate key is 1062; SQLite UNIQUE constraint is 19.
+        return in_array((int) ($e->errorInfo[1] ?? 0), [1062, 19], true);
+    }
+
     private function canAccessOrg(string $role, array $user, int $targetOrgId): bool
     {
         if ($role === 'admin') {
@@ -183,13 +193,24 @@ final class DisbursementService
             return $this->loadSession((int) $existing['id']);
         }
 
-        $id = $this->sessionRepo->insert([
-            'organization_id' => $orgId,
-            'fiscal_year' => $dto->fiscalYear,
-            'record_month' => $dto->recordMonth,
-            'record_date' => $dto->recordDate,
-            'created_by' => (int) ($user['id'] ?? 0),
-        ]);
+        try {
+            $id = $this->sessionRepo->insert([
+                'organization_id' => $orgId,
+                'fiscal_year' => $dto->fiscalYear,
+                'record_month' => $dto->recordMonth,
+                'record_date' => $dto->recordDate,
+                'created_by' => (int) ($user['id'] ?? 0),
+            ]);
+        } catch (\PDOException $e) {
+            // Two callers can race past the read above. A unique-key conflict
+            // means the other caller won; return the row it created.
+            if (!$this->isUniqueConflict($e)) {
+                throw $e;
+            }
+            $existing = $this->sessionRepo->findByOrgYearMonth($orgId, $dto->fiscalYear, $dto->recordMonth);
+
+            return $existing !== null ? $this->loadSession((int) $existing['id']) : null;
+        }
 
         return $this->loadSession($id);
     }
@@ -295,7 +316,16 @@ final class DisbursementService
             return $this->shapeRecord($existing);
         }
 
-        $id = $this->recordRepo->insert($dto->sessionId, $dto->activityId);
+        try {
+            $id = $this->recordRepo->insert($dto->sessionId, $dto->activityId);
+        } catch (\PDOException $e) {
+            if (!$this->isUniqueConflict($e)) {
+                throw $e;
+            }
+            $existing = $this->recordRepo->findBySessionAndActivity($dto->sessionId, $dto->activityId);
+
+            return $existing !== null ? $this->shapeRecord($existing) : null;
+        }
         $record = $this->recordRepo->findById($id);
         return $record !== null ? $this->shapeRecord($record) : null;
     }
