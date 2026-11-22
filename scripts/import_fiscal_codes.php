@@ -7,11 +7,16 @@
  * is reused; no second expense table is created. All rows are keyed by the
  * fiscal code, so a second run skips everything it already inserted.
  *
- * Usage: php scripts/import_fiscal_codes.php --database=NAME [--dry-run] [--verbose] [--help]
- *   --database=NAME  Required. Must end in _test, so production writes are impossible.
- *   --dry-run        Read the files, print the preflight report, write nothing.
- *   --verbose        Print row-level findings and written or skipped rows.
- *   --help           Print this message and exit.
+ * Usage: php scripts/import_fiscal_codes.php --database=NAME [--dry-run] [--verbose] [--strict] [--config=PATH] [--fiscal-year=YYYY] [--help]
+ *   --database=NAME    Required. Must end in _test, so production writes are impossible.
+ *   --dry-run          Read the files, print the preflight report, write nothing.
+ *   --verbose          Print row-level findings and written or skipped rows.
+ *   --strict           Refuse to write when any row has a finding.
+ *   --config=PATH      Optional alternate config file.
+ *   --fiscal-year=YYYY Override the configured Buddhist fiscal year (4 digits).
+ *   --help             Print this message and exit.
+ *
+ * Exit codes: 0 success, 1 usage/IO, 2 validation failure, 3 partial commit, 4 rollback.
  */
 
 declare(strict_types=1);
@@ -28,35 +33,50 @@ use PhpOffice\PhpSpreadsheet\IOFactory;
 require_once __DIR__ . '/lib/fiscal_import_preflight.php';
 require_once __DIR__ . '/lib/fiscal_import_parsers.php';
 
-$options = getopt('', ['dry-run', 'verbose', 'help', 'database::']);
+$options = getopt('', ['dry-run', 'verbose', 'strict', 'help', 'database::', 'config::', 'fiscal-year::']);
 
 if (isset($options['help'])) {
     echo "Fiscal code import script\n";
     echo "Usage: php scripts/import_fiscal_codes.php --database=NAME [OPTIONS]\n\n";
     echo "Options:\n";
-    echo "  --database=NAME  Required. Target database, must end in _test.\n";
-    echo "  --dry-run        Print a preflight report without writing.\n";
-    echo "  --verbose        Print row-level findings and written or skipped rows.\n";
-    echo "  --help           Show this help message.\n";
-    exit(0);
+    echo "  --database=NAME    Required. Target database, must end in _test.\n";
+    echo "  --dry-run          Print a preflight report without writing.\n";
+    echo "  --verbose          Print row-level findings and written or skipped rows.\n";
+    echo "  --strict           Exit 2 without writing when any row has a finding.\n";
+    echo "  --config=PATH      Optional alternate config file.\n";
+    echo "  --fiscal-year=YYYY Override configured fiscal year (4 digits).\n";
+    echo "  --help             Show this help message.\n";
+    exit(FISCAL_IMPORT_EXIT_OK);
 }
 
-$configFile = __DIR__ . '/../config/import_fiscal_codes.php';
+$configFile = is_string($options['config'] ?? null) && $options['config'] !== ''
+    ? $options['config']
+    : __DIR__ . '/../config/import_fiscal_codes.php';
 if (!is_file($configFile)) {
     fwrite(STDERR, "[ERROR] Configuration file not found: {$configFile}\n");
-    exit(1);
+    exit(FISCAL_IMPORT_EXIT_USAGE);
 }
 $config = require $configFile;
 
+if (isset($options['fiscal-year'])) {
+    $year = (string) $options['fiscal-year'];
+    if (preg_match('/^\d{4}$/D', $year) !== 1) {
+        fwrite(STDERR, "[ERROR] --fiscal-year must be a 4-digit year.\n");
+        exit(FISCAL_IMPORT_EXIT_USAGE);
+    }
+    $config['fiscal_year'] = (int) $year;
+}
+
 $isDryRun = isset($options['dry-run']);
 $isVerbose = isset($options['verbose']);
+$isStrict = isset($options['strict']);
 
 // The database name is a write boundary. Require it explicitly and reject
 // anything that is not a test database before opening a connection.
 $database = $options['database'] ?? null;
 if (!is_string($database) || $database === '' || !str_ends_with($database, '_test')) {
     fwrite(STDERR, "[ERROR] Refusing to run: --database=NAME is required and NAME must end in _test.\n");
-    exit(1);
+    exit(FISCAL_IMPORT_EXIT_USAGE);
 }
 
 // Populate $_ENV so config/database.php can be read after the guard above.
@@ -86,12 +106,12 @@ function readSheet(string $file, string $sheetName): array
 }
 
 /**
- * Existing fiscal codes, so a repeat run writes nothing.
+ * Category facts for the shared decision set. Active existing parents are reused.
  *
  * @param list<string> $codes
- * @return array<string,int> Set of codes already present.
+ * @return array<string,array{id:int,is_active:bool}>
  */
-function existingFiscalCodes(array $codes): array
+function existingCategoryContext(array $codes): array
 {
     if ($codes === []) {
         return [];
@@ -101,38 +121,14 @@ function existingFiscalCodes(array $codes): array
     foreach (array_chunk($codes, 500) as $chunk) {
         $marks = implode(',', array_fill(0, count($chunk), '?'));
         $rows = Database::query(
-            "SELECT fiscal_code FROM budget_categories WHERE fiscal_code IN ({$marks})",
+            "SELECT fiscal_code, id, is_active FROM budget_categories WHERE fiscal_code IN ({$marks})",
             $chunk
         );
         foreach ($rows as $row) {
-            $found[(string) $row['fiscal_code']] = 1;
-        }
-    }
-
-    return $found;
-}
-
-/**
- * Existing activity codes, so a repeat run writes nothing.
- *
- * @param list<string> $codes
- * @return array<string,int> Set of codes already present.
- */
-function existingActivityCodes(array $codes): array
-{
-    if ($codes === []) {
-        return [];
-    }
-
-    $found = [];
-    foreach (array_chunk($codes, 500) as $chunk) {
-        $marks = implode(',', array_fill(0, count($chunk), '?'));
-        $rows = Database::query(
-            "SELECT activity_code FROM plans WHERE activity_code IN ({$marks})",
-            $chunk
-        );
-        foreach ($rows as $row) {
-            $found[(string) $row['activity_code']] = 1;
+            $found[(string) $row['fiscal_code']] = [
+                'id' => (int) $row['id'],
+                'is_active' => (bool) $row['is_active'],
+            ];
         }
     }
 
@@ -140,19 +136,30 @@ function existingActivityCodes(array $codes): array
 }
 
 try {
+    $activitySheetRows = readSheet($config['activity_file'], $config['activity_sheet']);
+    $sourceYear = fiscalImportSourceYear($activitySheetRows);
+    if ($sourceYear !== null && $sourceYear !== (int) $config['fiscal_year']) {
+        fwrite(STDERR, sprintf(
+            "[ERROR] FISCAL_YEAR_MISMATCH: activity file year %d, configured year %d.\n",
+            $sourceYear,
+            (int) $config['fiscal_year']
+        ));
+        exit(FISCAL_IMPORT_EXIT_VALIDATION);
+    }
+
     $budget = parseBudgetRows(
         readSheet($config['budget_file'], $config['budget_sheet']),
         (string) $config['budget_file'],
         (string) $config['budget_sheet']
     );
     $activities = parseActivityRows(
-        readSheet($config['activity_file'], $config['activity_sheet']),
+        $activitySheetRows,
         (string) $config['activity_file'],
         (string) $config['activity_sheet']
     );
 } catch (Throwable $e) {
     fwrite(STDERR, '[ERROR] ' . $e->getMessage() . "\n");
-    exit(1);
+    exit(FISCAL_IMPORT_EXIT_USAGE);
 }
 
 $parents = $budget['parents'];
@@ -160,20 +167,23 @@ $children = $budget['children'];
 
 if ($isDryRun) {
     try {
-        $existingCategories = existingFiscalCodes(array_merge(
+        $existingCategories = existingCategoryContext(array_merge(
             array_keys($parents),
             array_keys($children)
         ));
-        $existingActivities = existingActivityCodes(array_keys($activities['map']));
+        $existingActivities = findExistingActivities(
+            Database::getInstance(),
+            array_keys($activities['map']),
+            (int) $config['fiscal_year']
+        );
     } catch (Throwable $e) {
         fwrite(STDERR, '[ERROR] ' . $e->getMessage() . "\n");
-        exit(1);
+        exit(FISCAL_IMPORT_EXIT_USAGE);
     }
 
-    $report = buildFiscalImportPreflightReport(
+    $report = buildFiscalImportDecisions(
         array_merge($budget['report_rows'], $activities['report_rows']),
-        $existingCategories,
-        $existingActivities,
+        ['categories' => $existingCategories, 'activities' => $existingActivities],
         $config
     );
 
@@ -204,12 +214,14 @@ if ($isDryRun) {
         }
     }
     echo "[DRY-RUN] ไม่มีการเขียนข้อมูล\n";
-    exit(0);
+    exit($report['summary']['finding_count'] > 0
+        ? FISCAL_IMPORT_EXIT_VALIDATION
+        : FISCAL_IMPORT_EXIT_OK);
 }
 
 echo sprintf(
     "Read %d rows: %d parents, %d children, %d activities.\n",
-    count($parents) + count($children),
+    count($parents) + count($children) + count($activities['map']),
     count($parents),
     count($children),
     count($activities['map'])
@@ -222,118 +234,133 @@ $stats = [
     'categories_skipped' => 0,
     'activities_skipped' => 0,
     'errors' => 0,
+    'findings' => [],
 ];
 
-$stats['errors'] = countParserRejections($budget['report_rows'], $activities['report_rows']);
-
-Database::beginTransaction();
-
 try {
-    $existingCategories = existingFiscalCodes(array_merge(
+    $existingCategories = existingCategoryContext(array_merge(
         array_keys($parents),
         array_keys($children)
     ));
-    $existingActivities = existingActivityCodes(array_keys($activities['map']));
+    $existingActivities = findExistingActivities(
+        Database::getInstance(),
+        array_keys($activities['map']),
+        (int) $config['fiscal_year']
+    );
+} catch (Throwable $e) {
+    fwrite(STDERR, '[ERROR] ' . $e->getMessage() . "\n");
+    exit(FISCAL_IMPORT_EXIT_USAGE);
+}
 
-    // Insert parents first so every child can resolve its parent id.
-    $parentIds = [];
-    foreach ($existingCategories as $code => $unused) {
-        if (isset($parents[$code])) {
-            $row = Database::queryOne(
-                'SELECT id FROM budget_categories WHERE fiscal_code = ?',
-                [$code]
-            );
-            if ($row !== null) {
-                $parentIds[$code] = (int) $row['id'];
-            }
-        }
+$decisions = buildFiscalImportDecisions(
+    array_merge($budget['report_rows'], $activities['report_rows']),
+    ['categories' => $existingCategories, 'activities' => $existingActivities],
+    $config
+);
+$stats['findings'] = $decisions['findings'];
+$stats['errors'] = count($decisions['findings']);
+
+if ($isStrict && $stats['errors'] > 0) {
+    foreach ($decisions['findings'] as $finding) {
+        fwrite(STDERR, sprintf(
+            "[ERROR] %s %s row %d: %s\n",
+            $finding['reason_code'],
+            $finding['code'],
+            $finding['row_number'],
+            $finding['message']
+        ));
     }
+    exit(FISCAL_IMPORT_EXIT_VALIDATION);
+}
 
-    foreach ($parents as $code => $name) {
-        if (isset($existingCategories[$code])) {
-            $stats['categories_skipped']++;
-            if ($isVerbose) {
-                echo "SKIP category {$code}\n";
-            }
-            continue;
-        }
+// Parents must be inserted before children so every child resolves its id.
+$inserts = array_filter(
+    $decisions['planned_rows'],
+    static fn (array $row): bool => $row['action'] === 'insert'
+);
+usort($inserts, static function (array $a, array $b): int {
+    $rank = ['parent' => 0, 'child' => 1, 'activity' => 2];
 
-        $id = Database::insert('budget_categories', [
-            'code' => $code,
-            'name_th' => $name,
-            'fiscal_code' => $code,
-            'level' => 0,
-        ]);
-        $parentIds[$code] = $id;
-        $stats['parents_written']++;
-        if ($isVerbose) {
-            echo "INSERT parent {$code}\n";
-        }
-    }
+    return ($rank[$a['kind']] ?? 9) <=> ($rank[$b['kind']] ?? 9);
+});
 
-    foreach ($children as $code => $name) {
-        if (isset($existingCategories[$code])) {
-            $stats['categories_skipped']++;
-            if ($isVerbose) {
-                echo "SKIP category {$code}\n";
-            }
-            continue;
-        }
-
-        $parentCode = FiscalCode::parent13($code);
-        if (!isset($parentIds[$parentCode])) {
-            $stats['errors']++;
-            fwrite(STDERR, "[ERROR] No parent row for child {$code}\n");
-            continue;
-        }
-
-        Database::insert('budget_categories', [
-            'code' => $code,
-            'name_th' => $name,
-            'fiscal_code' => $code,
-            'fiscal_code_parent' => $parentCode,
-            'expense_cat_code' => FiscalCode::expenseCategory($code),
-            'parent_id' => $parentIds[$parentCode],
-            'level' => 1,
-        ]);
-        $stats['children_written']++;
-        if ($isVerbose) {
-            echo "INSERT child {$code}\n";
-        }
-    }
-
+Database::beginTransaction();
+try {
+    $parentIds = $existingCategories;
     $sortOrder = 0;
-    foreach ($activities['map'] as $code => $name) {
-        if (isset($existingActivities[$code])) {
-            $stats['activities_skipped']++;
-            if ($isVerbose) {
-                echo "SKIP activity {$code}\n";
-            }
+    foreach ($inserts as $row) {
+        $kind = $row['kind'];
+        $code = $row['code'];
+        $name = $row['name'];
+
+        if ($kind === 'parent') {
+            $id = Database::insert('budget_categories', [
+                'code' => $code,
+                'name_th' => $name,
+                'fiscal_code' => $code,
+                'level' => 0,
+            ]);
+            $parentIds[$code] = ['id' => $id, 'is_active' => true];
+            $stats['parents_written']++;
+        } elseif ($kind === 'child') {
+            $parentCode = $row['parent_code'];
+            Database::insert('budget_categories', [
+                'code' => $code,
+                'name_th' => $name,
+                'fiscal_code' => $code,
+                'fiscal_code_parent' => $parentCode,
+                'expense_cat_code' => FiscalCode::expenseCategory($code),
+                'parent_id' => $parentIds[$parentCode]['id'],
+                'level' => 1,
+            ]);
+            $stats['children_written']++;
+        } elseif ($kind === 'activity') {
+            Database::insert('plans', [
+                'activity_code' => $code,
+                'name_th' => $name,
+                'code' => $code,
+                'fiscal_year' => (int) $config['fiscal_year'],
+                'budget_type_id' => null,
+                'sort_order' => $sortOrder,
+            ]);
+            $sortOrder++;
+            $stats['activities_written']++;
+        }
+        if ($isVerbose) {
+            echo "INSERT {$kind} {$code}\n";
+        }
+    }
+
+    foreach ($decisions['planned_rows'] as $row) {
+        if ($row['action'] !== 'skip') {
             continue;
         }
-
-        Database::insert('plans', [
-            'activity_code' => $code,
-            'name_th' => $name,
-            'code' => $code,
-            'fiscal_year' => $config['fiscal_year'],
-            'budget_type_id' => null,
-            'sort_order' => $sortOrder,
-        ]);
-        $sortOrder++;
-        $stats['activities_written']++;
-        if ($isVerbose) {
-            echo "INSERT activity {$code}\n";
+        if ($row['kind'] === 'activity') {
+            $stats['activities_skipped']++;
+        } else {
+            $stats['categories_skipped']++;
         }
+        if ($isVerbose) {
+            echo "SKIP {$row['kind']} {$row['code']}\n";
+        }
+    }
+    foreach ($decisions['findings'] as $finding) {
+        fwrite(STDERR, sprintf(
+            "[ERROR] %s %s row %d: %s\n",
+            $finding['reason_code'],
+            $finding['code'],
+            $finding['row_number'],
+            $finding['message']
+        ));
     }
 
     Database::commit();
 } catch (Throwable $e) {
     Database::rollback();
     fwrite(STDERR, '[ERROR] Import failed, all writes rolled back: ' . $e->getMessage() . "\n");
-    exit(1);
+    exit(FISCAL_IMPORT_EXIT_ROLLBACK);
 }
 
 echo buildFiscalImportSummary($stats) . "\n";
 
-exit($stats['errors'] > 0 ? 1 : 0);
+exit($stats['errors'] > 0 ? FISCAL_IMPORT_EXIT_PARTIAL : FISCAL_IMPORT_EXIT_OK);
