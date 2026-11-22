@@ -26,8 +26,10 @@ class StubRequestRepo extends BudgetRequestRepository
     public ?array $insertCalledWith = null;
     public ?array $lastUpdateData = null;
     public bool $deleteCalled = false;
+    public bool $deleteWhereStatusCalled = false;
     private ?array $findByIdReturn;
     private bool $updateWhereStatusResult = true;
+    private bool $deleteWhereStatusResult = true;
 
     public function __construct(?array $findByIdReturn = []) {
         $this->findByIdReturn = $findByIdReturn;
@@ -35,6 +37,10 @@ class StubRequestRepo extends BudgetRequestRepository
 
     public function setUpdateWhereStatusResult(bool $result): void {
         $this->updateWhereStatusResult = $result;
+    }
+
+    public function setDeleteWhereStatusResult(bool $result): void {
+        $this->deleteWhereStatusResult = $result;
     }
 
     public function findById(int $id): ?array { $this->lastFindById = ['id' => $id]; return $this->findByIdReturn; }
@@ -45,6 +51,10 @@ class StubRequestRepo extends BudgetRequestRepository
         return $this->updateWhereStatusResult;
     }
     public function delete(int $id): bool { $this->deleteCalled = true; return true; }
+    public function deleteWhereStatus(int $id, string $expectedStatus): bool {
+        $this->deleteWhereStatusCalled = true;
+        return $this->deleteWhereStatusResult;
+    }
     public function findAll(array $filters, int $limit, int $offset): array { return []; }
     public function count(array $filters): int { return 0; }
 }
@@ -90,6 +100,9 @@ class BudgetRequestServiceTest extends TestCase
              CREATE TABLE user_access_grants (
                 id INTEGER PRIMARY KEY, user_id INTEGER, role_id INTEGER,
                 scope_type TEXT, scope_ref_id INTEGER, is_active INTEGER DEFAULT 1
+             );
+             CREATE TABLE activity_logs (
+                id INTEGER PRIMARY KEY, user_id INTEGER, action TEXT, details TEXT
              );"
         );
         Database::setInstance($pdo);
@@ -282,7 +295,30 @@ class BudgetRequestServiceTest extends TestCase
         [$service, $reqRepo, , $approvalRepo] = $this->makeService(['id' => 1, 'created_by' => 5, 'request_status' => 'draft']);
 
         $this->assertTrue($service->delete(5, 'staff', 1));
-        $this->assertTrue($reqRepo->deleteCalled);
-        $this->assertSame('deleted', $approvalRepo->logs[0]['action']);
+        $this->assertTrue($reqRepo->deleteWhereStatusCalled);
+        $this->assertSame([], $approvalRepo->logs);
+        $logs = Database::query('SELECT action, details FROM activity_logs');
+        $this->assertCount(1, $logs);
+        $this->assertSame('request.deleted', $logs[0]['action']);
+    }
+
+    /** @test */
+    public function update_rollbackswhen_status_changed_between_read_and_write(): void
+    {
+        [$service, $reqRepo, , $approvalRepo] = $this->makeService(['id' => 1, 'created_by' => 5, 'request_status' => 'draft']);
+        $reqRepo->setUpdateWhereStatusResult(false);
+
+        $this->assertFalse($service->update(5, 'staff', 1, new UpdateBudgetRequestDto(requestTitle: 'Updated')));
+        $this->assertSame([], $approvalRepo->logs);
+    }
+
+    /** @test */
+    public function delete_rollbackswhen_status_changed_between_read_and_write(): void
+    {
+        [$service, $reqRepo] = $this->makeService(['id' => 1, 'created_by' => 5, 'request_status' => 'draft', 'request_title' => 'T']);
+        $reqRepo->setDeleteWhereStatusResult(false);
+
+        $this->assertFalse($service->delete(5, 'staff', 1));
+        $this->assertSame([], Database::query('SELECT * FROM activity_logs'));
     }
 }

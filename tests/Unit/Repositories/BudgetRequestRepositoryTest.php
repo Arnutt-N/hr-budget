@@ -83,11 +83,22 @@ final class BudgetRequestRepositoryTest extends TestCase
 
         $ok = $this->repo->updateWhereStatus($id, 'draft', [
             'request_status' => 'pending',
-            'org_id' => 999,
+            'not_a_column' => 999,
         ]);
 
         $this->assertTrue($ok);
         $row = Database::queryOne('SELECT * FROM budget_requests WHERE id = ?', [$id]);
         $this->assertSame(1, (int) $row['org_id'], 'whitelist must not apply columns it does not name');
+    }
+
+    public function test_delete_where_status_only_deletes_matching_status(): void
+    {
+        $id = $this->makeRequest('draft');
+
+        $this->assertFalse($this->repo->deleteWhereStatus($id, 'pending'));
+        $this->assertNotNull(Database::queryOne('SELECT id FROM budget_requests WHERE id = ?', [$id]));
+
+        $this->assertTrue($this->repo->deleteWhereStatus($id, 'draft'));
+        $this->assertNull(Database::queryOne('SELECT id FROM budget_requests WHERE id = ?', [$id]));
     }
 }
