@@ -76,7 +76,7 @@ class BudgetCategoryRepository
     {
         $allowed = ['code', 'name_th', 'name_en', 'description', 'parent_id',
             'level', 'sort_order', 'is_active', 'is_plan', 'plan_name',
-            'fiscal_code', 'expense_cat_code'];
+            'fiscal_code', 'fiscal_code_parent', 'expense_cat_code'];
         $updateData = [];
         foreach ($allowed as $field) {
             if (array_key_exists($field, $data)) {

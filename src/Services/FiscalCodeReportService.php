@@ -25,9 +25,10 @@ final class FiscalCodeReportService
                     COUNT(bc.id) AS count,
                     COALESCE(MAX(a.allocated_pba), 0) AS allocated_pba
                FROM expense_types e
-               JOIN budget_categories bc
+               LEFT JOIN budget_categories bc
                  ON bc.expense_cat_code = e.fiscal_code
                 AND LENGTH(bc.fiscal_code) = 20
+                AND bc.is_active = 1
                LEFT JOIN (
                     SELECT expense_type_id, SUM(COALESCE(allocated_pba, 0)) AS allocated_pba
                       FROM budget_line_items bli
@@ -37,7 +38,6 @@ final class FiscalCodeReportService
                      GROUP BY bli.expense_type_id
                 ) a ON a.expense_type_id = e.id
               WHERE e.is_active = 1
-                AND bc.is_active = 1
               GROUP BY e.fiscal_code, e.name_th
               ORDER BY e.fiscal_code",
             array_merge([$fiscalYear], $scope['params'])

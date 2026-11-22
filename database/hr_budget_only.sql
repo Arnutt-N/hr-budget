@@ -2687,3 +2687,93 @@ USE `hr_budget`;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
 -- Dump completed on 2026-08-31  0:56:17
+
+-- Fiscal P2 columns (migrations 094-096). Guarded so re-importing an older
+-- snapshot or a database that already has the columns stays idempotent.
+SET @has_fiscal_expense = (
+    SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'expense_types'
+      AND COLUMN_NAME = 'fiscal_code'
+);
+SET @ddl = IF(@has_fiscal_expense = 0,
+    "ALTER TABLE expense_types ADD COLUMN fiscal_code CHAR(3) NULL AFTER id",
+    "DO 0");
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @has_category_fiscal = (
+    SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'budget_categories'
+      AND COLUMN_NAME = 'fiscal_code'
+);
+SET @ddl = IF(@has_category_fiscal = 0,
+    "ALTER TABLE budget_categories
+        ADD COLUMN fiscal_code CHAR(20) NULL,
+        ADD COLUMN fiscal_code_parent CHAR(13) NULL,
+        ADD COLUMN activity_code CHAR(17) NULL,
+        ADD COLUMN expense_cat_code CHAR(3) NULL",
+    "DO 0");
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @has_plan_activity = (
+    SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'plans'
+      AND COLUMN_NAME = 'activity_code'
+);
+SET @ddl = IF(@has_plan_activity = 0,
+    "ALTER TABLE plans ADD COLUMN activity_code CHAR(17) NULL",
+    "DO 0");
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+-- Same keys as migrations 094/095. Guarded by index name, not column name,
+-- because snapshots created after the columns exist still need the keys.
+SET @has_et_fiscal_key = (
+    SELECT COUNT(*) FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'expense_types'
+      AND INDEX_NAME = 'uk_expense_types_fiscal_code'
+);
+SET @ddl = IF(@has_et_fiscal_key = 0,
+    "ALTER TABLE expense_types ADD UNIQUE KEY uk_expense_types_fiscal_code (fiscal_code)",
+    "DO 0");
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @has_bc_fiscal_key = (
+    SELECT COUNT(*) FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'budget_categories'
+      AND INDEX_NAME = 'uk_fiscal_code'
+);
+SET @ddl = IF(@has_bc_fiscal_key = 0,
+    "ALTER TABLE budget_categories
+        ADD UNIQUE KEY uk_fiscal_code (fiscal_code),
+        ADD KEY idx_fiscal_parent (fiscal_code_parent),
+        ADD KEY idx_activity_code (activity_code),
+        ADD KEY idx_expense_cat (expense_cat_code)",
+    "DO 0");
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @has_plan_activity_key = (
+    SELECT COUNT(*) FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'plans'
+      AND INDEX_NAME = 'idx_activity_code'
+);
+SET @ddl = IF(@has_plan_activity_key = 0,
+    "ALTER TABLE plans ADD KEY idx_activity_code (activity_code)",
+    "DO 0");
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
