@@ -68,48 +68,62 @@ $expected = [
     'ET-8d6b' => 'งบเงินอุดหนุน',
 ];
 
-$updated = 0;
-$already = 0;
-$missing = 0;
+$inTransaction = false;
 
 try {
+    // Preflight every code before writing so a missing row or a deliberate
+    // rename cannot leave the repair half-applied.
+    $rows = [];
+    $missing = [];
+    $conflicts = [];
     foreach ($expected as $code => $cleanName) {
-        $row = Database::queryOne(
-            'SELECT name_th FROM expense_types WHERE code = ?',
-            [$code]
-        );
-
+        $row = Database::queryOne('SELECT name_th FROM expense_types WHERE code = ?', [$code]);
         if ($row === null) {
-            echo "  [missing] {$code} not found — skipped\n";
-            $missing++;
+            $missing[] = $code;
             continue;
         }
-
-        if ($row['name_th'] === $cleanName) {
-            echo "  [ok]      {$code} already correct — {$cleanName}\n";
-            $already++;
+        $name = (string) $row['name_th'];
+        if ($name !== $cleanName && trim($name, '?') !== '') {
+            $conflicts[$code] = $name;
             continue;
         }
-
-        $affected = Database::update(
-            'expense_types',
-            ['name_th' => $cleanName],
-            'code = ?',
-            [$code]
-        );
-
-        if ($affected > 0) {
-            echo "  [fixed]   {$code} → {$cleanName}\n";
-            $updated++;
-        } else {
-            echo "  [ok]      {$code} already correct\n";
-            $already++;
-        }
+        $rows[$code] = $name === $cleanName ? null : $cleanName;
     }
 
-    echo "\nSummary: {$updated} updated, {$already} already correct, {$missing} missing\n";
+    foreach ($missing as $code) {
+        echo "  [missing] {$code} not found\n";
+    }
+    foreach ($conflicts as $code => $name) {
+        echo "  [conflict] {$code} has a different name; left unchanged\n";
+    }
+    if ($missing !== [] || $conflicts !== []) {
+        fwrite(STDERR, "Repair aborted: resolve missing or conflicting rows first.\n");
+        exit(1);
+    }
+
+    $updated = 0;
+    $already = 0;
+    $inTransaction = true;
+    Database::beginTransaction();
+    foreach ($rows as $code => $cleanName) {
+        if ($cleanName === null) {
+            $already++;
+            continue;
+        }
+        Database::update('expense_types', ['name_th' => $cleanName], 'code = ?', [$code]);
+        echo "  [fixed]   {$code} → {$cleanName}\n";
+        $updated++;
+    }
+    Database::commit();
+    $inTransaction = false;
+
+    echo "\nSummary: {$updated} updated, {$already} already correct\n";
     exit(0);
 } catch (Throwable $e) {
+    if ($inTransaction) {
+        Database::rollback();
+    }
+
     fwrite(STDERR, "Error: " . $e->getMessage() . "\n");
     exit(1);
 }
