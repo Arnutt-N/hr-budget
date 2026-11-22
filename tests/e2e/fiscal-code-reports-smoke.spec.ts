@@ -2,6 +2,12 @@ import { expect, test, type Page, type Request } from '@playwright/test'
 
 const ADMIN_EMAIL = 'admin@moj.go.th'
 const ADMIN_PASSWORD = 'admin123'
+// Seeded by tests/e2e/fixtures/fiscal-code-reports.sql; distinct so a wrong-year
+// API response cannot make the smoke pass.
+const FIXTURE_AMOUNTS: Record<number, number> = {
+  2569: Number(process.env.SMOKE_AMOUNT_2569 ?? '150'),
+  2570: Number(process.env.SMOKE_AMOUNT_2570 ?? '275'),
+}
 
 const baseUrl = new URL(process.env.BASE_URL || 'http://localhost:5174')
 const appPrefix = baseUrl.pathname.replace(/\/$/, '').replace(/\/app$/, '') + '/app'
@@ -50,7 +56,7 @@ test('fiscal code report smoke', async ({ page }) => {
 
   await page.goto(`${appPrefix}/fiscal-code-reports`)
   await expect(page.getByRole('heading', { name: 'รหัสงบประมาณ' })).toBeVisible()
-  await expect.poll(() => requests.length).toBe(5)
+  await expect.poll(() => new Set(requests.map(fiscalReportPath)).size).toBe(5)
   await expect(page.getByText(`ประจำปีงบ พ.ศ. ${currentYear}`)).toBeVisible()
 
   const byPath = new Map<string, URL>()
@@ -80,6 +86,14 @@ test('fiscal code report smoke', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'รหัสลูกต่อรหัสแม่' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'รหัสลูกตามหน่วยงาน' })).toBeVisible()
   await expect(page.getByText('ไม่กรองตามปี').first()).toBeVisible()
+
+  const initialResponse = await page.request.get(
+    apiPath('/api/v1/reports/fiscal-codes/by-expense-category'),
+  )
+  expect(initialResponse.status()).toBe(200)
+  const initialRows = (await initialResponse.json()).data as { code: string; allocated_pba: string }[]
+  const initialAmount = Number(initialRows.find((row) => row.code === '010')?.allocated_pba)
+  expect(initialAmount, 'initial-year API must return the 2569 fixture amount').toBe(FIXTURE_AMOUNTS[2569])
 
   const targetYear =
     years.find(({ year, is_current }) => year === 2569 && !is_current)?.year ??
@@ -111,7 +125,8 @@ test('fiscal code report smoke', async ({ page }) => {
   expect(allocationRow, 'no expense row with a valid code').toBeDefined()
   const apiAmount = Number(allocationRow!.allocated_pba)
   expect(Number.isFinite(apiAmount)).toBe(true)
-  expect(apiAmount, 'target-year allocation seed should be nonzero').toBeGreaterThan(0)
+  const expectedAmountValue = FIXTURE_AMOUNTS[targetYear]
+  expect(apiAmount, 'API must return the target-year fixture amount').toBe(expectedAmountValue)
   // Format in the browser so ICU data matches the Vue page's formatter.
   const expectedAmount = await page.evaluate(
     (amount) => new Intl.NumberFormat('th-TH', { style: 'currency', currency: 'THB' }).format(amount),
