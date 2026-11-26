@@ -97,7 +97,7 @@ class Database
             }
         }
         
-        $stmt->execute($params);
+        self::executeTyped($stmt, $params);
         return $stmt->fetchAll();
     }
 
@@ -107,9 +107,26 @@ class Database
     public static function queryOne(string $sql, array $params = []): ?array
     {
         $stmt = self::getInstance()->prepare($sql);
-        $stmt->execute($params);
+        self::executeTyped($stmt, $params);
         $result = $stmt->fetch();
         return $result ?: null;
+    }
+
+    /** Bind with native prepares in mind: execute() binds every value as a string. */
+    private static function executeTyped(\PDOStatement $stmt, array $params): void
+    {
+        $index = 0;
+        foreach ($params as $key => $value) {
+            $index++;
+            $type = match (true) {
+                $value === null => PDO::PARAM_NULL,
+                is_bool($value) => PDO::PARAM_BOOL,
+                is_int($value) => PDO::PARAM_INT,
+                default => PDO::PARAM_STR,
+            };
+            $stmt->bindValue(is_int($key) ? $index : $key, $value, $type);
+        }
+        $stmt->execute();
     }
 
     /**

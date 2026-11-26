@@ -29,7 +29,7 @@ final class AccessGrantController
             ApiResponse::forbidden('ไม่มีสิทธิ์จัดการผู้ใช้');
             return;
         }
-        ApiResponse::ok($this->service->listForUser((int) $userId));
+        ApiResponse::ok($this->service->listForUser($user, (int) $userId));
     }
 
     public function create(string $userId): void

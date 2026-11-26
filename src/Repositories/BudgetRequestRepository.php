@@ -96,12 +96,25 @@ class BudgetRequestRepository
             return false;
         }
 
-        return Database::update(
+        $matches = Database::queryOne(
+            'SELECT id FROM budget_requests WHERE id = ? AND request_status = ?',
+            [$id, $expectedStatus]
+        );
+        if ($matches === null) {
+            return false;
+        }
+
+        Database::update(
             'budget_requests',
             $updateData,
             'id = ? AND request_status = ?',
             [$id, $expectedStatus],
-        ) > 0;
+        );
+
+        // MySQL reports changed rows by default, so rowCount() would be 0 for
+        // an update whose values already matched. The guarded row was present
+        // above, so the transition succeeded regardless of changed-row count.
+        return true;
     }
 
     /** Atomic delete: only when the request still has the expected status. */

@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Core\Database;
 use App\Dtos\ApprovalActionDto;
 use App\Dtos\BudgetRequestListQueryDto;
+use App\Dtos\BudgetRequestItemDto;
 use App\Dtos\CreateBudgetRequestDto;
 use App\Dtos\UpdateBudgetRequestDto;
 use App\Repositories\BudgetRequestApprovalRepository;
@@ -74,6 +75,10 @@ final class BudgetRequestService
      */
     public function create(int $userId, CreateBudgetRequestDto $dto): ?int
     {
+        if (!$this->canWriteOrg($userId, 'staff', $dto->orgId)) {
+            return null;
+        }
+
         $totalAmount = '0';
         $itemRows = [];
         foreach ($dto->items as $item) {
@@ -132,6 +137,17 @@ final class BudgetRequestService
         return $request;
     }
 
+    /** True when the caller may place a request in the given organization. */
+    private function canWriteOrg(int $userId, string $role, ?int $orgId): bool
+    {
+        if ($orgId === null || $role === 'admin') {
+            return true;
+        }
+        $scope = $this->scopeResolver->resolve(['id' => $userId, 'role' => $role]);
+
+        return $scope['hasAll'] || in_array($orgId, $scope['orgIds'], true);
+    }
+
     /**
      * Additive READ visibility for a single request, consistent with list().
      *
@@ -179,6 +195,9 @@ final class BudgetRequestService
             $updateData['fiscal_year'] = $dto->fiscalYear;
         }
         if ($dto->orgId !== null) {
+            if (!$this->canWriteOrg($userId, $role, $dto->orgId)) {
+                return false;
+            }
             $updateData['org_id'] = $dto->orgId;
         }
 

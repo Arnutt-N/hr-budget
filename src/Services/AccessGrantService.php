@@ -19,10 +19,23 @@ final class AccessGrantService
         private readonly AccessScopeResolver $resolver = new AccessScopeResolver(),
     ) {}
 
-    /** @return array<int,array> */
-    public function listForUser(int $targetUserId): array
+    /**
+     * @param array<string,mixed> $actor
+     * @return array<int,array>
+     */
+    public function listForUser(array $actor, int $targetUserId): array
     {
-        return $this->grants->findByUser($targetUserId);
+        $scope = $this->resolver->resolve($actor);
+        $targetGrants = $this->grants->findByUser($targetUserId);
+        if ($scope['hasAll']) {
+            return $targetGrants;
+        }
+
+        return array_values(array_filter(
+            $targetGrants,
+            static fn (array $grant): bool => $grant['scope_type'] === 'organization'
+                && in_array((int) $grant['scope_ref_id'], $scope['orgIds'], true)
+        ));
     }
 
     /**

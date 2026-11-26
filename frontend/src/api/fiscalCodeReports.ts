@@ -57,6 +57,7 @@ function firstStringCode(raw: WireFiscalCodeRow): string {
   for (const key of ['code', 'activity_code', 'parent_code', 'agency_code'] as const) {
     if (typeof raw[key] === 'string' && raw[key] !== '') return raw[key] as string
   }
+  if (raw.code === null) return '(unmapped)'
   throw new Error(INVALID_ROW)
 }
 

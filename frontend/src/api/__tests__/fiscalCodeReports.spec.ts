@@ -118,6 +118,26 @@ describe('fetchFiscalCodeReport boundary normalization', () => {
     ).rejects.toThrow('ข้อมูลรายงานรหัสงบประมาณไม่ถูกต้อง')
   })
 
+  test('keeps unmapped expense rows instead of failing the whole report', async () => {
+    stubFetch(200, {
+      success: true,
+      data: [
+        { code: null, name_th: 'หมวดที่ยังไม่มีรหัส', count: 2, allocated_pba: '125.50' },
+        { code: 'E1', name_th: 'หมวดปกติ', count: 1, allocated_pba: 10 },
+      ],
+    })
+    const rows = await fetchFiscalCodeReport({
+      path: `${BASE}/by-expense-category`,
+      hasAllocation: true,
+      year: 2569,
+    })
+    expect(rows).toHaveLength(2)
+    expect(rows[0].code).toBe('(unmapped)')
+    expect(rows[0].name_th).toBe('หมวดที่ยังไม่มีรหัส')
+    expect((rows[0] as { allocated_pba: number }).allocated_pba).toBe(125.5)
+    expect(rows[1].code).toBe('E1')
+  })
+
   test('rejects a row with no string code', async () => {
     stubFetch(200, { success: true, data: [{ name_th: 'ไม่มีรหัส', count: 1 }] })
     await expect(

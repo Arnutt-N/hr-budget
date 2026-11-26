@@ -91,6 +91,16 @@ final class BudgetRequestRepositoryTest extends TestCase
         $this->assertSame(1, (int) $row['org_id'], 'whitelist must not apply columns it does not name');
     }
 
+    /** @test */
+    public function update_where_status_succeeds_when_values_are_unchanged(): void
+    {
+        $id = $this->makeRequest('draft');
+
+        $ok = $this->repo->updateWhereStatus($id, 'draft', ['request_title' => 'คำขอทดสอบ']);
+
+        $this->assertTrue($ok);
+    }
+
     public function test_delete_where_status_only_deletes_matching_status(): void
     {
         $id = $this->makeRequest('draft');

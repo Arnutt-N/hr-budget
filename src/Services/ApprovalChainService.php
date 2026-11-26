@@ -63,12 +63,31 @@ final class ApprovalChainService
             if ($decision === 'approve' && (int) ($req['created_by'] ?? 0) === (int) ($actor['id'] ?? 0)) {
                 return ['ok' => false, 'error' => 'forbidden_self_approve'];
             }
-            if (!$this->grants->userHasActiveRole((int) ($actor['id'] ?? 0), $cfg['role_code'])) {
+            $actorId = (int) ($actor['id'] ?? 0);
+            $orgId = $req['org_id'] !== null ? (int) $req['org_id'] : null;
+            $roleGrants = array_filter(
+                $this->grants->findActiveByUser($actorId),
+                static fn (array $g): bool => ($g['role_code'] ?? null) === $cfg['role_code']
+            );
+            if ($roleGrants === []) {
                 return ['ok' => false, 'error' => 'forbidden_wrong_level_role'];
             }
-            $scope = $this->resolver->resolve($actor);
-            $orgId = $req['org_id'] !== null ? (int) $req['org_id'] : null;
-            if (!$scope['hasAll'] && ($orgId === null || !in_array($orgId, $scope['orgIds'], true))) {
+
+            $orgRootIds = [];
+            $scopedGrant = false;
+            foreach ($roleGrants as $grant) {
+                if ($grant['scope_type'] === 'all') {
+                    $scopedGrant = true;
+                    break;
+                }
+                if ($grant['scope_type'] === 'organization' && $grant['scope_ref_id'] !== null) {
+                    $orgRootIds[] = (int) $grant['scope_ref_id'];
+                }
+            }
+            if (!$scopedGrant && $orgId !== null && $orgRootIds !== []) {
+                $scopedGrant = in_array($orgId, $this->resolver->expandDescendants($orgRootIds), true);
+            }
+            if (!$scopedGrant) {
                 return ['ok' => false, 'error' => 'forbidden_out_of_scope'];
             }
         }

@@ -42,6 +42,34 @@ class AccessGrantServiceTest extends RbacSqliteTestCase
     }
 
     /** @test */
+    public function non_super_cannot_list_grants_of_user_outside_subtree(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $otherOrg = $this->makeOrg(null, 0);
+        $actor = $this->orgAdminActor($org);
+        $target = $this->makeUser('viewer');
+        $this->grant($target['id'], 'viewer', 'organization', $otherOrg);
+
+        $result = $this->service->listForUser($actor, $target['id']);
+
+        $this->assertSame([], $result);
+    }
+
+    /** @test */
+    public function non_super_can_list_grants_of_user_within_subtree(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $child = $this->makeOrg($org, 1);
+        $actor = $this->orgAdminActor($org);
+        $target = $this->makeUser('viewer');
+        $this->grant($target['id'], 'viewer', 'organization', $child);
+
+        $result = $this->service->listForUser($actor, $target['id']);
+
+        $this->assertCount(1, $result);
+    }
+
+    /** @test */
     public function non_super_cannot_assign_all_scope(): void
     {
         $org = $this->makeOrg(null, 0);

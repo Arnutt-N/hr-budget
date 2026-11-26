@@ -43,7 +43,8 @@ final class VaultServiceTest extends TestCase
         $this->pdo->exec("
             CREATE TABLE files (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                folder_id INTEGER NOT NULL,
+                folder_id INTEGER,
+                request_id INTEGER,
                 original_name TEXT NOT NULL,
                 stored_name TEXT NOT NULL,
                 file_path TEXT NOT NULL,
@@ -58,8 +59,30 @@ final class VaultServiceTest extends TestCase
         $this->pdo->exec("INSERT INTO users (id, name) VALUES (1, 'แอดมิน')");
     }
 
+    /** @var list<string> */
+    private array $tempPaths = [];
+
+    private function makeDiskFile(string $webPath): string
+    {
+        $full = dirname(__DIR__, 3) . '/public/' . $webPath;
+        if (!is_dir(dirname($full))) {
+            mkdir(dirname($full), 0755, true);
+        }
+        file_put_contents($full, '%PDF-1.4 test');
+        $this->tempPaths[] = $full;
+        return $full;
+    }
+
     protected function tearDown(): void
     {
+        foreach ($this->tempPaths as $path) {
+            @unlink($path);
+        }
+        foreach (array_unique(array_map('dirname', $this->tempPaths)) as $dir) {
+            while (str_contains($dir, 'test-tmp') && @rmdir($dir)) {
+                $dir = dirname($dir);
+            }
+        }
         Database::resetInstance();
     }
 
@@ -166,8 +189,8 @@ final class VaultServiceTest extends TestCase
     public function list_files_returns_files_in_folder(): void
     {
         $this->pdo->exec(
-            "INSERT INTO files (folder_id, original_name, stored_name, file_path, file_type, file_size, uploaded_by)
-             VALUES (5, 'เอกสาร.pdf', 's.pdf', 'uploads/s.pdf', 'pdf', 100, 1)"
+            "INSERT INTO files (folder_id, request_id, original_name, stored_name, file_path, file_type, file_size, uploaded_by)
+             VALUES (5, NULL, 'เอกสาร.pdf', 's.pdf', 'uploads/s.pdf', 'pdf', 100, 1)"
         );
 
         $files = $this->service()->listFiles(5);
@@ -199,8 +222,8 @@ final class VaultServiceTest extends TestCase
     public function list_files_strips_internal_storage_columns(): void
     {
         $this->pdo->exec(
-            "INSERT INTO files (folder_id, original_name, stored_name, file_path, file_type, file_size, uploaded_by)
-             VALUES (5, 'x.pdf', 'secret.pdf', 'uploads/vault/5/secret.pdf', 'pdf', 100, 1)"
+            "INSERT INTO files (folder_id, request_id, original_name, stored_name, file_path, file_type, file_size, uploaded_by)
+             VALUES (5, NULL, 'x.pdf', 'secret.pdf', 'uploads/vault/5/secret.pdf', 'pdf', 100, 1)"
         );
 
         $files = $this->service()->listFiles(5);
@@ -223,8 +246,8 @@ final class VaultServiceTest extends TestCase
     public function delete_file_as_admin_removes_db_row(): void
     {
         $this->pdo->exec(
-            "INSERT INTO files (folder_id, original_name, stored_name, file_path, file_type, file_size, uploaded_by)
-             VALUES (5, 'x.pdf', 's.pdf', 'uploads/missing.pdf', 'pdf', 100, 1)"
+            "INSERT INTO files (folder_id, request_id, original_name, stored_name, file_path, file_type, file_size, uploaded_by)
+             VALUES (5, NULL, 'x.pdf', 's.pdf', 'uploads/missing.pdf', 'pdf', 100, 1)"
         );
         $id = (int) $this->pdo->lastInsertId();
 
@@ -232,6 +255,62 @@ final class VaultServiceTest extends TestCase
 
         $this->assertTrue($result['success']);
         $this->assertNull(Database::queryOne("SELECT id FROM files WHERE id = ?", [$id]));
+    }
+
+    private function makeFile(?int $folderId, string $storedName): int
+    {
+        return Database::insert('files', [
+            'folder_id' => $folderId,
+            'request_id' => null,
+            'original_name' => 'secret.pdf',
+            'stored_name' => $storedName,
+            'file_path' => 'uploads/test-tmp/vault/' . $storedName,
+            'file_type' => 'pdf',
+            'file_size' => 100,
+            'uploaded_by' => 1,
+        ]);
+    }
+
+    /** @test */
+    public function request_attachment_is_not_downloadable_through_vault_endpoint(): void
+    {
+        $stored = 'req-' . bin2hex(random_bytes(4)) . '.pdf';
+        $this->makeDiskFile('uploads/test-tmp/vault/' . $stored);
+        $id = $this->makeFile(null, $stored);
+
+        $service = $this->service();
+        $this->assertNull($service->getDownloadInfo($id));
+    }
+
+    /** @test */
+    public function request_attachment_is_not_deletable_through_vault_endpoint(): void
+    {
+        $stored = 'req-' . bin2hex(random_bytes(4)) . '.pdf';
+        $this->makeDiskFile('uploads/test-tmp/vault/' . $stored);
+        $id = $this->makeFile(null, $stored);
+
+        $service = $this->service();
+        $result = $service->deleteFile($id, 'admin');
+
+        $this->assertFalse($result['success']);
+        $this->assertSame(404, $result['status']);
+        $this->assertNotNull(Database::queryOne('SELECT id FROM files WHERE id = ?', [$id]));
+    }
+
+    /** @test */
+    public function vault_file_is_still_downloadable(): void
+    {
+        $stored = 'vault-' . bin2hex(random_bytes(4)) . '.pdf';
+        $full = $this->makeDiskFile('uploads/test-tmp/vault/' . $stored);
+        $this->assertFileExists($full);
+        $id = $this->makeFile(5, $stored);
+        $row = Database::queryOne('SELECT * FROM files WHERE id = ?', [$id]);
+        $this->assertSame($stored, basename((string) $row['file_path']));
+        $service = $this->service();
+        $info = $service->getDownloadInfo($id);
+
+        $this->assertNotNull($info);
+        $this->assertSame('secret.pdf', $info['name']);
     }
 
     // ── initializeYear (fiscal-year scaffold) ────────────────────────────────

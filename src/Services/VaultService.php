@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Core\Database;
 use App\Dtos\CreateFileDto;
 use App\Dtos\CreateFolderDto;
 use App\Repositories\FileRepository;
@@ -217,7 +218,7 @@ final class VaultService
             return ['success' => false, 'error' => 'ไม่มีสิทธิ์ดำเนินการ', 'status' => 403];
         }
 
-        $file = $this->files->findById($id);
+        $file = $this->vaultFileById($id);
         if ($file === null) {
             return ['success' => false, 'error' => 'ไม่พบไฟล์', 'status' => 404];
         }
@@ -234,7 +235,7 @@ final class VaultService
     /** @return array{path: string, name: string, mime: string}|null */
     public function getDownloadInfo(int $id): ?array
     {
-        $file = $this->files->findById($id);
+        $file = $this->vaultFileById($id);
         if ($file === null) {
             return null;
         }
@@ -243,6 +244,7 @@ final class VaultService
         if ($full === null || !is_file($full)) {
             return null;
         }
+
 
         return [
             'path' => $full,
@@ -254,6 +256,18 @@ final class VaultService
     private function canMutate(string $role): bool
     {
         return in_array($role, self::ROLES_MUTATE, true);
+    }
+
+    /** @return array<string,mixed>|null vault rows only; request attachments use FileService. */
+    private function vaultFileById(int $id): ?array
+    {
+        $file = Database::queryOne(
+            "SELECT * FROM files WHERE id = ? AND folder_id IS NOT NULL AND folder_id > 0
+             AND (request_id IS NULL OR request_id = 0)",
+            [$id]
+        );
+
+        return $file ?: null;
     }
 
     /** BFS the folder id + all descendant folder ids. */
