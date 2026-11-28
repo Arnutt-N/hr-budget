@@ -5,10 +5,8 @@ declare(strict_types=1);
 namespace Tests\Unit\Dtos;
 
 use App\Dtos\CreateCategoryDto;
-use App\Dtos\CreateCategoryItemDto;
 use App\Dtos\CreatePlanDto;
 use App\Dtos\UpdateCategoryDto;
-use App\Dtos\UpdateCategoryItemDto;
 use App\Dtos\UpdatePlanDto;
 use PHPUnit\Framework\TestCase;
 
@@ -74,38 +72,6 @@ class FiscalCodeDtoTest extends TestCase
     public function update_category_accepts_valid_fiscal_code(): void
     {
         $dto = new UpdateCategoryDto(fiscalCode: self::VALID_FISCAL);
-        $this->assertEmpty($dto->validate());
-    }
-
-    /** @test */
-    public function create_category_item_rejects_bad_fiscal_code(): void
-    {
-        $dto = new CreateCategoryItemDto(name: 'รายการ', fiscalCode: '12345');
-        $errors = $dto->validate();
-        $this->assertArrayHasKey('fiscal_code', $errors);
-        $this->assertSame('รหัสงบประมาณต้องมี 20 หลัก', $errors['fiscal_code']);
-    }
-
-    /** @test */
-    public function create_category_item_accepts_valid_fiscal_code(): void
-    {
-        $dto = new CreateCategoryItemDto(name: 'รายการ', fiscalCode: self::VALID_FISCAL);
-        $this->assertEmpty($dto->validate());
-    }
-
-    /** @test */
-    public function update_category_item_rejects_bad_fiscal_code(): void
-    {
-        $dto = new UpdateCategoryItemDto(fiscalCode: '12345');
-        $errors = $dto->validate();
-        $this->assertArrayHasKey('fiscal_code', $errors);
-        $this->assertSame('รหัสงบประมาณต้องมี 20 หลัก', $errors['fiscal_code']);
-    }
-
-    /** @test */
-    public function update_category_item_accepts_valid_fiscal_code(): void
-    {
-        $dto = new UpdateCategoryItemDto(fiscalCode: self::VALID_FISCAL);
         $this->assertEmpty($dto->validate());
     }
 

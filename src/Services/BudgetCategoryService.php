@@ -65,7 +65,7 @@ final class BudgetCategoryService
         $parentId = $dto->parentId;
         if ($dto->parentId !== null) {
             $parent = $this->catRepo->findById($dto->parentId);
-            if ($parent === null) {
+            if ($parent === null || (int) ($parent['is_active'] ?? 1) !== 1) {
                 return null;
             }
             $level = (int) $parent['level'] + 1;
@@ -81,6 +81,9 @@ final class BudgetCategoryService
         if ($parent === null && $dto->fiscalCode !== null) {
             $parent = $this->catRepo->findByFiscalCode($fiscalFields['fiscal_code_parent']);
             if ($parent !== null) {
+                if ((int) ($parent['is_active'] ?? 1) !== 1) {
+                    return null;
+                }
                 $level = (int) $parent['level'] + 1;
                 $parentId = (int) $parent['id'];
             }
@@ -119,35 +122,65 @@ final class BudgetCategoryService
         if ($dto->description !== null) $updateData['description'] = $dto->description;
         if ($dto->sortOrder !== null) $updateData['sort_order'] = $dto->sortOrder;
         if ($dto->isActive !== null) $updateData['is_active'] = $dto->isActive ? 1 : 0;
-        if ($dto->parentId !== null) {
-            if ($dto->parentId === $id || $this->wouldCreateCycle($id, $dto->parentId)) {
+
+        $newParentId = $dto->parentId;
+        $newFiscalCode = $dto->fiscalCode;
+        $parent = null;
+
+        if ($newParentId !== null) {
+            if ($newParentId === $id || $this->wouldCreateCycle($id, $newParentId)) {
+                return false;
+            }
+            $parent = $this->catRepo->findById($newParentId);
+            if ($parent === null || (int) ($parent['is_active'] ?? 1) !== 1) {
                 return false;
             }
         }
 
-        $parent = $dto->parentId !== null ? $this->catRepo->findById($dto->parentId) : null;
-
-        if ($dto->fiscalCode !== null) {
-            if ($dto->fiscalCode !== ($existing['fiscal_code'] ?? null)
-                && $this->catRepo->findByFiscalCode($dto->fiscalCode) !== null) {
+        $fiscalFields = null;
+        if ($newFiscalCode !== null) {
+            if ($newFiscalCode !== ($existing['fiscal_code'] ?? null)
+                && $this->catRepo->findByFiscalCode($newFiscalCode) !== null) {
                 return false;
             }
-            $fiscalFields = $this->deriveFiscalFields($dto->fiscalCode, $parent);
+            $fiscalFields = $this->deriveFiscalFields($newFiscalCode, $parent);
             if ($fiscalFields === null) {
                 return false;
             }
-            $updateData = array_merge($updateData, $fiscalFields);
-            if ($dto->parentId === null && $dto->fiscalCode !== ($existing['fiscal_code'] ?? null)) {
-                // Re-link to the parent named by the new code, matching the importer.
-                $newParent = $this->catRepo->findByFiscalCode($fiscalFields['fiscal_code_parent']);
-                $updateData['parent_id'] = $newParent !== null ? (int) $newParent['id'] : null;
-                $updateData['level'] = $newParent !== null ? (int) $newParent['level'] + 1 : 0;
+        }
+
+        if ($newFiscalCode !== null && $newParentId === null
+            && $newFiscalCode !== ($existing['fiscal_code'] ?? null)) {
+            // Re-link to the parent named by the new code, matching the importer.
+            $derived = $this->catRepo->findByFiscalCode($fiscalFields['fiscal_code_parent']);
+            if ($derived !== null) {
+                $derivedId = (int) $derived['id'];
+                if ((int) ($derived['is_active'] ?? 1) !== 1
+                    || $derivedId === $id
+                    || $this->wouldCreateCycle($id, $derivedId)) {
+                    return false;
+                }
+                $parent = $derived;
+                $newParentId = $derivedId;
             }
         }
 
-        if ($dto->parentId !== null) {
-            $updateData['parent_id'] = $dto->parentId;
+        if ($newFiscalCode === null && $newParentId !== null && !empty($existing['fiscal_code'])) {
+            // A parent move must keep the stored 20-digit code consistent with its 13-digit prefix.
+            if (($parent['fiscal_code'] ?? null) !== FiscalCode::parent13((string) $existing['fiscal_code'])) {
+                return false;
+            }
+        }
+
+        if ($fiscalFields !== null) {
+            $updateData = array_merge($updateData, $fiscalFields);
+        }
+        if ($newParentId !== null) {
+            $updateData['parent_id'] = $newParentId;
             $updateData['level'] = $parent !== null ? (int) $parent['level'] + 1 : 0;
+        } elseif ($newFiscalCode !== null && $newFiscalCode !== ($existing['fiscal_code'] ?? null)) {
+            $updateData['parent_id'] = null;
+            $updateData['level'] = 0;
         }
 
         if (empty($updateData)) {
