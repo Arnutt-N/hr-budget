@@ -105,36 +105,6 @@ function readSheet(string $file, string $sheetName): array
     return $sheet->toArray(null, true, true, false);
 }
 
-/**
- * Category facts for the shared decision set. Active existing parents are reused.
- *
- * @param list<string> $codes
- * @return array<string,array{id:int,is_active:bool}>
- */
-function existingCategoryContext(array $codes): array
-{
-    if ($codes === []) {
-        return [];
-    }
-
-    $found = [];
-    foreach (array_chunk($codes, 500) as $chunk) {
-        $marks = implode(',', array_fill(0, count($chunk), '?'));
-        $rows = Database::query(
-            "SELECT fiscal_code, id, is_active FROM budget_categories WHERE fiscal_code IN ({$marks})",
-            $chunk
-        );
-        foreach ($rows as $row) {
-            $found[(string) $row['fiscal_code']] = [
-                'id' => (int) $row['id'],
-                'is_active' => (bool) $row['is_active'],
-            ];
-        }
-    }
-
-    return $found;
-}
-
 try {
     $activitySheetRows = readSheet($config['activity_file'], $config['activity_sheet']);
     $sourceYear = fiscalImportSourceYear($activitySheetRows);
@@ -167,10 +137,10 @@ $children = $budget['children'];
 
 if ($isDryRun) {
     try {
-        $existingCategories = existingCategoryContext(array_merge(
-            array_keys($parents),
-            array_keys($children)
-        ));
+        $existingCategories = existingCategoryContext(
+            Database::getInstance(),
+            categoryContextCodes(array_keys($parents), array_keys($children))
+        );
         $existingActivities = findExistingActivities(
             Database::getInstance(),
             array_keys($activities['map']),
@@ -238,10 +208,10 @@ $stats = [
 ];
 
 try {
-    $existingCategories = existingCategoryContext(array_merge(
-        array_keys($parents),
-        array_keys($children)
-    ));
+    $existingCategories = existingCategoryContext(
+        Database::getInstance(),
+        categoryContextCodes(array_keys($parents), array_keys($children))
+    );
     $existingActivities = findExistingActivities(
         Database::getInstance(),
         array_keys($activities['map']),

@@ -249,6 +249,56 @@ function buildFiscalImportSummary(array $stats): string
  * @param list<string> $codes
  * @return array<string,array{name_th:string,fiscal_year:int,is_active:bool,deleted_at:?string}>
  */
+/**
+ * Expand lookup keys with the 13-digit parent of every 20-digit child, so a
+ * parent that exists only in the database is included in the context.
+ *
+ * @param list<string> $parents
+ * @param list<string> $children
+ * @return list<string>
+ */
+function categoryContextCodes(array $parents, array $children): array
+{
+    $codes = array_merge($parents, $children);
+    foreach ($children as $code) {
+        if (strlen($code) === 20) {
+            $codes[] = substr($code, 0, 13);
+        }
+    }
+
+    return array_values(array_unique($codes));
+}
+
+/**
+ * Category facts for the shared decision set. Active existing parents are reused.
+ *
+ * @param list<string> $codes
+ * @return array<string,array{id:int,is_active:bool}>
+ */
+function existingCategoryContext(\PDO $pdo, array $codes): array
+{
+    if ($codes === []) {
+        return [];
+    }
+
+    $found = [];
+    foreach (array_chunk($codes, 500) as $chunk) {
+        $marks = implode(',', array_fill(0, count($chunk), '?'));
+        $stmt = $pdo->prepare(
+            "SELECT fiscal_code, id, is_active FROM budget_categories WHERE fiscal_code IN ({$marks})"
+        );
+        $stmt->execute($chunk);
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $found[(string) $row['fiscal_code']] = [
+                'id' => (int) $row['id'],
+                'is_active' => (bool) $row['is_active'],
+            ];
+        }
+    }
+
+    return $found;
+}
+
 function findExistingActivities(\PDO $pdo, array $codes, int $fiscalYear): array
 {
     if ($codes === []) {
