@@ -17,6 +17,20 @@ $dbHost = getenv('DB_HOST') ?: 'localhost';
 $dbUser = getenv('DB_USER') ?: 'your_production_user';
 $dbPass = getenv('DB_PASS') ?: 'your_production_pass';
 
+// Only one runner may mutate the ledger at a time on this host.
+$lock = fopen(sys_get_temp_dir() . '/hr_budget_migrations_' . preg_replace('/[^a-zA-Z0-9_-]/', '_', $dbName) . '.lock', 'c');
+if ($lock === false) {
+    fwrite(STDERR, "Error: cannot open migration lock file\n");
+    exit(1);
+}
+if (!flock($lock, LOCK_EX)) {
+    fwrite(STDERR, "Error: another migration run holds the lock\n");
+    exit(1);
+}
+
+// Keep the password out of argv (visible in the process list).
+putenv('MYSQL_PWD=' . $dbPass);
+
 if (getenv('CONFIRM') !== 'yes') {
     if (!stream_isatty(STDIN)) {
         fwrite(STDERR, "Error: set CONFIRM=yes when running non-interactively\n");
@@ -59,11 +73,16 @@ function runMysql(string $mysql, array $args, ?string $stdin = null): array
     return [proc_close($process), $out, $err];
 }
 
-$connect = ['-h' . $dbHost, '-u' . $dbUser, '-p' . $dbPass, $dbName];
+$connect = ['-h' . $dbHost, '-u' . $dbUser, $dbName];
 $bootstrap = 'CREATE TABLE IF NOT EXISTS schema_migrations ('
     . 'filename VARCHAR(255) NOT NULL PRIMARY KEY, '
-    . 'applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP) '
-    . 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;';
+    . 'applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, '
+    . 'checksum CHAR(64) NULL) '
+    . 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;'
+    . "SET @has_checksum = (SELECT COUNT(*) FROM information_schema.COLUMNS "
+    . "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'schema_migrations' AND COLUMN_NAME = 'checksum');"
+    . "SET @ddl = IF(@has_checksum = 0, 'ALTER TABLE schema_migrations ADD COLUMN checksum CHAR(64) NULL', 'DO 0');"
+    . 'PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;';
 [$code] = runMysql($mysql, [...$connect, '-e', $bootstrap]);
 if ($code !== 0) {
     fwrite(STDERR, "Error: cannot create schema_migrations\n");
@@ -93,24 +112,37 @@ if ($code !== 0) {
     exit(1);
 }
 if (trim($out) === '0') {
+    // 001-093 never create users/budgets; they only alter an imported snapshot.
+    // Treat a partial schema as an error instead of silently baselining it.
     [$code, $out] = runMysql($mysql, [...$connect, '-N', '-B', '-e',
-        "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'budget_categories'"]);
+        "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() "
+        . "AND TABLE_NAME IN ('users','budgets','budget_categories')"]);
     if ($code !== 0) {
         fwrite(STDERR, "Error: cannot inspect existing schema\n");
         exit(1);
     }
-    if (trim($out) !== '0') {
-        foreach ($entries as $migration) {
-            if (str_starts_with($migration, '094_')) {
-                break;
-            }
-            [$code] = runMysql($mysql, [...$connect, '-e',
-                "INSERT IGNORE INTO schema_migrations (filename) VALUES ('" . $migration . "');"]);
-            if ($code !== 0) {
-                fwrite(STDERR, "Error: cannot baseline {$migration}\n");
-                exit(1);
-            }
-            fwrite(STDOUT, "BASELINE {$migration}\n");
+    $tables = array_values(array_filter(array_map('trim', explode("\n", trim($out)))));
+    sort($tables);
+    $expected = ['budget_categories', 'budgets', 'users'];
+    if ($tables !== $expected) {
+        fwrite(STDERR, 'Error: expected an imported snapshot with ' . implode(', ', $expected)
+            . '; found ' . ($tables === [] ? 'no tables' : implode(', ', $tables)) . "\n");
+        exit(1);
+    }
+
+    $baselineSql = '';
+    foreach ($entries as $migration) {
+        if (str_starts_with($migration, '094_')) {
+            break;
+        }
+        $baselineSql .= "INSERT IGNORE INTO schema_migrations (filename) VALUES ('" . $migration . "');\n";
+        fwrite(STDOUT, "BASELINE {$migration}\n");
+    }
+    if ($baselineSql !== '') {
+        [$code] = runMysql($mysql, $connect, $baselineSql);
+        if ($code !== 0) {
+            fwrite(STDERR, "Error: cannot baseline pre-094 migrations\n");
+            exit(1);
         }
     }
 }
@@ -123,12 +155,18 @@ foreach ($entries as $migration) {
     }
 
     [$code, $out] = runMysql($mysql, [...$connect, '-N', '-B', '-e',
-        "SELECT COUNT(*) FROM schema_migrations WHERE filename = '" . $migration . "'"]);
+        "SELECT COUNT(*), COALESCE(MAX(checksum), '') FROM schema_migrations WHERE filename = '" . $migration . "'"]);
     if ($code !== 0) {
         fwrite(STDERR, "Error: cannot read migration history\n");
         exit(1);
     }
-    if (trim($out) !== '0') {
+    $history = explode("\t", trim($out));
+    if ((int) ($history[0] ?? '0') !== 0) {
+        $checksum = hash_file('sha256', $file);
+        if (($history[1] ?? '') !== '' && $history[1] !== $checksum) {
+            fwrite(STDERR, "Error: {$migration} changed after it was applied\n");
+            exit(1);
+        }
         fwrite(STDOUT, "SKIP {$migration} (already applied)\n");
         continue;
     }
@@ -139,16 +177,13 @@ foreach ($entries as $migration) {
         fwrite(STDERR, "FAILED\n");
         exit(1);
     }
+    $checksum = hash('sha256', $sql);
+    $sql .= "\nINSERT INTO schema_migrations (filename, checksum) VALUES ('" . $migration
+        . "', '" . $checksum . "');\n";
     [$code, , $err] = runMysql($mysql, $connect, $sql);
     if ($code !== 0) {
         fwrite(STDERR, "FAILED\n" . trim($err) . "\n");
         fwrite(STDERR, "Migration stopped at {$migration}; earlier migrations remain applied.\n");
-        exit(1);
-    }
-    [$code] = runMysql($mysql, [...$connect, '-e',
-        "INSERT INTO schema_migrations (filename) VALUES ('" . $migration . "');"]);
-    if ($code !== 0) {
-        fwrite(STDERR, "Error: cannot record {$migration} in schema_migrations\n");
         exit(1);
     }
     fwrite(STDOUT, "SUCCESS\n");

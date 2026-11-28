@@ -1,0 +1,159 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\Scripts;
+
+use PHPUnit\Framework\TestCase;
+
+/**
+ * Exercises scripts/apply_migrations.php against a fake mysql CLI so the
+ * baseline guard, checksum ledger, and argv handling are observable without
+ * a live MySQL server.
+ */
+final class ApplyMigrationsTest extends TestCase
+{
+    private string $workDir;
+    private string $migrationsDir;
+    private string $logFile;
+    private string $ledgerFile;
+    private string $fakeMysql;
+
+    protected function setUp(): void
+    {
+        $this->workDir = sys_get_temp_dir() . '/hr_budget_migration_test_' . bin2hex(random_bytes(6));
+        $this->migrationsDir = $this->workDir . '/migrations';
+        $this->logFile = $this->workDir . '/argv.log';
+        $this->ledgerFile = $this->workDir . '/ledger';
+        mkdir($this->migrationsDir, 0777, true);
+        file_put_contents($this->migrationsDir . '/migrations.manifest', "093_test.sql\n");
+        file_put_contents($this->migrationsDir . '/093_test.sql', "SELECT 1;\n");
+
+        $this->fakeMysql = $this->workDir . '/fake_mysql.php';
+        file_put_contents($this->fakeMysql, <<<'PHP'
+<?php
+$log = getenv('FAKE_MYSQL_LOG');
+file_put_contents($log, json_encode($argv) . "\n", FILE_APPEND);
+$stdin = stream_get_contents(STDIN);
+if ($stdin !== '') {
+    file_put_contents($log, "STDIN: " . $stdin . "\n", FILE_APPEND);
+    if (preg_match("/INSERT INTO schema_migrations \\(filename, checksum\\) VALUES \\('([^']+)', '([^']+)'\\)/", $stdin, $m)) {
+        file_put_contents(getenv('FAKE_MYSQL_LEDGER'), $m[1] . "\t" . $m[2]);
+    }
+    exit(0);
+}
+$query = $argv[count($argv) - 1] ?? '';
+$response = '';
+if (str_contains($query, 'SELECT COUNT(*) FROM schema_migrations')) {
+    $response = file_exists(getenv('FAKE_MYSQL_LEDGER')) ? "1\t" : "0\t";
+}
+if (str_contains($query, 'information_schema.TABLES')) {
+    $response = implode("\n", array_filter(explode(',', (string) getenv('FAKE_MYSQL_TABLES'))));
+}
+if (str_contains($query, 'COALESCE(MAX(checksum)')) {
+    $ledger = file_exists(getenv('FAKE_MYSQL_LEDGER')) ? file_get_contents(getenv('FAKE_MYSQL_LEDGER')) : '';
+    $response = $ledger === '' ? "0\t" : "1\t" . explode("\t", $ledger)[1];
+}
+file_put_contents($log, 'RESPONSE: ' . json_encode($response) . "\n", FILE_APPEND);
+echo $response;
+PHP);
+
+        $bat = $this->workDir . '/fake_mysql.bat';
+        file_put_contents($bat, '@echo off' . PHP_EOL
+            . '"' . PHP_BINARY . '" "' . $this->fakeMysql . '" %*' . PHP_EOL);
+        $this->fakeMysql = $bat;
+    }
+
+    protected function tearDown(): void
+    {
+        putenv('MYSQL_PWD');
+        putenv('FAKE_MYSQL_LOG');
+        putenv('FAKE_MYSQL_LEDGER');
+        putenv('FAKE_MYSQL_TABLES');
+        $this->removeTree($this->workDir);
+        parent::tearDown();
+    }
+
+    private function removeTree(string $dir): void
+    {
+        if (!is_dir($dir)) {
+            return;
+        }
+        foreach (array_diff(scandir($dir) ?: [], ['.', '..']) as $entry) {
+            $path = $dir . '/' . $entry;
+            is_dir($path) ? $this->removeTree($path) : @unlink($path);
+        }
+        @rmdir($dir);
+    }
+
+    /** @return array{int,string,string} */
+    private function runRunner(string $tables, ?string $ledger = null): array
+    {
+        if ($ledger !== null) {
+            file_put_contents($this->ledgerFile, $ledger);
+        } else {
+            @unlink($this->ledgerFile);
+        }
+        file_put_contents($this->logFile, '');
+        putenv('FAKE_MYSQL_LOG=' . $this->logFile);
+        putenv('FAKE_MYSQL_LEDGER=' . $this->ledgerFile);
+        putenv('FAKE_MYSQL_TABLES=' . $tables);
+
+        $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 3) . '/scripts/apply_migrations.php');
+        $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+        $env = [
+            'PATH' => getenv('PATH'),
+            'TEMP' => sys_get_temp_dir(),
+            'TMP' => sys_get_temp_dir(),
+            'MYSQL_BIN' => $this->fakeMysql,
+            'MIGRATIONS_DIR' => $this->migrationsDir,
+            'DB_NAME' => 'hr_budget_test_fake',
+            'DB_USER' => 'fake',
+            'DB_PASS' => 'fake-pass',
+            'CONFIRM' => 'yes',
+            'FAKE_MYSQL_LOG' => $this->logFile,
+            'FAKE_MYSQL_LEDGER' => $this->ledgerFile,
+            'FAKE_MYSQL_TABLES' => $tables,
+        ];
+        $process = proc_open($cmd, $descriptors, $pipes, null, $env);
+        self::assertIsResource($process);
+        fclose($pipes[0]);
+        $out = stream_get_contents($pipes[1]);
+        $err = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+
+        return [proc_close($process), $out, $err];
+    }
+
+    public function test_empty_database_is_rejected_without_baselining(): void
+    {
+        [$code, , $err] = $this->runRunner('');
+
+        self::assertSame(1, $code);
+        self::assertStringContainsString('expected an imported snapshot', $err);
+        self::assertStringNotContainsString('BASELINE', (string) file_get_contents($this->logFile));
+    }
+
+    public function test_legacy_schema_is_baselined_in_one_session_without_password_in_argv(): void
+    {
+        [$code, $out, $err] = $this->runRunner('users,budgets,budget_categories');
+
+        self::assertSame(0, $code, 'stderr=' . $err);
+        self::assertStringContainsString('BASELINE', $out, 'log=' . (string) file_get_contents($this->logFile));
+        $log = (string) file_get_contents($this->logFile);
+        self::assertStringNotContainsString('fake-pass', $log);
+        self::assertStringContainsString('INSERT IGNORE INTO schema_migrations', $log);
+        self::assertStringContainsString('INSERT INTO schema_migrations (filename, checksum)', $log);
+    }
+
+    public function test_changed_migration_is_rejected(): void
+    {
+        $checksum = hash_file('sha256', $this->migrationsDir . '/093_test.sql');
+        [$code, , $err] = $this->runRunner('users,budgets,budget_categories', "093_test.sql\t" . str_repeat('0', 64));
+
+        self::assertSame(1, $code);
+        self::assertStringContainsString('changed after it was applied', $err);
+        self::assertNotSame($checksum, str_repeat('0', 64));
+    }
+}
