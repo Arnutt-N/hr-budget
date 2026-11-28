@@ -14,6 +14,7 @@ interface WireFiscalCodeRow {
   name_th?: unknown
   count?: unknown
   allocated_pba?: unknown
+  expense_type_id?: unknown
 }
 
 export interface FiscalCodeYearOption {
@@ -71,10 +72,11 @@ function toRow(raw: WireFiscalCodeRow, hasAllocation: boolean): FiscalCodeRow {
 
   if (hasAllocation) {
     const amount = finiteNumber(raw.allocated_pba)
-    if (amount === null) {
+    const expenseTypeId = finiteNumber(raw.expense_type_id)
+    if (amount === null || expenseTypeId === null) {
       throw new Error(INVALID_ROW)
     }
-    return { code, name_th, count, allocated_pba: amount } as ExpenseCategoryRow
+    return { code, name_th, count, allocated_pba: amount, expense_type_id: expenseTypeId } as ExpenseCategoryRow
   }
   return { code, name_th, count } satisfies FiscalCodeCountRow
 }

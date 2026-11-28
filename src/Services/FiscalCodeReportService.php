@@ -21,7 +21,8 @@ final class FiscalCodeReportService
         $scope = $this->scopeResolver->orgScopeFilter($user, self::ALLOCATION_ORG_EXPR);
 
         return Database::query(
-            "SELECT COALESCE(NULLIF(e.fiscal_code, ''), '(unmapped)') AS code,
+            "SELECT e.id AS expense_type_id,
+                    COALESCE(NULLIF(e.fiscal_code, ''), '(unmapped)') AS code,
                     COALESCE(NULLIF(e.name_th, ''), '(ไม่ระบุชื่อ)') AS name_th,
                     COUNT(bc.id) AS count,
                     COALESCE(MAX(a.allocated_pba), 0) AS allocated_pba
@@ -39,9 +40,10 @@ final class FiscalCodeReportService
                      GROUP BY bli.expense_type_id
                 ) a ON a.expense_type_id = e.id
               WHERE e.is_active = 1
-              GROUP BY COALESCE(NULLIF(e.fiscal_code, ''), '(unmapped)'),
+              GROUP BY e.id,
+                       COALESCE(NULLIF(e.fiscal_code, ''), '(unmapped)'),
                        COALESCE(NULLIF(e.name_th, ''), '(ไม่ระบุชื่อ)')
-              ORDER BY code",
+              ORDER BY code, e.id",
             array_merge([$fiscalYear], $scope['params'])
         );
     }

@@ -174,4 +174,22 @@ final class FiscalCodeReportServiceTest extends TestCase
         $this->assertSame('กรมยุติธรรม', $rows[0]['name_th']);
         $this->assertSame(3, (int) $rows[0]['count']);
     }
+
+    public function test_by_expense_category_keeps_same_named_unmapped_types_as_separate_rows(): void
+    {
+        $this->pdo->exec(
+            "INSERT INTO expense_types (id, fiscal_code, name_th) VALUES
+                (4, NULL, 'หมวดเดียวกัน'), (5, '', 'หมวดเดียวกัน');
+             INSERT INTO budget_line_items (id, fiscal_year, expense_type_id, allocated_pba, deleted_at) VALUES
+                (10, 2569, 4, 10, NULL), (11, 2569, 5, 25, NULL);"
+        );
+
+        $rows = $this->service->byExpenseCategory(['role' => 'admin', 'id' => 1], 2569);
+        $unmapped = array_values(array_filter($rows, static fn (array $row): bool => $row['code'] === '(unmapped)'));
+
+        $this->assertCount(2, $unmapped);
+        $this->assertSame([4, 5], array_map('intval', array_column($unmapped, 'expense_type_id')));
+        $this->assertEqualsCanonicalizing([10, 25], array_column($unmapped, 'allocated_pba'));
+        $this->assertEquals(35, array_sum(array_column($unmapped, 'allocated_pba')));
+    }
 }

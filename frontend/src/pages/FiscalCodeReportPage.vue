@@ -86,7 +86,7 @@ const bahtFmt = new Intl.NumberFormat('th-TH', { style: 'currency', currency: 'T
           :retry="section.retry"
         />
 
-        <DataTable :value="section.rows" :loading="section.isLoading" data-key="code" class="text-sm">
+        <DataTable :value="section.rows" :loading="section.isLoading" :data-key="section.dataKey" class="text-sm">
           <template #empty>
             <ListEmptyState message="ไม่มีข้อมูลสำหรับรายงานนี้" />
           </template>
