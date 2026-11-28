@@ -10,6 +10,7 @@ use App\Dtos\CreateCategoryDto;
 use App\Dtos\CreateCategoryItemDto;
 use App\Dtos\UpdateCategoryDto;
 use App\Dtos\UpdateCategoryItemDto;
+use App\Helpers\FiscalCode;
 use App\Repositories\BudgetCategoryItemRepository;
 use App\Repositories\BudgetCategoryRepository;
 
@@ -60,6 +61,8 @@ final class BudgetCategoryService
         }
 
         $level = 0;
+        $parent = null;
+        $parentId = $dto->parentId;
         if ($dto->parentId !== null) {
             $parent = $this->catRepo->findById($dto->parentId);
             if ($parent === null) {
@@ -71,20 +74,29 @@ final class BudgetCategoryService
         if ($dto->fiscalCode !== null && $this->catRepo->findByFiscalCode($dto->fiscalCode) !== null) {
             return null;
         }
+        $fiscalFields = $this->deriveFiscalFields($dto->fiscalCode, $parent);
+        if ($fiscalFields === null) {
+            return null;
+        }
+        if ($parent === null && $dto->fiscalCode !== null) {
+            $parent = $this->catRepo->findByFiscalCode($fiscalFields['fiscal_code_parent']);
+            if ($parent !== null) {
+                $level = (int) $parent['level'] + 1;
+                $parentId = (int) $parent['id'];
+            }
+        }
 
         $data = [
             'code' => $dto->code,
             'name_th' => $dto->nameTh,
             'name_en' => $dto->nameEn,
             'description' => $dto->description,
-            'parent_id' => $dto->parentId,
+            'parent_id' => $parentId,
             'level' => $level,
             'sort_order' => $dto->sortOrder,
             'is_active' => $dto->isActive ? 1 : 0,
         ];
-        // ponytail: omit nulls; PR3 columns are absent on pre-PR3 databases.
-        if ($dto->fiscalCode !== null) $data['fiscal_code'] = $dto->fiscalCode;
-        if ($dto->expenseCatCode !== null) $data['expense_cat_code'] = $dto->expenseCatCode;
+        $data = array_merge($data, $fiscalFields);
 
         return $this->catRepo->insert($data);
     }
@@ -107,21 +119,34 @@ final class BudgetCategoryService
         if ($dto->description !== null) $updateData['description'] = $dto->description;
         if ($dto->sortOrder !== null) $updateData['sort_order'] = $dto->sortOrder;
         if ($dto->isActive !== null) $updateData['is_active'] = $dto->isActive ? 1 : 0;
+        if ($dto->parentId !== null) {
+            if ($dto->parentId === $id || $this->wouldCreateCycle($id, $dto->parentId)) {
+                return false;
+            }
+        }
+
+        $parent = $dto->parentId !== null ? $this->catRepo->findById($dto->parentId) : null;
+
         if ($dto->fiscalCode !== null) {
             if ($dto->fiscalCode !== ($existing['fiscal_code'] ?? null)
                 && $this->catRepo->findByFiscalCode($dto->fiscalCode) !== null) {
                 return false;
             }
-            $updateData['fiscal_code'] = $dto->fiscalCode;
-        }
-        if ($dto->expenseCatCode !== null) $updateData['expense_cat_code'] = $dto->expenseCatCode;
-
-        if ($dto->parentId !== null) {
-            if ($dto->parentId === $id || $this->wouldCreateCycle($id, $dto->parentId)) {
+            $fiscalFields = $this->deriveFiscalFields($dto->fiscalCode, $parent);
+            if ($fiscalFields === null) {
                 return false;
             }
+            $updateData = array_merge($updateData, $fiscalFields);
+            if ($dto->parentId === null && $dto->fiscalCode !== ($existing['fiscal_code'] ?? null)) {
+                // Re-link to the parent named by the new code, matching the importer.
+                $newParent = $this->catRepo->findByFiscalCode($fiscalFields['fiscal_code_parent']);
+                $updateData['parent_id'] = $newParent !== null ? (int) $newParent['id'] : null;
+                $updateData['level'] = $newParent !== null ? (int) $newParent['level'] + 1 : 0;
+            }
+        }
+
+        if ($dto->parentId !== null) {
             $updateData['parent_id'] = $dto->parentId;
-            $parent = $this->catRepo->findById($dto->parentId);
             $updateData['level'] = $parent !== null ? (int) $parent['level'] + 1 : 0;
         }
 
@@ -142,6 +167,35 @@ final class BudgetCategoryService
             Database::rollback();
             throw $e;
         }
+    }
+
+    /**
+     * Derive every fiscal column from the 20-digit code, the same rule the importer uses.
+     *
+     * @param array<string,mixed>|null $parent
+     * @return array<string,string>|null
+     */
+    private function deriveFiscalFields(?string $fiscalCode, ?array $parent): ?array
+    {
+        if ($fiscalCode === null) {
+            return [];
+        }
+
+        // ponytail: DTO validation normally catches this; keep the invariant at the write point.
+        if (!FiscalCode::isValidExpenseCategory($fiscalCode)) {
+            return null;
+        }
+
+        $parentCode = FiscalCode::parent13($fiscalCode);
+        if ($parent !== null && ($parent['fiscal_code'] ?? null) !== $parentCode) {
+            return null;
+        }
+
+        return [
+            'fiscal_code' => $fiscalCode,
+            'fiscal_code_parent' => $parentCode,
+            'expense_cat_code' => FiscalCode::expenseCategory($fiscalCode),
+        ];
     }
 
     /** @param array<int,bool> $visited */

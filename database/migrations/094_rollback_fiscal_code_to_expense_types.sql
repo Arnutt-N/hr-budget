@@ -57,3 +57,6 @@ SET @sql = IF(@has_col > 0,
 PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
+
+-- Keep the ledger consistent with the rolled-back schema.
+DELETE FROM schema_migrations WHERE filename = '094_add_fiscal_code_to_expense_types.sql';
