@@ -43,6 +43,17 @@ export default defineConfig(({ mode }) => {
       },
     },
 
+    preview: {
+      // Mirror the dev proxy so the built SPA can be smoke-tested same-origin
+      // against the PHP API on another port (CI e2e).
+      proxy: {
+        '/api': {
+          target: apiTarget,
+          changeOrigin: true,
+        },
+      },
+    },
+
     build: {
       // Deploy build emits into the tracked `public/app/` dir served by PHP;
       // default build keeps `dist` (the CI artifact + vite preview target).

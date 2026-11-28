@@ -255,6 +255,11 @@ jobs:
           # way the "Create test schema" step does if you ever change it.
           mysql -h127.0.0.1 -P3306 -uroot -proot hr_budget < database/hr_budget_only.sql
 
+      - name: Load fiscal report fixture
+        # Idempotent; seeds years 2569/2570 and the 090 expense type that
+        # tests/e2e/fiscal-code-reports-smoke.spec.ts asserts on.
+        run: mysql -h127.0.0.1 -P3306 -uroot -proot hr_budget < tests/e2e/fixtures/fiscal-code-reports.sql
+
       - name: Materialize config/database.php from env
         run: |
           cat > config/database.php <<'PHP'
@@ -349,7 +354,7 @@ jobs:
           API_URL: http://127.0.0.1:18080
           E2E_USER_EMAIL: e2e@hr.local
           E2E_USER_PASSWORD: pass1234
-        run: npx playwright test tests/e2e/api
+        run: npx playwright test tests/e2e/api tests/e2e/fiscal-code-reports-smoke.spec.ts
 
       - name: Upload Playwright report
         if: always()
