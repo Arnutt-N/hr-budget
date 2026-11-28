@@ -2834,3 +2834,11 @@ UPDATE budget_categories
        expense_cat_code = SUBSTR(fiscal_code, 13, 3)
  WHERE fiscal_code REGEXP '^[0-9]{20}$'
    AND (fiscal_code_parent IS NULL OR expense_cat_code IS NULL);
+
+-- Remove scratch/E2E rows that leaked into the dump, so a database built from
+-- this snapshot never contains them. Children first for the FK checks that are
+-- re-enabled above. Ids are the leaked draft requests/plan captured in DB-07.
+DELETE FROM budget_request_approvals WHERE budget_request_id IN (506, 507, 508, 511);
+DELETE FROM budget_request_items WHERE budget_request_id IN (506, 507, 508, 511);
+DELETE FROM budget_requests WHERE id IN (506, 507, 508, 511);
+DELETE FROM plans WHERE id = 22;
