@@ -29,8 +29,8 @@ final class ApplyMigrationsTest extends TestCase
         file_put_contents($this->migrationsDir . '/migrations.manifest', "093_test.sql\n");
         file_put_contents($this->migrationsDir . '/093_test.sql', "SELECT 1;\n");
 
-        $this->fakeMysql = $this->workDir . '/fake_mysql.php';
-        file_put_contents($this->fakeMysql, <<<'PHP'
+        $phpClient = $this->workDir . '/fake_mysql.php';
+        file_put_contents($phpClient, <<<'PHP'
 <?php
 $log = getenv('FAKE_MYSQL_LOG');
 file_put_contents($log, json_encode($argv) . "\n", FILE_APPEND);
@@ -58,10 +58,16 @@ file_put_contents($log, 'RESPONSE: ' . json_encode($response) . "\n", FILE_APPEN
 echo $response;
 PHP);
 
-        $bat = $this->workDir . '/fake_mysql.bat';
-        file_put_contents($bat, '@echo off' . PHP_EOL
-            . '"' . PHP_BINARY . '" "' . $this->fakeMysql . '" %*' . PHP_EOL);
-        $this->fakeMysql = $bat;
+        if (PHP_OS_FAMILY === 'Windows') {
+            $wrapper = $this->workDir . '/fake_mysql.bat';
+            file_put_contents($wrapper, '@echo off' . PHP_EOL
+                . '"' . PHP_BINARY . '" "' . $phpClient . '" %*' . PHP_EOL);
+        } else {
+            $wrapper = $this->workDir . '/fake_mysql.sh';
+            file_put_contents($wrapper, "#!/bin/sh\nexec \"" . PHP_BINARY . "\" \"" . $phpClient . "\" \"\$@\"\n");
+            chmod($wrapper, 0755);
+        }
+        $this->fakeMysql = $wrapper;
     }
 
     protected function tearDown(): void
@@ -149,11 +155,26 @@ PHP);
 
     public function test_changed_migration_is_rejected(): void
     {
-        $checksum = hash_file('sha256', $this->migrationsDir . '/093_test.sql');
         [$code, , $err] = $this->runRunner('users,budgets,budget_categories', "093_test.sql\t" . str_repeat('0', 64));
 
         self::assertSame(1, $code);
         self::assertStringContainsString('changed after it was applied', $err);
-        self::assertNotSame($checksum, str_repeat('0', 64));
+    }
+
+    public function test_runner_fails_fast_when_another_run_holds_the_lock(): void
+    {
+        $lockPath = sys_get_temp_dir() . '/hr_budget_migrations_hr_budget_test_fake.lock';
+        $handle = fopen($lockPath, 'c');
+        self::assertIsResource($handle);
+        self::assertTrue(flock($handle, LOCK_EX));
+
+        try {
+            [$code, , $err] = $this->runRunner('users,budgets,budget_categories');
+            self::assertSame(1, $code);
+            self::assertStringContainsString('another migration run holds the lock', $err);
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
+        }
     }
 }

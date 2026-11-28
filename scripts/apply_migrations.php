@@ -23,7 +23,7 @@ if ($lock === false) {
     fwrite(STDERR, "Error: cannot open migration lock file\n");
     exit(1);
 }
-if (!flock($lock, LOCK_EX)) {
+if (!flock($lock, LOCK_EX | LOCK_NB)) {
     fwrite(STDERR, "Error: another migration run holds the lock\n");
     exit(1);
 }
