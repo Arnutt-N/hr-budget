@@ -2777,3 +2777,60 @@ SET @ddl = IF(@has_plan_activity_key = 0,
 PREPARE stmt FROM @ddl;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
+
+-- Fiscal P2 seed + projects column (migrations 094-097). Mirrors the
+-- migrations so an imported snapshot is schema- and data-equivalent to a
+-- fully migrated database. Idempotent: column/index guards, INSERT IGNORE,
+-- and fiscal_code IS NULL updates make a second import a no-op.
+SET NAMES 'utf8mb4' COLLATE 'utf8mb4_unicode_ci';
+
+SET @has_projects_fiscal = (
+    SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'projects'
+      AND COLUMN_NAME = 'fiscal_code'
+);
+SET @ddl = IF(@has_projects_fiscal = 0,
+    "ALTER TABLE projects ADD COLUMN fiscal_code CHAR(20) NULL COMMENT 'รหัสงบประมาณ 20 หลัก — คอลัมน์ รหัสงบประมาณ (16002_รหัสงบประมาณ.xlsx sheet 16002)'",
+    "DO 0");
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @has_projects_fiscal_key = (
+    SELECT COUNT(*) FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'projects'
+      AND INDEX_NAME = 'uk_fiscal_code'
+);
+SET @ddl = IF(@has_projects_fiscal_key = 0,
+    "ALTER TABLE projects ADD UNIQUE KEY uk_fiscal_code (fiscal_code)",
+    "DO 0");
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+-- Migration 094: codes 031/032/050 are new rows; 010/020/041 map onto the
+-- three existing rows. ET-914f and ET-dc9b stay NULL (no source category).
+INSERT IGNORE INTO expense_types (code, name_th, fiscal_code, sort_order, is_active) VALUES
+    ('ET-552e', 'ครุภัณฑ์และค่าจ้างบริการ', '031', 7, 1),
+    ('ET-12e2', 'ค่าก่อสร้างและปรับปรุงอาคาร', '032', 8, 1),
+    ('ET-8035', 'ค่าใช้จ่ายโครงการ', '050', 9, 1);
+
+UPDATE expense_types SET fiscal_code = '010' WHERE code = 'ET-dda6' AND fiscal_code IS NULL;
+UPDATE expense_types SET fiscal_code = '020' WHERE code = 'ET-57d1' AND fiscal_code IS NULL;
+UPDATE expense_types SET fiscal_code = '041' WHERE code = 'ET-8d6b' AND fiscal_code IS NULL;
+UPDATE expense_types SET fiscal_code = '031' WHERE code = 'ET-552e' AND fiscal_code IS NULL;
+UPDATE expense_types SET fiscal_code = '032' WHERE code = 'ET-12e2' AND fiscal_code IS NULL;
+UPDATE expense_types SET fiscal_code = '050' WHERE code = 'ET-8035' AND fiscal_code IS NULL;
+
+-- Migration 096: agency label so the by-agency report resolves a Thai name.
+INSERT IGNORE INTO divisions (code, name_th, type, is_active, sort_order)
+VALUES ('16002', 'สำนักงานปลัดกระทรวงยุติธรรม', 'central', 1, 1);
+
+-- Migration 097: derived columns for any 20-digit fiscal_code rows.
+UPDATE budget_categories
+   SET fiscal_code_parent = SUBSTR(fiscal_code, 1, 13),
+       expense_cat_code = SUBSTR(fiscal_code, 13, 3)
+ WHERE fiscal_code REGEXP '^[0-9]{20}$'
+   AND (fiscal_code_parent IS NULL OR expense_cat_code IS NULL);
