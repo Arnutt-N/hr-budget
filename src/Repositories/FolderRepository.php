@@ -99,6 +99,7 @@ final class FolderRepository
                 SELECT f.id, f.name, f.parent_id, f.fiscal_year, fp.depth + 1
                 FROM folders f
                 INNER JOIN folder_path fp ON f.id = fp.parent_id
+                WHERE fp.depth < 50
             )
             SELECT * FROM folder_path ORDER BY depth DESC
         ";
