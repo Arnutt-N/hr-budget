@@ -114,7 +114,30 @@ final class AccessGrantService
         }
 
         $actorScope = $this->resolver->resolve($actor);
-        if (!$actorScope['isSuperAdmin']) {
+        $isSuper = $actorScope['isSuperAdmin'];
+
+        // Non-super actors cannot revoke their own grants (self-lockout of an
+        // admin path is a super-admin action).
+        if (!$isSuper && (int) ($grant['user_id'] ?? 0) === (int) ($actor['id'] ?? 0)) {
+            return ['ok' => false, 'error' => 'forbidden_self_revoke'];
+        }
+
+        if (!$isSuper) {
+            // Mirror assign(): revoking a privileged/system role (or one with
+            // permissions the actor lacks) is super-admin-only, otherwise an
+            // org_admin could strip privileged grants inside their subtree.
+            $role = $this->roles->findById((int) ($grant['role_id'] ?? 0));
+            if ($role !== null) {
+                $rolePerms = $this->roles->getPermissionCodes((int) $role['id']);
+                $privileged = (int) ($role['is_system'] ?? 0) === 1
+                    || in_array('role.manage', $rolePerms, true)
+                    || in_array('org.manage', $rolePerms, true)
+                    || array_diff($rolePerms, $actorScope['permissions']) !== [];
+                if ($privileged) {
+                    return ['ok' => false, 'error' => 'forbidden_privileged_role'];
+                }
+            }
+
             // Non-super may only revoke org-scoped grants inside their subtree.
             if ($grant['scope_type'] !== 'organization'
                 || !in_array((int) $grant['scope_ref_id'], $actorScope['orgIds'], true)) {

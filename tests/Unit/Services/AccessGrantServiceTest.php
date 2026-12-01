@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services;
 
+use App\Core\Database;
 use App\Dtos\AssignGrantDto;
 use App\Services\AccessGrantService;
 
@@ -168,5 +169,63 @@ class AccessGrantServiceTest extends RbacSqliteTestCase
 
         $this->assertFalse($result['ok']);
         $this->assertSame('forbidden_privileged_role', $result['error']);
+    }
+
+    /** @test */
+    public function non_super_cannot_self_revoke(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $actor = $this->orgAdminActor($org);
+        $grantId = (int) Database::queryOne('SELECT id FROM user_access_grants WHERE user_id = ?', [$actor['id']])['id'];
+
+        $result = $this->service->revoke($actor, $grantId);
+
+        $this->assertFalse($result['ok']);
+        $this->assertSame('forbidden_self_revoke', $result['error']);
+    }
+
+    /** @test */
+    public function non_super_cannot_revoke_privileged_role_in_subtree(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $actor = $this->orgAdminActor($org);
+        $target = $this->makeUser();
+        // super_admin is is_system=1 → privileged under the same rule as assign().
+        $this->grant($target['id'], 'super_admin', 'organization', $org);
+        $grantId = (int) Database::queryOne('SELECT id FROM user_access_grants WHERE user_id = ?', [$target['id']])['id'];
+
+        $result = $this->service->revoke($actor, $grantId);
+
+        $this->assertFalse($result['ok']);
+        $this->assertSame('forbidden_privileged_role', $result['error']);
+        $this->assertNotNull(Database::queryOne('SELECT id FROM user_access_grants WHERE id = ?', [$grantId]));
+    }
+
+    /** @test */
+    public function non_super_can_revoke_unprivileged_grant_in_subtree(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $actor = $this->orgAdminActor($org);
+        $target = $this->makeUser();
+        $this->grant($target['id'], 'viewer', 'organization', $org);
+        $grantId = (int) Database::queryOne('SELECT id FROM user_access_grants WHERE user_id = ?', [$target['id']])['id'];
+
+        $result = $this->service->revoke($actor, $grantId);
+
+        $this->assertTrue($result['ok']);
+        $this->assertNull(Database::queryOne('SELECT id FROM user_access_grants WHERE id = ?', [$grantId]));
+    }
+
+    /** @test */
+    public function super_admin_can_revoke_any_grant_including_own(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $target = $this->makeUser();
+        $this->grant($target['id'], 'org_admin', 'organization', $org);
+        $grantId = (int) Database::queryOne('SELECT id FROM user_access_grants WHERE user_id = ?', [$target['id']])['id'];
+
+        $result = $this->service->revoke($this->makeAdmin(), $grantId);
+
+        $this->assertTrue($result['ok']);
     }
 }

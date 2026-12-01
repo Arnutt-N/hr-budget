@@ -41,7 +41,7 @@ final class AuthCookie
         // actual request scheme (incl. X-Forwarded-Proto behind a trusted proxy),
         // so it is correct on HTTPS and never set on Laragon's plain-http dev.
         $secure = isset($_ENV['COOKIE_SECURE'])
-            ? $_ENV['COOKIE_SECURE'] === 'true'
+            ? filter_var($_ENV['COOKIE_SECURE'], FILTER_VALIDATE_BOOLEAN)
             : Request::isHttps();
 
         setcookie(AuthMiddleware::COOKIE_NAME, $value, [

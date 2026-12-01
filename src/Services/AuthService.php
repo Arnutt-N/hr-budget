@@ -15,6 +15,9 @@ use App\Dtos\AuthResponseDto;
 
 final class AuthService
 {
+    /** Valid bcrypt hash of a random value; used only for timing parity. */
+    private const DUMMY_HASH = '$2y$10$usesomesillystringfore7hnbRJHxXVLeakoG8K30oukPsA.ztMG';
+
     /**
      * Authenticate email+password. Returns token + user info on success.
      * Returns null for any failure mode.
@@ -27,6 +30,10 @@ final class AuthService
     {
         $user = User::findByEmail($email);
         if ($user === null) {
+            // Constant-time-ish: run a verify against a fixed dummy hash so a
+            // missing account costs the same as a wrong password (email
+            // enumeration through response timing).
+            password_verify($password, self::DUMMY_HASH);
             self::logFailure($email, 'user_not_found');
             return null;
         }
@@ -63,7 +70,9 @@ final class AuthService
     private static function logFailure(string $email, string $reason): void
     {
         $ip = Request::clientIp();
-        $userAgent = substr($_SERVER['HTTP_USER_AGENT'] ?? '?', 0, 120);
-        error_log("[auth] login_failed reason={$reason} email={$email} ip={$ip} ua=\"{$userAgent}\"");
+        // Strip CR/LF (log injection / forged lines) and cap the agent string.
+        $userAgent = str_replace(["\r", "\n"], ' ', substr($_SERVER['HTTP_USER_AGENT'] ?? '?', 0, 120));
+        $safeEmail = str_replace(["\r", "\n"], '', $email);
+        error_log("[auth] login_failed reason={$reason} email={$safeEmail} ip={$ip} ua=\"{$userAgent}\"");
     }
 }
