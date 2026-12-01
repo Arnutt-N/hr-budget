@@ -45,7 +45,7 @@ final class CreateAllowanceRateDto
             $errors['derives_from_type_id'] = 'derives_from_type_id ไม่ถูกต้อง';
         }
         if ($this->derivesFromTypeId !== null && ($this->amount !== null || $this->percent !== null)) {
-            $errors['derives_from_type_id'] = 'derived อ้างอิงตัวอื่นแล้ว — ห้ามใส่ amount/percent';
+            $errors['derives_from_type_id'] = 'derived อ้างอิงตัวอื่นแล้ว - ห้ามใส่ amount/percent';
         }
         if ($this->derivesFromTypeId === null && $this->fallbackAmount !== null) {
             $errors['fallback_amount'] = 'fallback ใช้ได้เฉพาะอัตราแบบ derived';

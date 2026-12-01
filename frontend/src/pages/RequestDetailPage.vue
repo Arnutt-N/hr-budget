@@ -12,7 +12,6 @@ import StatusBadge from '@/components/StatusBadge.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import FileUploader from '@/components/FileUploader.vue'
-import ApprovalChainPanel from '@/components/ApprovalChainPanel.vue'
 import { formatBaht } from '@/lib/format'
 
 const route = useRoute()
@@ -20,13 +19,8 @@ const auth = useAuthStore()
 const requestId = computed(() => Number(route.params.id))
 const requestQuery = useBudgetRequest(requestId)
 const submitMut = useSubmitBudgetRequest()
-const approveMut = useApproveBudgetRequest()
-const rejectMut = useRejectBudgetRequest()
 
-const rejectMode = ref(false)
-const rejectNote = ref('')
-
-const isPending = computed(() => submitMut.isPending.value || approveMut.isPending.value || rejectMut.isPending.value)
+const isPending = computed(() => submitMut.isPending.value)
 const errorMsg = ref('')
 
 // Template scope can't reference the `window` global — expose reload as a binding.
@@ -39,9 +33,6 @@ const isOwner = computed(() => !!req.value && !!auth.user && req.value.created_b
 const isAdmin = computed(() => auth.user?.role === 'admin')
 const canEdit = computed(() => isOwner.value && (req.value?.request_status === 'draft' || req.value?.request_status === 'saved'))
 const canSubmit = computed(() => isOwner.value && (req.value?.request_status === 'draft' || req.value?.request_status === 'saved'))
-const canApprove = computed(() => req.value?.request_status === 'pending')
-// Backend gates approve/reject to admins only — mirror that in the UI.
-const showApproveReject = computed(() => canApprove.value && isAdmin.value)
 
 function formatDate(dateStr: string | null): string {
   if (!dateStr) return '-'
@@ -63,30 +54,6 @@ async function handleSubmit() {
     await submitMut.mutateAsync(req.value!.id)
   } catch (e) {
     errorMsg.value = e instanceof Error ? e.message : 'ไม่สามารถส่งอนุมัติได้'
-  }
-}
-
-async function handleApprove() {
-  errorMsg.value = ''
-  try {
-    await approveMut.mutateAsync({ id: req.value!.id })
-  } catch (e) {
-    errorMsg.value = e instanceof Error ? e.message : 'ไม่สามารถอนุมัติได้'
-  }
-}
-
-async function handleReject() {
-  if (!rejectNote.value.trim()) {
-    errorMsg.value = 'กรุณาระบุเหตุผลการปฏิเสธ'
-    return
-  }
-  errorMsg.value = ''
-  try {
-    await rejectMut.mutateAsync({ id: req.value!.id, note: rejectNote.value.trim() })
-    rejectMode.value = false
-    rejectNote.value = ''
-  } catch (e) {
-    errorMsg.value = e instanceof Error ? e.message : 'ไม่สามารถปฏิเสธได้'
   }
 }
 </script>
@@ -161,47 +128,8 @@ async function handleReject() {
           >
             ส่งอนุมัติ
           </button>
-          <button
-            v-if="showApproveReject && !rejectMode"
-            :disabled="isPending"
-            @click="handleApprove"
-            class="rounded-lg bg-green-600 px-3 py-1.5 text-sm text-white hover:bg-green-700"
-          >
-            อนุมัติ
-          </button>
-          <button
-            v-if="showApproveReject && !rejectMode"
-            :disabled="isPending"
-            @click="rejectMode = true"
-            class="rounded-lg bg-red-600 px-3 py-1.5 text-sm text-white hover:bg-red-700"
-          >
-            ปฏิเสธ
-          </button>
-        </div>
-
-        <!-- Reject form -->
-        <div v-if="rejectMode" class="mt-4 rounded border border-red-500/30 bg-red-500/10 p-4">
-          <label for="rej-reason" class="mb-1 block text-sm font-medium text-red-400">เหตุผลการปฏิเสธ *</label>
-          <textarea
-            id="rej-reason"
-            v-model="rejectNote"
-            class="w-full rounded bg-dark-card border border-dark-border text-dark-text px-3 py-2 text-sm focus:border-red-500 focus:outline-none"
-            rows="3"
-            placeholder="ระบุเหตุผล..."
-          ></textarea>
-          <div class="mt-2 flex gap-2">
-            <button :disabled="isPending" @click="handleReject" class="rounded bg-red-600 px-3 py-1.5 text-sm text-white hover:bg-red-700">
-              ยืนยันปฏิเสธ
-            </button>
-            <button :disabled="isPending" @click="rejectMode = false" class="rounded border border-dark-border px-3 py-1.5 text-sm text-dark-muted hover:bg-slate-800">
-              ยกเลิก
-            </button>
-          </div>
         </div>
       </div>
-
-      <!-- Multi-step approval chain (กอง → กรม → กระทรวง) -->
-      <ApprovalChainPanel :request-id="req.id" />
 
       <!-- Items -->
       <div v-if="req.items && req.items.length > 0" class="mb-6 rounded-lg bg-dark-card border border-dark-border p-6 shadow">
