@@ -40,6 +40,10 @@ final class FiscalYearController
         $user = AuthMiddleware::require();
 
         try {
+            if (($user['role'] ?? 'viewer') !== 'admin') {
+                ApiResponse::forbidden('ต้องเป็นผู้ดูแลระบบเท่านั้น');
+                return;
+            }
             $dto = CreateFiscalYearDto::fromRequest();
             $errors = $dto->validate();
             if (!empty($errors)) {
@@ -86,6 +90,10 @@ final class FiscalYearController
         $user = AuthMiddleware::require();
 
         try {
+            if (($user['role'] ?? 'viewer') !== 'admin') {
+                ApiResponse::forbidden('ต้องเป็นผู้ดูแลระบบเท่านั้น');
+                return;
+            }
             $dto = UpdateFiscalYearDto::fromRequest();
             $errors = $dto->validate();
             if (!empty($errors)) {
@@ -113,6 +121,10 @@ final class FiscalYearController
         $user = AuthMiddleware::require();
 
         try {
+            if (($user['role'] ?? 'viewer') !== 'admin') {
+                ApiResponse::forbidden('ต้องเป็นผู้ดูแลระบบเท่านั้น');
+                return;
+            }
             $ok = $this->service->delete($user['role'] ?? 'viewer', (int) $id);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถลบปีงบประมาณได้', 422);
@@ -131,6 +143,10 @@ final class FiscalYearController
         $user = AuthMiddleware::require();
 
         try {
+            if (($user['role'] ?? 'viewer') !== 'admin') {
+                ApiResponse::forbidden('ต้องเป็นผู้ดูแลระบบเท่านั้น');
+                return;
+            }
             $ok = $this->service->setCurrent($user['role'] ?? 'viewer', (int) $id);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถตั้งเป็นปีปัจจุบันได้', 422);

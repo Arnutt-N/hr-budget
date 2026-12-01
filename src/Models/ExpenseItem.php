@@ -27,16 +27,14 @@ class ExpenseItem extends Model {
     public function getTree($groupId = null) {
         $query = "SELECT * FROM expense_items WHERE deleted_at IS NULL";
         $params = [];
-        
+
         if ($groupId) {
             $query .= " AND expense_group_id = ?";
             $params[] = $groupId;
         }
-        
+
         $query .= " ORDER BY level ASC, sort_order ASC";
-        
-        // This logic should be in Model Core fetchAll but simplifying here
-        // Assuming implementation handles basic queries
-        return $this->raw($query, $params);
+
+        return \App\Core\Database::query($query, $params);
     }
 }

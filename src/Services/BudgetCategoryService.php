@@ -275,6 +275,16 @@ final class BudgetCategoryService
             return false;
         }
 
+        // A parent with active children cannot be removed: the children would
+        // stay selectable while their parent silently disappears from trees.
+        $activeChildren = Database::queryOne(
+            "SELECT id FROM budget_categories WHERE parent_id = ? AND is_active = 1 LIMIT 1",
+            [$id]
+        );
+        if ($activeChildren !== null) {
+            return false;
+        }
+
         Database::beginTransaction();
         try {
             // Soft-delete items and deactivate category instead of hard-deleting,
@@ -320,7 +330,7 @@ final class BudgetCategoryService
         ]);
     }
 
-    public function updateItem(string $role, int $itemId, UpdateCategoryItemDto $dto): bool
+    public function updateItem(string $role, int $itemId, UpdateCategoryItemDto $dto, ?int $categoryId = null): bool
     {
         if ($role !== 'admin') {
             return false;
@@ -328,6 +338,11 @@ final class BudgetCategoryService
 
         $existing = $this->itemRepo->findById($itemId);
         if ($existing === null) {
+            return false;
+        }
+        // The route carries the category id; an item from another category
+        // must not be mutable through a mismatched URL.
+        if ($categoryId !== null && (int) $existing['category_id'] !== $categoryId) {
             return false;
         }
 
@@ -347,21 +362,34 @@ final class BudgetCategoryService
         return $this->itemRepo->update($itemId, $updateData);
     }
 
-    public function deleteItem(string $role, int $itemId): bool
+    public function deleteItem(string $role, int $itemId, ?int $categoryId = null): bool
     {
         if ($role !== 'admin') {
+            return false;
+        }
+        if ($categoryId !== null && !$this->itemBelongsToCategory($itemId, $categoryId)) {
             return false;
         }
 
         return $this->itemRepo->softDelete($itemId);
     }
 
-    public function restoreItem(string $role, int $itemId): bool
+    public function restoreItem(string $role, int $itemId, ?int $categoryId = null): bool
     {
         if ($role !== 'admin') {
             return false;
         }
+        if ($categoryId !== null && !$this->itemBelongsToCategory($itemId, $categoryId)) {
+            return false;
+        }
 
         return $this->itemRepo->restore($itemId);
+    }
+
+    private function itemBelongsToCategory(int $itemId, int $categoryId): bool
+    {
+        $item = $this->itemRepo->findById($itemId);
+
+        return $item !== null && (int) $item['category_id'] === $categoryId;
     }
 }

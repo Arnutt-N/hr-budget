@@ -6,6 +6,7 @@ namespace Tests\Unit\Services;
 
 use App\Dtos\CreateCategoryDto;
 use App\Dtos\UpdateCategoryDto;
+use App\Dtos\UpdateCategoryItemDto;
 use App\Repositories\BudgetCategoryItemRepository;
 use App\Repositories\BudgetCategoryRepository;
 use App\Services\BudgetCategoryService;
@@ -284,6 +285,42 @@ final class BudgetCategoryServiceTest extends TestCase
 
         $this->assertCount(1, $result['data']);
         $this->assertSame(1, $result['meta']['total']);
+    }
+
+    public function testDeleteItemRejectsMismatchedCategory(): void
+    {
+        $catRepo = $this->createMock(BudgetCategoryRepository::class);
+        $itemRepo = $this->createMock(BudgetCategoryItemRepository::class);
+        $itemRepo->method('findById')->willReturn(['id' => 7, 'category_id' => 3]);
+        $itemRepo->expects($this->never())->method('softDelete');
+
+        $service = new BudgetCategoryService($catRepo, $itemRepo);
+
+        $this->assertFalse($service->deleteItem('admin', 7, 4));
+    }
+
+    public function testUpdateItemRejectsMismatchedCategory(): void
+    {
+        $catRepo = $this->createMock(BudgetCategoryRepository::class);
+        $itemRepo = $this->createMock(BudgetCategoryItemRepository::class);
+        $itemRepo->method('findById')->willReturn(['id' => 7, 'category_id' => 3]);
+        $itemRepo->expects($this->never())->method('update');
+
+        $service = new BudgetCategoryService($catRepo, $itemRepo);
+
+        $this->assertFalse($service->updateItem('admin', 7, new UpdateCategoryItemDto(name: 'x'), 4));
+    }
+
+    public function testRestoreItemRejectsMismatchedCategory(): void
+    {
+        $catRepo = $this->createMock(BudgetCategoryRepository::class);
+        $itemRepo = $this->createMock(BudgetCategoryItemRepository::class);
+        $itemRepo->method('findById')->willReturn(['id' => 7, 'category_id' => 3]);
+        $itemRepo->expects($this->never())->method('restore');
+
+        $service = new BudgetCategoryService($catRepo, $itemRepo);
+
+        $this->assertFalse($service->restoreItem('admin', 7, 4));
     }
 
     public function testTreeHidesSoftDeletedCategories(): void

@@ -58,6 +58,10 @@ final class BudgetCategoryController
         $user = AuthMiddleware::require();
 
         try {
+            if (($user['role'] ?? 'viewer') !== 'admin') {
+                ApiResponse::forbidden('ต้องเป็นผู้ดูแลระบบเท่านั้น');
+                return;
+            }
             $dto = CreateCategoryDto::fromRequest();
             $errors = $dto->validate();
             if (!empty($errors)) {
@@ -104,6 +108,10 @@ final class BudgetCategoryController
         $user = AuthMiddleware::require();
 
         try {
+            if (($user['role'] ?? 'viewer') !== 'admin') {
+                ApiResponse::forbidden('ต้องเป็นผู้ดูแลระบบเท่านั้น');
+                return;
+            }
             $dto = UpdateCategoryDto::fromRequest();
             $errors = $dto->validate();
             if (!empty($errors)) {
@@ -131,6 +139,10 @@ final class BudgetCategoryController
         $user = AuthMiddleware::require();
 
         try {
+            if (($user['role'] ?? 'viewer') !== 'admin') {
+                ApiResponse::forbidden('ต้องเป็นผู้ดูแลระบบเท่านั้น');
+                return;
+            }
             $ok = $this->service->delete($user['role'] ?? 'viewer', (int) $id);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถลบหมวดงบประมาณได้', 422);
@@ -165,6 +177,10 @@ final class BudgetCategoryController
         $user = AuthMiddleware::require();
 
         try {
+            if (($user['role'] ?? 'viewer') !== 'admin') {
+                ApiResponse::forbidden('ต้องเป็นผู้ดูแลระบบเท่านั้น');
+                return;
+            }
             $dto = CreateCategoryItemDto::fromRequest();
             $errors = $dto->validate();
             if (!empty($errors)) {
@@ -192,6 +208,10 @@ final class BudgetCategoryController
         $user = AuthMiddleware::require();
 
         try {
+            if (($user['role'] ?? 'viewer') !== 'admin') {
+                ApiResponse::forbidden('ต้องเป็นผู้ดูแลระบบเท่านั้น');
+                return;
+            }
             $dto = UpdateCategoryItemDto::fromRequest();
             $errors = $dto->validate();
             if (!empty($errors)) {
@@ -199,7 +219,7 @@ final class BudgetCategoryController
                 return;
             }
 
-            $ok = $this->service->updateItem($user['role'] ?? 'viewer', (int) $itemId, $dto);
+            $ok = $this->service->updateItem($user['role'] ?? 'viewer', (int) $itemId, $dto, (int) $categoryId);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถแก้ไขรายการได้', 422);
                 return;
@@ -219,7 +239,11 @@ final class BudgetCategoryController
         $user = AuthMiddleware::require();
 
         try {
-            $ok = $this->service->deleteItem($user['role'] ?? 'viewer', (int) $itemId);
+            if (($user['role'] ?? 'viewer') !== 'admin') {
+                ApiResponse::forbidden('ต้องเป็นผู้ดูแลระบบเท่านั้น');
+                return;
+            }
+            $ok = $this->service->deleteItem($user['role'] ?? 'viewer', (int) $itemId, (int) $categoryId);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถลบรายการได้', 422);
                 return;
@@ -237,7 +261,11 @@ final class BudgetCategoryController
         $user = AuthMiddleware::require();
 
         try {
-            $ok = $this->service->restoreItem($user['role'] ?? 'viewer', (int) $itemId);
+            if (($user['role'] ?? 'viewer') !== 'admin') {
+                ApiResponse::forbidden('ต้องเป็นผู้ดูแลระบบเท่านั้น');
+                return;
+            }
+            $ok = $this->service->restoreItem($user['role'] ?? 'viewer', (int) $itemId, (int) $categoryId);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถกู้คืนรายการได้', 422);
                 return;

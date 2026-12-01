@@ -89,6 +89,12 @@ final class OrganizationService
 
         $updateData = [];
         if ($dto->code !== null) {
+            if ($dto->code !== ($existing['code'] ?? null)) {
+                $clash = $this->repo->findByCode($dto->code);
+                if ($clash !== null && (int) $clash['id'] !== $id) {
+                    return false;
+                }
+            }
             $updateData['code'] = $dto->code;
         }
         if ($dto->nameTh !== null) {
@@ -107,9 +113,14 @@ final class OrganizationService
             if ($dto->parentId === $id || $this->wouldCreateCycle($id, $dto->parentId)) {
                 return false;
             }
-            $updateData['parent_id'] = $dto->parentId;
             $parent = $this->repo->findById($dto->parentId);
-            $updateData['level'] = $parent !== null ? (int) $parent['level'] + 1 : 0;
+            if ($parent === null) {
+                // A nonexistent parent must be rejected, not silently
+                // rewritten into a level-0 root.
+                return false;
+            }
+            $updateData['parent_id'] = $dto->parentId;
+            $updateData['level'] = (int) $parent['level'] + 1;
         }
         if ($dto->isActive !== null) {
             $updateData['is_active'] = $dto->isActive ? 1 : 0;

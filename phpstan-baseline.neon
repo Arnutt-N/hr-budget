@@ -13,12 +13,6 @@ parameters:
 			path: src/Core/Router.php
 
 		-
-			message: '#^Call to an undefined method App\\Models\\ExpenseItem\:\:raw\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: src/Models/ExpenseItem.php
-
-		-
 			message: '#^Constant BASE_PATH not found\.$#'
 			identifier: constant.notFound
 			count: 3

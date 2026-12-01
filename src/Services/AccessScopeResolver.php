@@ -101,12 +101,16 @@ final class AccessScopeResolver
             return [];
         }
         $placeholders = implode(',', array_fill(0, count($rootIds), '?'));
+        // depth cap: a cyclic parent_id chain must terminate instead of hitting
+        // MySQL's cte_max_recursion_depth. 50 levels is far beyond any real
+        // organization tree.
         $rows = Database::query(
-            "WITH RECURSIVE subtree AS (
-                 SELECT id, parent_id FROM organizations WHERE id IN ($placeholders)
+            "WITH RECURSIVE subtree (id, parent_id, depth) AS (
+                 SELECT id, parent_id, 0 FROM organizations WHERE id IN ($placeholders)
                  UNION ALL
-                 SELECT o.id, o.parent_id FROM organizations o
+                 SELECT o.id, o.parent_id, s.depth + 1 FROM organizations o
                  JOIN subtree s ON o.parent_id = s.id
+                 WHERE s.depth < 50
              )
              SELECT DISTINCT id FROM subtree",
             $rootIds

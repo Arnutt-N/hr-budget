@@ -72,4 +72,44 @@ final class OrganizationServiceTest extends TestCase
 
         $this->assertTrue($service->update('admin', 10, new UpdateOrganizationDto(parentId: 5)));
     }
+
+    public function testUpdateRejectsNonexistentParent(): void
+    {
+        $repo = $this->createMock(OrganizationRepository::class);
+        $repo->method('findById')->willReturnMap([
+            [5, ['id' => 5, 'parent_id' => null, 'level' => 0]],
+            // 77 does not exist
+        ]);
+        $repo->expects($this->never())->method('update');
+
+        $service = new OrganizationService($repo);
+
+        $this->assertFalse($service->update('admin', 5, new UpdateOrganizationDto(parentId: 77)));
+    }
+
+    public function testUpdateRejectsDuplicateCode(): void
+    {
+        $repo = $this->createMock(OrganizationRepository::class);
+        $repo->method('findById')->willReturn(['id' => 5, 'code' => 'OLD', 'parent_id' => null, 'level' => 0]);
+        $repo->method('findByCode')->willReturn(['id' => 9, 'code' => 'NEW']);
+        $repo->expects($this->never())->method('update');
+
+        $service = new OrganizationService($repo);
+
+        $this->assertFalse($service->update('admin', 5, new UpdateOrganizationDto(code: 'NEW')));
+    }
+
+    public function testUpdateKeepsOwnCodeWithoutClash(): void
+    {
+        $repo = $this->createMock(OrganizationRepository::class);
+        $repo->method('findById')->willReturn(['id' => 5, 'code' => 'SAME', 'parent_id' => null, 'level' => 0]);
+        $repo->method('findByCode')->willReturn(['id' => 5, 'code' => 'SAME']);
+        $repo->expects($this->once())->method('update')
+            ->with(5, ['name_th' => 'ใหม่'])
+            ->willReturn(true);
+
+        $service = new OrganizationService($repo);
+
+        $this->assertTrue($service->update('admin', 5, new UpdateOrganizationDto(nameTh: 'ใหม่')));
+    }
 }
