@@ -9,7 +9,7 @@
     "preview": "vite preview --port 5174",
     "typecheck": "vue-tsc --noEmit",
     "test:unit": "vitest run",
-    "verify": "npm run typecheck && npm run build"
+    "verify": "npm run typecheck && npm run test:unit && npm run build"
   },
   "dependencies": {
     "@lucide/vue": "^1.17.0",

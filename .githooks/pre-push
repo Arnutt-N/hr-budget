@@ -1,0 +1,53 @@
+#!/bin/sh
+# Tracked pre-push gate. Enable per clone with:
+#   git config core.hooksPath .githooks
+# Blocks direct pushes to main, then runs dependency audit + backend verify +
+# frontend verify (typecheck + Vitest + build). --no-verify still bypasses.
+main_ref='refs/heads/main'
+root=$(git rev-parse --show-toplevel) || exit 1
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [ "$local_ref" = "$main_ref" ] || [ "$remote_ref" = "$main_ref" ]; then
+    echo "Direct push to main is blocked. Create a feature branch and open a PR." >&2
+    exit 1
+  fi
+done
+
+laragon=${LARAGON:-/c/laragon}
+php_bin=""
+for candidate in $(printf '%s\n' "$laragon"/bin/php/php-8.3*/php.exe | sort -Vr); do
+  if [ -x "$candidate" ]; then php_bin=$candidate; break; fi
+done
+php_bin=${php_bin:-$(command -v php 2>/dev/null)}
+[ -n "$php_bin" ] || { echo "php not found; set LARAGON or add php to PATH." >&2; exit 1; }
+php_dir=$(cd "$(dirname "$php_bin")" && pwd)
+win_php_dir=$(cygpath -w "$php_dir" 2>/dev/null || printf '%s' "$php_dir" | tr '/' '\\')
+export PATH="$win_php_dir:$PATH"
+
+composer_phar=$(first_file() { for f do [ -f "$f" ] && { printf '%s\n' "$f"; return 0; }; done; return 1; }; first_file "$laragon"/bin/composer/composer.phar)
+composer_bin=""
+if [ -n "$composer_phar" ]; then
+  composer_cmd() { "$php_bin" "$composer_phar" "$@"; }
+else
+  composer_bin=$(command -v composer 2>/dev/null)
+  [ -n "$composer_bin" ] || { echo "composer not found; set LARAGON or add composer to PATH." >&2; exit 1; }
+  composer_cmd() { "$composer_bin" "$@"; }
+fi
+
+npm_bin=$(command -v npm 2>/dev/null)
+for candidate in "$HOME/scoop/apps/nodejs-lts/current/bin/npm" "$HOME/AppData/Roaming/npm/npm" "$laragon"/bin/nodejs/node-v*/npm; do
+  if [ -z "$npm_bin" ] && [ -x "$candidate" ]; then npm_bin=$candidate; fi
+done
+[ -n "$npm_bin" ] || { echo "npm not found; add npm to PATH." >&2; exit 1; }
+npm_dir=$(cd "$(dirname "$npm_bin")" && pwd)
+node_bin=""
+for candidate in "$npm_dir/node" "$npm_dir/node.exe" "$HOME/scoop/apps/nodejs-lts/current/node.exe"; do
+  if [ -x "$candidate" ]; then node_bin=$candidate; break; fi
+done
+[ -n "$node_bin" ] || { echo "node not found next to npm; set LARAGON or add node to PATH." >&2; exit 1; }
+node_dir=$(cd "$(dirname "$node_bin")" && pwd)
+unset ComSpec
+system32=$(cygpath -w /c/Windows/System32 2>/dev/null || printf 'C:/Windows/System32')
+
+(cd "$root" && composer_cmd audit --no-interaction < /dev/null) || exit 1
+(cd "$root" && composer_cmd verify < /dev/null) || exit 1
+(cd "$root/frontend" && VITE_BASE= PATH="$node_dir:$system32:$PATH" "$npm_bin" run verify < /dev/null) || exit 1

@@ -9,7 +9,10 @@ describe('invalidateAfterRequestAction', () => {
 
     invalidateAfterRequestAction(qc, 42)
 
-    expect(spy.mock.calls.map(([filters]) => filters?.queryKey)).toEqual([
+    expect(spy.mock.calls.map(([filters]) => {
+      const f = typeof filters === 'function' ? filters() : filters
+      return (f as { queryKey?: unknown })?.queryKey
+    })).toEqual([
       ['budget-requests'],
       ['notifications'],
       ['requests', 42, 'approval'],
