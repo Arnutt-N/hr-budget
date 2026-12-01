@@ -119,7 +119,7 @@ class ErrorHandler
      */
     private static function getErrorMessage(Throwable $e): string
     {
-        $showDetails = ($_ENV['APP_DEBUG'] ?? 'false') === 'true';
+        $showDetails = filter_var($_ENV['APP_DEBUG'] ?? false, FILTER_VALIDATE_BOOLEAN);
         
         if ($showDetails) {
             return $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine();
