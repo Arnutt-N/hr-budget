@@ -21,6 +21,7 @@ final class ApprovalChainService
         private readonly ApprovalChainRepository $repo = new ApprovalChainRepository(),
         private readonly AccessScopeResolver $resolver = new AccessScopeResolver(),
         private readonly AccessGrantRepository $grants = new AccessGrantRepository(),
+        private readonly NotificationService $notifications = new NotificationService(),
     ) {}
 
     /** @return array<int,array> the configured chain levels */
@@ -98,6 +99,8 @@ final class ApprovalChainService
                 $rejected = $this->repo->updateRequestAtLevel($requestId, $level, [
                     'request_status' => 'rejected',
                     'current_level' => null,
+                    'rejected_at' => date('Y-m-d H:i:s'),
+                    'rejected_reason' => $note,
                 ]);
                 if (!$rejected) {
                     Database::rollback();
@@ -105,6 +108,7 @@ final class ApprovalChainService
                 }
                 $this->recordDecision($requestId, $decision, $level, $actor, $note);
                 Database::commit();
+                $this->notifyOwner($req, 'rejected', 'คำขอถูกปฏิเสธ', $note);
                 return ['ok' => true, 'status' => 'rejected', 'level' => null];
             }
 
@@ -113,6 +117,7 @@ final class ApprovalChainService
                 $finalized = $this->repo->updateRequestAtLevel($requestId, $level, [
                     'request_status' => 'approved',
                     'current_level' => null,
+                    'approved_at' => date('Y-m-d H:i:s'),
                 ]);
                 if (!$finalized) {
                     Database::rollback();
@@ -120,6 +125,7 @@ final class ApprovalChainService
                 }
                 $this->recordDecision($requestId, $decision, $level, $actor, $note);
                 Database::commit();
+                $this->notifyOwner($req, 'approved', 'คำขอได้รับการอนุมัติ', null);
                 return ['ok' => true, 'status' => 'approved', 'level' => null];
             }
             $next = $level + 1;
@@ -134,6 +140,30 @@ final class ApprovalChainService
         } catch (\Throwable $e) {
             Database::rollback();
             throw $e;
+        }
+    }
+
+    /**
+     * Notify the request owner after a chain decision. Kept outside the
+     * transaction boundary: a notification failure must not roll back a
+     * decision that already committed.
+     *
+     * @param array<string,mixed> $request
+     */
+    private function notifyOwner(array $request, string $type, string $title, ?string $note): void
+    {
+        $ownerId = (int) ($request['created_by'] ?? 0);
+        if ($ownerId <= 0) {
+            return;
+        }
+        $message = (string) ($request['request_title'] ?? '');
+        if ($note !== null && $note !== '') {
+            $message .= " — {$note}";
+        }
+        try {
+            $this->notifications->notify($ownerId, $type, $title, $message, '/requests/' . (int) $request['id']);
+        } catch (\Throwable $e) {
+            error_log("[ApprovalChainService::notifyOwner] {$e->getMessage()}");
         }
     }
 

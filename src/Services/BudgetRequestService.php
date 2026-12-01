@@ -24,6 +24,7 @@ final class BudgetRequestService
         private readonly BudgetRequestApprovalRepository $approvalRepo = new BudgetRequestApprovalRepository(),
         private readonly NotificationService $notificationService = new NotificationService(),
         private readonly AccessScopeResolver $scopeResolver = new AccessScopeResolver(),
+        private readonly ApprovalChainService $approvalChain = new ApprovalChainService(),
     ) {}
 
     /**
@@ -358,7 +359,12 @@ final class BudgetRequestService
     }
 
     /**
-     * Approve a pending request (atomic, admin-only).
+     * Approve a pending request.
+     *
+     * A request that sits in the multi-step chain (current_level >= 1) is
+     * delegated to ApprovalChainService so both endpoints share one pipeline:
+     * chain levels, per-grant scope, timestamps and notifications. Only
+     * requests outside a chain use the legacy single-step path.
      */
     public function approve(int $userId, string $role, int $id, ApprovalActionDto $dto): bool
     {
@@ -373,6 +379,17 @@ final class BudgetRequestService
 
         if ($role !== 'admin') {
             return false;
+        }
+
+        if ((int) ($request['current_level'] ?? 0) >= 1) {
+            $result = $this->approvalChain->act(
+                ['id' => $userId, 'role' => $role],
+                $id,
+                'approve',
+                $dto->note
+            );
+
+            return $result['ok'] === true;
         }
 
         Database::beginTransaction();
@@ -400,7 +417,8 @@ final class BudgetRequestService
     }
 
     /**
-     * Reject a pending request (atomic, admin-only).
+     * Reject a pending request. Chain requests delegate to
+     * ApprovalChainService (see approve()).
      */
     public function reject(int $userId, string $role, int $id, ApprovalActionDto $dto): bool
     {
@@ -415,6 +433,17 @@ final class BudgetRequestService
 
         if ($role !== 'admin') {
             return false;
+        }
+
+        if ((int) ($request['current_level'] ?? 0) >= 1) {
+            $result = $this->approvalChain->act(
+                ['id' => $userId, 'role' => $role],
+                $id,
+                'reject',
+                $dto->note
+            );
+
+            return $result['ok'] === true;
         }
 
         Database::beginTransaction();

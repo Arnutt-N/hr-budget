@@ -40,7 +40,7 @@ class ApprovalChainRepository
 
     public function updateRequestAtLevel(int $id, int $expectedLevel, array $data): bool
     {
-        $allowed = ['request_status', 'current_level'];
+        $allowed = ['request_status', 'current_level', 'approved_at', 'rejected_at', 'rejected_reason'];
         $clean = [];
         foreach ($allowed as $f) {
             if (array_key_exists($f, $data)) {
