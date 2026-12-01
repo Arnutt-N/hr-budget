@@ -37,7 +37,19 @@ final class PersonnelBudgetController
             }
 
             $dryRun = (bool) ($raw['dry_run'] ?? false);
-            $result = $this->service->compute($fiscalYearId, dryRun: $dryRun);
+            $confirmEmpty = (bool) ($raw['confirm_empty'] ?? false);
+            $result = $this->service->compute($fiscalYearId, $dryRun, $confirmEmpty);
+
+            if (!empty($result['requires_confirmation'])) {
+                // A non-dry run that computed zero rows would delete every
+                // existing computed row for the year; make the caller opt in.
+                ApiResponse::ok([
+                    'requires_confirmation' => true,
+                    'message' => 'ไม่พบอัตรากำลังที่นับได้ — การบันทึกจะลบรายการที่คำนวณไว้เดิมทั้งหมด ส่ง confirm_empty=true เพื่อยืนยัน',
+                    'lines' => [],
+                ]);
+                return;
+            }
 
             if ($result['lines'] === []) {
                 ApiResponse::ok([

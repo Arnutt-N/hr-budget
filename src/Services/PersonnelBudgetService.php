@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Core\Database;
 use App\Core\Model;
+use App\Repositories\ExpenseStructureRepository;
 
 /**
  * ตัวคำนวณงบบุคลากร — อัตรากำลัง *ผลิต* ยอดลง budget_line_items (source='computed')
@@ -26,11 +27,12 @@ final class PersonnelBudgetService
      *
      * @param int  $fiscalYearId fiscal_years.id
      * @param bool $dryRun       true = คืนผลอย่างเดียว ไม่เขียน budget_line_items
+     * @param bool $confirmEmpty true = ยอมให้การรันแบบไม่ dry ที่ได้ศูนย์แถว ลบแถว computed เดิมทั้งหมด
      *
-     * @return array{lines: array<string,float>, written?: int}
+     * @return array{lines: array<string,float>, written?: int, requires_confirmation?: bool}
      *         lines key = "expense_item_id:organization_id"
      */
-    public function compute(int $fiscalYearId, bool $dryRun = false): array
+    public function compute(int $fiscalYearId, bool $dryRun = false, bool $confirmEmpty = false): array
     {
         $fy = Database::queryOne("SELECT * FROM fiscal_years WHERE id = ?", [$fiscalYearId]);
         if ($fy === null) {
@@ -48,7 +50,7 @@ final class PersonnelBudgetService
         $rounds = $this->fetchIncludedRounds($fiscalYearId);
         $incrementPct = $this->fetchIncrementPolicies($fiscalYearId);
         $progress = $this->fetchProgressByOrg($rounds);
-        $scales = $this->fetchScales();
+        $scales = $this->fetchScales($referenceDate);
         $allowanceTypes = $this->fetchAllowanceTypes();
         $ratesByType = $this->fetchRates();
 
@@ -97,6 +99,13 @@ final class PersonnelBudgetService
 
         if ($dryRun) {
             return ['lines' => $lines];
+        }
+
+        // A non-dry run with no computed lines would wipe every existing
+        // computed row for the year. Refuse unless the caller explicitly
+        // confirms the wipe.
+        if ($lines === [] && !$confirmEmpty) {
+            return ['lines' => [], 'written' => 0, 'requires_confirmation' => true];
         }
 
         $written = $this->writeLines($lines, (int) $fy['year']);
@@ -177,12 +186,30 @@ final class PersonnelBudgetService
         return $completed;
     }
 
-    /** @return array<string,float> key = "category|level" → max_amount ณ ไม่มีข้อมูลช่วงเวลา (แบบง่าย: แถวล่าสุดที่มีผล) */
-    private function fetchScales(): array
+    /**
+     * @return array<string,float> key = "category|level" → max_amount
+     *
+     * Only scales in effect at the policy reference date count, newest first,
+     * so a historical revision cannot overwrite the current ceiling or land
+     * in arbitrary table-scan order.
+     */
+    private function fetchScales(string $referenceDate): array
     {
         $scales = [];
-        foreach (Database::query("SELECT * FROM salary_scales WHERE deleted_at IS NULL") as $s) {
-            $scales[$s['employee_category'] . '|' . $s['level_code']] = (float) $s['max_amount'];
+        foreach (
+            Database::query(
+                "SELECT * FROM salary_scales
+                 WHERE deleted_at IS NULL
+                   AND effective_from <= ?
+                   AND (effective_to IS NULL OR effective_to >= ?)
+                 ORDER BY effective_from DESC, id DESC",
+                [$referenceDate, $referenceDate]
+            ) as $s
+        ) {
+            $key = $s['employee_category'] . '|' . $s['level_code'];
+            if (!isset($scales[$key])) {
+                $scales[$key] = (float) $s['max_amount'];
+            }
         }
         return $scales;
     }
@@ -372,12 +399,23 @@ final class PersonnelBudgetService
             );
 
             $written = 0;
+            // Resolve the fiscal-code axis once for every line so the rows are
+            // visible to FiscalCodeReportService (it joins on expense_type_id).
+            $ids = [];
+            foreach ($lines as $key => $amount) {
+                $ids[] = (int) explode(':', (string) $key)[0];
+            }
+            $structure = (new ExpenseStructureRepository())->resolveItems($ids);
+
             foreach ($lines as $key => $amount) {
                 [$ei, $org] = explode(':', $key);
+                $meta = $structure[(int) $ei] ?? [];
                 Database::insert('budget_line_items', [
                     'fiscal_year' => $fiscalYear,
                     'department_id' => (int) $org,
                     'expense_item_id' => (int) $ei,
+                    'expense_group_id' => $meta['expense_group_id'] ?? null,
+                    'expense_type_id' => $meta['expense_type_id'] ?? null,
                     'source' => 'computed',
                     'allocated_pba' => $amount,
                     'status' => 'active',
