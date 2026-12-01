@@ -161,12 +161,25 @@ class PersonnelBudgetServiceTest extends TestCase
                 fiscal_year INTEGER,
                 department_id INTEGER,
                 expense_item_id INTEGER,
+                expense_group_id INTEGER,
+                expense_type_id INTEGER,
                 source TEXT DEFAULT 'manual',
                 allocated_pba REAL DEFAULT 0,
                 status TEXT DEFAULT 'active',
                 deleted_at TEXT,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP,
                 updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        ");
+        // writeLines() resolves the fiscal-code axis for each computed row.
+        $this->pdo->exec("
+            CREATE TABLE expense_items (
+                id INTEGER PRIMARY KEY, expense_group_id INTEGER, expense_type_id INTEGER
+            )
+        ");
+        $this->pdo->exec("
+            CREATE TABLE expense_groups (
+                id INTEGER PRIMARY KEY, expense_type_id INTEGER
             )
         ");
     }
@@ -492,5 +505,47 @@ class PersonnelBudgetServiceTest extends TestCase
             "SELECT COUNT(*) FROM budget_line_items WHERE source = 'manual' AND allocated_pba = 999.0"
         )->fetchColumn();
         $this->assertSame(1, (int) $manual);
+    }
+
+    /** @test */
+    public function computed_rows_carry_the_fiscal_code_axis(): void
+    {
+        $this->seedPolicy();
+        $this->seedPosition(['base_salary' => 10000.0]);
+        $this->pdo->exec("INSERT INTO expense_groups (id, expense_type_id) VALUES (1, 7)");
+        $this->pdo->exec(
+            "INSERT INTO expense_items (id, expense_group_id, expense_type_id) VALUES (2, 1, NULL)"
+        );
+
+        (new PersonnelBudgetService())->compute(1, dryRun: false);
+
+        $row = $this->pdo->query(
+            "SELECT expense_type_id, expense_group_id FROM budget_line_items WHERE source = 'computed'"
+        )->fetch(\PDO::FETCH_ASSOC);
+
+        $this->assertSame(7, (int) $row['expense_type_id']);
+        $this->assertSame(1, (int) $row['expense_group_id']);
+    }
+
+    /** @test */
+    public function empty_commit_requires_confirmation_before_wiping_rows(): void
+    {
+        $this->seedPolicy();
+        // No positions → zero computed lines. A prior computed row must survive.
+        $this->pdo->exec(
+            "INSERT INTO budget_line_items (fiscal_year, department_id, expense_item_id, source, allocated_pba)
+             VALUES (2569, 1, 2, 'computed', 500.0)"
+        );
+        $service = new PersonnelBudgetService();
+
+        $guarded = $service->compute(1, dryRun: false);
+        $this->assertTrue($guarded['requires_confirmation'] ?? false);
+        $rows = $this->pdo->query("SELECT COUNT(*) FROM budget_line_items WHERE source = 'computed'")->fetchColumn();
+        $this->assertSame(1, (int) $rows, 'guard must not delete existing computed rows');
+
+        $confirmed = $service->compute(1, dryRun: false, confirmEmpty: true);
+        $this->assertSame(0, $confirmed['written']);
+        $rows = $this->pdo->query("SELECT COUNT(*) FROM budget_line_items WHERE source = 'computed'")->fetchColumn();
+        $this->assertSame(0, (int) $rows);
     }
 }
