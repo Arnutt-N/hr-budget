@@ -9,16 +9,22 @@ class SimpleQueryBuilder
     protected string $table;
     protected array $conditions = [];
     protected array $params = [];
-    protected string $orderBy = '';
+    /** @var list<string> */
+    protected array $orderBy = [];
     protected array $select = ['*'];
 
-    public function __construct(string $table) 
+    public function __construct(string $table)
     {
         $this->table = $table;
     }
-    
+
     public function select(array $columns): self
     {
+        foreach ($columns as $column) {
+            if ($column !== '*') {
+                $this->validateIdentifier((string) $column);
+            }
+        }
         $this->select = $columns;
         return $this;
     }
@@ -49,7 +55,8 @@ class SimpleQueryBuilder
     {
         $this->validateIdentifier($column);
         $direction = strtoupper($direction) === 'DESC' ? 'DESC' : 'ASC';
-        $this->orderBy = " ORDER BY $column $direction";
+        // Accumulate — a second orderBy() is a tie-breaker, not a replacement.
+        $this->orderBy[] = "$column $direction";
         return $this;
     }
 
@@ -65,19 +72,37 @@ class SimpleQueryBuilder
     {
         $cols = implode(', ', $this->select);
         $sql = "SELECT $cols FROM {$this->table}";
-        
+
         if (!empty($this->conditions)) {
             $sql .= " WHERE " . implode(' AND ', $this->conditions);
         }
-        
-        $sql .= $this->orderBy;
-        
+
+        if ($this->orderBy !== []) {
+            $sql .= ' ORDER BY ' . implode(', ', $this->orderBy);
+        }
+
         return Database::query($sql, $this->params);
     }
-    
+
     public function first(): ?array
     {
-        $result = $this->get();
-        return $result[0] ?? null;
+        // LIMIT 1 — do not stream the whole result set into PHP just to take
+        // its first row.
+        $cols = implode(', ', $this->select);
+        $sql = "SELECT $cols FROM {$this->table}";
+
+        if (!empty($this->conditions)) {
+            $sql .= " WHERE " . implode(' AND ', $this->conditions);
+        }
+
+        if ($this->orderBy !== []) {
+            $sql .= ' ORDER BY ' . implode(', ', $this->orderBy);
+        }
+
+        $sql .= ' LIMIT 1';
+
+        $rows = Database::query($sql, $this->params);
+
+        return $rows[0] ?? null;
     }
 }

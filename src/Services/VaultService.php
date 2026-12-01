@@ -206,7 +206,7 @@ final class VaultService
 
         // Storage path derived from the integer folder id only (traversal-proof).
         $relativePath = self::UPLOAD_BASE . '/' . $folderId;
-        $fullDir = BASE_PATH . '/public/' . str_replace('/', DIRECTORY_SEPARATOR, $relativePath);
+        $fullDir = dirname(__DIR__, 2) . '/public/' . str_replace('/', DIRECTORY_SEPARATOR, $relativePath);
         if (!is_dir($fullDir) && !mkdir($fullDir, 0755, true)) {
             return ['success' => false, 'error' => 'สร้างโฟลเดอร์จัดเก็บไม่สำเร็จ', 'status' => 500];
         }
@@ -362,8 +362,8 @@ final class VaultService
     private function containedPath(string $webPath): ?string
     {
         $osPath = str_replace('/', DIRECTORY_SEPARATOR, $webPath);
-        $real = realpath(BASE_PATH . '/public/' . $osPath);
-        $root = realpath(BASE_PATH . '/public');
+        $real = realpath(dirname(__DIR__, 2) . '/public/' . $osPath);
+        $root = realpath(dirname(__DIR__, 2) . '/public');
 
         if ($real === false || $root === false || !str_starts_with($real, $root . DIRECTORY_SEPARATOR)) {
             return null;

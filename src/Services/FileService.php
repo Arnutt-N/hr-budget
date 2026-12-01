@@ -62,7 +62,7 @@ final class FileService
         }
 
         $relativePath = self::UPLOAD_BASE . '/' . $requestId;
-        $fullPath = BASE_PATH . '/public/' . $relativePath;
+        $fullPath = dirname(__DIR__, 2) . '/public/' . $relativePath;
 
         if (!is_dir($fullPath)) {
             if (!mkdir($fullPath, 0755, true)) {
@@ -205,8 +205,8 @@ final class FileService
     public static function containedPath(string $webPath): ?string
     {
         $osPath = str_replace('/', DIRECTORY_SEPARATOR, $webPath);
-        $real = realpath(BASE_PATH . '/public/' . $osPath);
-        $root = realpath(BASE_PATH . '/public');
+        $real = realpath(dirname(__DIR__, 2) . '/public/' . $osPath);
+        $root = realpath(dirname(__DIR__, 2) . '/public');
 
         if ($real === false || $root === false || !str_starts_with($real, $root . DIRECTORY_SEPARATOR)) {
             return null;
