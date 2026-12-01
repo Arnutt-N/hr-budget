@@ -22,25 +22,27 @@ abstract class TestCase extends BaseTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        
+
         // Ensure we have a database connection
         if (!self::$db) {
             self::$db = Database::getPdo();
         }
-        
-        // Check if we are already in a transaction (unexpected state)
+
+        // Recover from a leaked transaction from a previous test.
         if (self::$db->inTransaction()) {
             self::$db->rollBack();
         }
-        
+        Database::resetInstance();
+        self::$db = Database::getPdo();
+
         // Start a fresh transaction for this test
-        self::$db->beginTransaction();
-        
+        Database::beginTransaction();
+
         // Clear tables to ensure clean state (optional but safer for stats tests)
         // Note: For large DBs this is slow, but for unit tests it ensures isolation
         // Alternatively, we rely on rollback, but if stats counts are global, rollback is best.
         // We will stick to rollback, but for stats tests we must consider pre-existing data.
-        
+
         Auth::logout();
     }
 
@@ -53,7 +55,8 @@ abstract class TestCase extends BaseTestCase
         if (self::$db && self::$db->inTransaction()) {
             self::$db->rollBack();
         }
-        
+        Database::resetInstance();
+
         parent::tearDown();
     }
 
