@@ -3,7 +3,10 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services;
 
+use App\Dtos\BudgetRequestItemDto;
 use App\Dtos\BudgetRequestListQueryDto;
+use App\Dtos\CreateBudgetRequestDto;
+use App\Dtos\UpdateBudgetRequestDto;
 use App\Services\BudgetRequestService;
 
 /**
@@ -80,6 +83,50 @@ class BudgetRequestScopeTest extends BudgetRequestScopeTestCase
         $this->assertContains($inParent, $ids);
         $this->assertContains($own, $ids);
         $this->assertNotContains($hidden, $ids);
+    }
+
+    /** @test */
+    public function create_rejects_org_outside_callers_scope(): void
+    {
+        $allowed = $this->makeOrg(null, 0);
+        $outside = $this->makeOrg(null, 0);
+        $user = $this->makeUser('viewer');
+        $this->grant($user['id'], 'viewer', 'organization', $allowed);
+        $dto = new CreateBudgetRequestDto('Test', 2569, $outside, [
+            new BudgetRequestItemDto('Item', '1', '100'),
+        ]);
+
+        $id = $this->service->create($user['id'], $dto);
+
+        $this->assertNull($id);
+    }
+
+    /** @test */
+    public function create_allows_org_within_callers_scope(): void
+    {
+        $allowed = $this->makeOrg(null, 0);
+        $user = $this->makeUser('viewer');
+        $this->grant($user['id'], 'viewer', 'organization', $allowed);
+        $dto = new CreateBudgetRequestDto('Test', 2569, $allowed, [
+            new BudgetRequestItemDto('Item', '1', '100'),
+        ]);
+
+        $id = $this->service->create($user['id'], $dto);
+
+        $this->assertNotNull($id);
+    }
+
+    /** @test */
+    public function update_rejects_org_outside_callers_scope(): void
+    {
+        $allowed = $this->makeOrg(null, 0);
+        $outside = $this->makeOrg(null, 0);
+        $user = $this->makeUser('viewer');
+        $this->grant($user['id'], 'viewer', 'organization', $allowed);
+        $req = $this->makeRequest($allowed, $user['id'], 'draft');
+        $dto = new UpdateBudgetRequestDto(orgId: $outside);
+
+        $this->assertFalse($this->service->update($user['id'], 'viewer', $req, $dto));
     }
 
     /** @test */

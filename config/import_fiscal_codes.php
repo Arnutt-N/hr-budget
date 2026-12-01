@@ -8,8 +8,8 @@
  */
 
 // Source spreadsheets are git-ignored and live only in the primary checkout.
-// Worktrees share them by absolute path.
-$sourceDir = 'C:/laragon/www/hr_budget/secrets/fisical-code';
+// Worktrees and other machines override FISCAL_IMPORT_SOURCE_DIR.
+$sourceDir = getenv('FISCAL_IMPORT_SOURCE_DIR') ?: __DIR__ . '/../secrets/fisical-code';
 
 return [
     'budget_file' => $sourceDir . '/16002_รหัสงบประมาณ.xlsx',

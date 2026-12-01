@@ -14,6 +14,7 @@ interface WireFiscalCodeRow {
   name_th?: unknown
   count?: unknown
   allocated_pba?: unknown
+  expense_type_id?: unknown
 }
 
 export interface FiscalCodeYearOption {
@@ -57,6 +58,7 @@ function firstStringCode(raw: WireFiscalCodeRow): string {
   for (const key of ['code', 'activity_code', 'parent_code', 'agency_code'] as const) {
     if (typeof raw[key] === 'string' && raw[key] !== '') return raw[key] as string
   }
+  if (raw.code === null) return '(unmapped)'
   throw new Error(INVALID_ROW)
 }
 
@@ -70,10 +72,11 @@ function toRow(raw: WireFiscalCodeRow, hasAllocation: boolean): FiscalCodeRow {
 
   if (hasAllocation) {
     const amount = finiteNumber(raw.allocated_pba)
-    if (amount === null) {
+    const expenseTypeId = finiteNumber(raw.expense_type_id)
+    if (amount === null || expenseTypeId === null) {
       throw new Error(INVALID_ROW)
     }
-    return { code, name_th, count, allocated_pba: amount } as ExpenseCategoryRow
+    return { code, name_th, count, allocated_pba: amount, expense_type_id: expenseTypeId } as ExpenseCategoryRow
   }
   return { code, name_th, count } satisfies FiscalCodeCountRow
 }

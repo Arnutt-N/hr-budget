@@ -79,7 +79,7 @@ describe('fetchFiscalCodeReport boundary normalization', () => {
   test('retains allocated_pba only for the expense-category report', async () => {
     stubFetch(200, {
       success: true,
-      data: [{ code: 'E1', name_th: 'หมวด', count: 4, allocated_pba: 12500 }],
+      data: [{ code: 'E1', name_th: 'หมวด', count: 4, allocated_pba: 12500, expense_type_id: 1 }],
     })
     const rows = await fetchFiscalCodeReport({
       path: `${BASE}/by-expense-category`,
@@ -92,14 +92,16 @@ describe('fetchFiscalCodeReport boundary normalization', () => {
   test('converts decimal strings from MySQL into numbers', async () => {
     stubFetch(200, {
       success: true,
-      data: [{ code: 'E1', name_th: 'หมวด', count: '4', allocated_pba: '12500.50' }],
+      data: [{ code: 'E1', name_th: 'หมวด', count: '4', allocated_pba: '12500.50', expense_type_id: 1 }],
     })
     const rows = await fetchFiscalCodeReport({
       path: `${BASE}/by-expense-category`,
       hasAllocation: true,
       year: 2569,
     })
-    expect(rows).toEqual([{ code: 'E1', name_th: 'หมวด', count: 4, allocated_pba: 12500.5 }])
+    expect(rows).toEqual([
+      { code: 'E1', name_th: 'หมวด', count: 4, allocated_pba: 12500.5, expense_type_id: 1 },
+    ])
   })
 
   test('drops allocated_pba from a non-expense-category payload', async () => {
@@ -116,6 +118,43 @@ describe('fetchFiscalCodeReport boundary normalization', () => {
     await expect(
       fetchFiscalCodeReport({ path: `${BASE}/by-agency`, hasAllocation: false }),
     ).rejects.toThrow('ข้อมูลรายงานรหัสงบประมาณไม่ถูกต้อง')
+  })
+
+  test('keeps unmapped expense rows instead of failing the whole report', async () => {
+    stubFetch(200, {
+      success: true,
+      data: [
+        { code: null, name_th: 'หมวดที่ยังไม่มีรหัส', count: 2, allocated_pba: '125.50', expense_type_id: 4 },
+        { code: 'E1', name_th: 'หมวดปกติ', count: 1, allocated_pba: 10, expense_type_id: 5 },
+      ],
+    })
+    const rows = await fetchFiscalCodeReport({
+      path: `${BASE}/by-expense-category`,
+      hasAllocation: true,
+      year: 2569,
+    })
+    expect(rows).toHaveLength(2)
+    expect(rows[0].code).toBe('(unmapped)')
+    expect(rows[0].name_th).toBe('หมวดที่ยังไม่มีรหัส')
+    expect((rows[0] as { allocated_pba: number }).allocated_pba).toBe(125.5)
+    expect(rows[1].code).toBe('E1')
+  })
+
+  test('keeps identically named unmapped rows distinct by expense_type_id', async () => {
+    stubFetch(200, {
+      success: true,
+      data: [
+        { code: '(unmapped)', name_th: 'หมวดเดียวกัน', count: 0, allocated_pba: 10, expense_type_id: 4 },
+        { code: '(unmapped)', name_th: 'หมวดเดียวกัน', count: 0, allocated_pba: 25, expense_type_id: 5 },
+      ],
+    })
+    const rows = await fetchFiscalCodeReport({
+      path: `${BASE}/by-expense-category`,
+      hasAllocation: true,
+      year: 2569,
+    })
+    expect(rows.map((row) => (row as { expense_type_id: number }).expense_type_id)).toEqual([4, 5])
+    expect(rows.map((row) => (row as { allocated_pba: number }).allocated_pba)).toEqual([10, 25])
   })
 
   test('rejects a row with no string code', async () => {

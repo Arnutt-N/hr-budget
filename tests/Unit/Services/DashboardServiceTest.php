@@ -22,6 +22,7 @@ class DashboardServiceTest extends TestCase
             CREATE TABLE budget_trackings (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 fiscal_year INTEGER NOT NULL,
+                organization_id INTEGER,
                 allocated REAL DEFAULT 0,
                 transfer REAL DEFAULT 0,
                 disbursed REAL DEFAULT 0,
@@ -87,6 +88,19 @@ class DashboardServiceTest extends TestCase
         $this->assertSame(100.0, $summary['total_used']);
         $this->assertSame(100.0, $summary['remaining']);
         $this->assertSame(50.0, $summary['used_percent']);
+    }
+
+    /** @test */
+    public function summary_can_scope_to_org_ids(): void
+    {
+        $this->pdo->exec(
+            "INSERT INTO budget_trackings (fiscal_year, organization_id, allocated)
+             VALUES (2569, 1, 100), (2569, 2, 900)"
+        );
+
+        $summary = (new DashboardService())->summary(2569, [1]);
+
+        $this->assertSame(100.0, $summary['allocated']);
     }
 
     /** @test */

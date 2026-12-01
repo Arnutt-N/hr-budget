@@ -7,6 +7,7 @@ namespace App\Api\Controllers;
 use App\Api\Middleware\AuthMiddleware;
 use App\Api\Middleware\CorsMiddleware;
 use App\Api\Responses\ApiResponse;
+use App\Services\AccessScopeResolver;
 use App\Services\DashboardService;
 
 /**
@@ -16,17 +17,20 @@ use App\Services\DashboardService;
 final class DashboardController
 {
     public function __construct(
-        private readonly DashboardService $service = new DashboardService()
+        private readonly DashboardService $service = new DashboardService(),
+        private readonly AccessScopeResolver $resolver = new AccessScopeResolver(),
     ) {}
 
     public function summary(): void
     {
         CorsMiddleware::apply();
-        AuthMiddleware::require();
+        $user = AuthMiddleware::require();
 
         try {
             $fiscalYear = $this->resolveFiscalYear();
-            ApiResponse::ok($this->service->summary($fiscalYear));
+            $scope = $this->resolver->resolve($user);
+            $orgIds = $scope['hasAll'] ? null : $scope['orgIds'];
+            ApiResponse::ok($this->service->summary($fiscalYear, $orgIds));
         } catch (\Throwable $e) {
             error_log("[DashboardController::summary] {$e->getMessage()}");
             ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);

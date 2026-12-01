@@ -82,6 +82,17 @@ final class FiscalYearService
             return false;
         }
 
+        if ($dto->year !== null && $dto->year !== (int) $existing['year']
+            && $this->isYearReferenced((int) $existing['year'])) {
+            return false;
+        }
+
+        $startDate = $dto->startDate ?? ($existing['start_date'] ?? null);
+        $endDate = $dto->endDate ?? ($existing['end_date'] ?? null);
+        if ($startDate !== null && $endDate !== null && strtotime($startDate) >= strtotime($endDate)) {
+            return false;
+        }
+
         $updateData = [];
         if ($dto->year !== null) {
             $updateData['year'] = $dto->year;
@@ -123,7 +134,26 @@ final class FiscalYearService
             return false;
         }
 
+        $existing = $this->repo->findById($id);
+        if ($existing === null || $this->isYearReferenced((int) $existing['year'])) {
+            return false;
+        }
+
         return $this->repo->delete($id);
+    }
+
+    /** True when any known table still stores this fiscal year number. */
+    private function isYearReferenced(int $year): bool
+    {
+        $tables = ['budget_line_items', 'plans', 'budget_requests', 'disbursement_sessions'];
+        foreach ($tables as $table) {
+            $row = Database::queryOne("SELECT 1 FROM {$table} WHERE fiscal_year = ? LIMIT 1", [$year]);
+            if ($row !== null) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function setCurrent(string $role, int $id): bool

@@ -10,6 +10,14 @@ import {
 } from '@/api/fiscalYears'
 
 const QUERY_KEY = ['fiscal-years'] as const
+const REPORT_YEARS_KEY = ['fiscal-code-report-years'] as const
+const REPORTS_KEY = ['fiscal-code-reports'] as const
+
+function invalidateFiscalYearCaches(qc: ReturnType<typeof useQueryClient>): void {
+  void qc.invalidateQueries({ queryKey: QUERY_KEY })
+  void qc.invalidateQueries({ queryKey: REPORT_YEARS_KEY })
+  void qc.invalidateQueries({ queryKey: REPORTS_KEY })
+}
 
 export function useFiscalYearList() {
   return useQuery({
@@ -46,7 +54,7 @@ export function useCreateFiscalYear() {
       if (!res.success) throw new Error(res.error ?? 'ไม่สามารถสร้างปีงบประมาณได้')
       return res.data
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: QUERY_KEY }),
+    onSuccess: () => invalidateFiscalYearCaches(qc),
   })
 }
 
@@ -58,7 +66,7 @@ export function useUpdateFiscalYear() {
       if (!res.success) throw new Error(res.error ?? 'ไม่สามารถแก้ไขปีงบประมาณได้')
       return res.data
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: QUERY_KEY }),
+    onSuccess: () => invalidateFiscalYearCaches(qc),
   })
 }
 
@@ -69,7 +77,7 @@ export function useDeleteFiscalYear() {
       const res = await deleteFiscalYear(id)
       if (!res.success) throw new Error(res.error ?? 'ไม่สามารถลบปีงบประมาณได้')
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: QUERY_KEY }),
+    onSuccess: () => invalidateFiscalYearCaches(qc),
   })
 }
 
@@ -81,6 +89,6 @@ export function useSetCurrentFiscalYear() {
       if (!res.success) throw new Error(res.error ?? 'ไม่สามารถตั้งเป็นปีปัจจุบันได้')
       return res.data
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: QUERY_KEY }),
+    onSuccess: () => invalidateFiscalYearCaches(qc),
   })
 }

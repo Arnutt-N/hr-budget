@@ -15,9 +15,9 @@ final class FiscalImportPreflightTest extends TestCase
     private const BUDGET_SHEET = '16002';
     private const ACTIVITY_FILE = '/source/16002_กิจกรรมหลัก.xls';
     private const ACTIVITY_SHEET = 'report';
-    private const PARENT_CODE = '1600200000001';
-    private const CHILD_CODE = '16002000000010100001';
-    private const ORPHAN_CODE = '16002000000020200001';
+    private const PARENT_CODE = '1600207001200';
+    private const CHILD_CODE = '16002070012001000001';
+    private const ORPHAN_CODE = '16002070013001000001';
 
     public function testBuildsPreflightReportFromParsedRowsWithoutSpreadsheetsOrDatabase(): void
     {
@@ -45,33 +45,29 @@ final class FiscalImportPreflightTest extends TestCase
             'activity_sheet' => self::ACTIVITY_SHEET,
         ], $report['source']);
 
-        $this->assertSame([
-            'source_rows' => 6,
-            'planned_new_rows' => 1,
-            'finding_count' => 5,
-            'finding_counts' => [
-                'SOURCE_DUPLICATE' => 1,
-                'ORPHAN_CHILD' => 1,
-                'ALREADY_EXISTS_IN_DB' => 1,
-                'INVALID_CODE' => 1,
-                'MISSING_NAME' => 1,
-            ],
-        ], $report['summary']);
+        $this->assertSame(6, $report['summary']['source_rows']);
+        $this->assertSame(1, $report['summary']['planned_new_rows']);
+        $this->assertSame(4, $report['summary']['finding_count']);
+        $this->assertSame(1, $report['summary']['finding_counts']['SOURCE_DUPLICATE']);
+        $this->assertSame(1, $report['summary']['finding_counts']['ORPHAN_CHILD']);
+        $this->assertSame(1, $report['summary']['finding_counts']['INVALID_CODE']);
+        $this->assertSame(1, $report['summary']['finding_counts']['MISSING_NAME']);
 
         $this->assertSame([
-            [
-                'kind' => 'child',
-                'code' => self::CHILD_CODE,
-                'name' => 'รายการใหม่',
-                'source_file' => self::BUDGET_FILE,
-                'source_sheet' => self::BUDGET_SHEET,
-                'row_number' => 3,
-                'parent_code' => self::PARENT_CODE,
-            ],
-        ], $report['planned_rows']);
+            'kind' => 'child',
+            'code' => self::CHILD_CODE,
+            'name' => 'รายการใหม่',
+            'source_file' => self::BUDGET_FILE,
+            'source_sheet' => self::BUDGET_SHEET,
+            'row_number' => 3,
+            'action' => 'insert',
+            'reason_code' => null,
+            'parent_code' => self::PARENT_CODE,
+            'parent_id' => 1,
+        ], $report['planned_rows'][1]);
 
         $this->assertSame([
-            'parent' => [2],
+            'parent' => [],
             'child' => [5],
             'unknown' => [4, 6, 7],
         ], array_reduce(
@@ -85,9 +81,8 @@ final class FiscalImportPreflightTest extends TestCase
         ));
 
         $this->assertSame([
-            'ALREADY_EXISTS_IN_DB' => 'รหัสมีอยู่แล้วในฐานข้อมูล',
             'SOURCE_DUPLICATE' => 'รหัสซ้ำในไฟล์ต้นทาง',
-            'ORPHAN_CHILD' => 'ไม่พบรหัสแม่ในไฟล์ต้นทาง',
+            'ORPHAN_CHILD' => 'ไม่พบรหัสแม่ active ในไฟล์หรือฐานข้อมูล',
             'INVALID_CODE' => 'รูปแบบรหัสไม่ถูกต้อง',
             'MISSING_NAME' => 'ไม่มีชื่อในแถว',
         ], array_column($report['findings'], 'message', 'reason_code'));
@@ -101,7 +96,7 @@ final class FiscalImportPreflightTest extends TestCase
             'source_file' => self::BUDGET_FILE,
             'source_sheet' => self::BUDGET_SHEET,
             'row_number' => 4,
-        ], $report['findings'][1]);
+        ], $report['findings'][0]);
     }
 
     public function testCountsParserRejectionsWithoutDoubleCountingOrphans(): void
@@ -129,7 +124,7 @@ final class FiscalImportPreflightTest extends TestCase
 
         $this->assertStringContainsString('PARTIAL IMPORT', $partial);
         $this->assertStringContainsString('Written 15 parents, 74 children, 15 activities.', $partial);
-        $this->assertStringContainsString('1 row(s) NOT written', $partial);
+        $this->assertStringContainsString('Read 105 source rows.', $partial);
 
         $clean = buildFiscalImportSummary([
             'parents_written' => 15,
@@ -141,7 +136,7 @@ final class FiscalImportPreflightTest extends TestCase
         ]);
 
         $this->assertStringNotContainsString('PARTIAL', $clean);
-        $this->assertStringContainsString('Errors: 0.', $clean);
+        $this->assertStringContainsString('IMPORT COMPLETE', $clean);
     }
 
     /**

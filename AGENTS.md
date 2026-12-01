@@ -30,8 +30,9 @@ MySQL/MariaDB. Deployed under Laragon at the subdirectory `/hr_budget/public/`.
 cd frontend && npm run dev
 cd frontend && npm run build           # DEFAULT build → frontend/dist (base '/'), the CI artifact
 # Deploy build → public/app/ (tracked, served by PHP) with the subdirectory base:
-cd frontend && VITE_BASE=/hr_budget/public/app/ npm run build   # bash
-#   PowerShell: $env:VITE_BASE='/hr_budget/public/app/'; npm run build
+cd frontend && VITE_BASE=/hr_budget/public/app/ VITE_API_BASE_URL=/hr_budget/public npm run build   # bash
+#   PowerShell: $env:VITE_BASE='/hr_budget/public/app/'; $env:VITE_API_BASE_URL='/hr_budget/public'; npm run build
+#   VITE_API_BASE_URL is required for subdirectory deploys; without it the SPA calls /api/v1 at root.
 
 # PHP tests (PHPUnit 10.5)
 vendor/bin/phpunit --testsuite Unit

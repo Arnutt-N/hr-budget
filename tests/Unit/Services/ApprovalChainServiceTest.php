@@ -115,6 +115,35 @@ class ApprovalChainServiceTest extends ApprovalSqliteTestCase
     }
 
     /** @test */
+    public function role_in_one_org_and_viewer_in_another_cannot_approve(): void
+    {
+        $orgA = $this->makeOrg(null, 0);
+        $orgB = $this->makeOrg(null, 0);
+        $req = $this->makeRequest($orgB, 'pending', 1);
+        $actor = $this->makeUser('editor');
+        $this->grant($actor['id'], 'approver_division', 'organization', $orgA);
+        $this->grant($actor['id'], 'viewer', 'organization', $orgB);
+
+        $res = $this->service->act($actor, $req, 'approve', null);
+
+        $this->assertFalse($res['ok']);
+        $this->assertSame('forbidden_out_of_scope', $res['error']);
+    }
+
+    /** @test */
+    public function approver_grant_in_request_org_can_approve(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $req = $this->makeRequest($org, 'pending', 1);
+        $actor = $this->approver('approver_division', $org);
+        $this->grant($actor['id'], 'viewer', 'all', null);
+
+        $res = $this->service->act($actor, $req, 'approve', null);
+
+        $this->assertTrue($res['ok']);
+    }
+
+    /** @test */
     public function cannot_act_on_non_pending_request(): void
     {
         $org = $this->makeOrg(null, 0);

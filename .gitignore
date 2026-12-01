@@ -59,6 +59,7 @@ __pycache__/
 *.sql
 !database/*.sql
 !database/migrations/*.sql
+!tests/e2e/fixtures/*.sql
 *.dump
 archives/
 archives/backup/*.zip

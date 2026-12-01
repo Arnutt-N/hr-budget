@@ -88,6 +88,20 @@ function countParserRejections(array $budgetRows, array $activityRows): int
     return $count;
 }
 
+/**
+ * Extract the Buddhist fiscal year from the activity sheet header.
+ *
+ * @param list<list<mixed>> $rows
+ */
+function fiscalImportSourceYear(array $rows): ?int
+{
+    $header = fiscalImportCell($rows[0][0] ?? '');
+
+    return preg_match('/(?:พ\.ศ\.|ปีงบประมาณ)\s*(\d{4})/u', $header, $matches) === 1
+        ? (int) $matches[1]
+        : null;
+}
+
 function parseActivityRows(array $rows, string $sourceFile, string $sourceSheet): array
 {
     $activities = [];

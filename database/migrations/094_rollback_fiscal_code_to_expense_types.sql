@@ -3,8 +3,8 @@
 -- Rollback for 094_add_fiscal_code_to_expense_types.sql (PR1).
 --
 -- Reverses, in order:
---   1. DELETE the 3 seeded rows (fiscal_code IN ('031','032','050'))
---   2. NULL-out fiscal_code on the 3 existing rows the migration set
+--   1. Keep rows; INSERT IGNORE in 094 means a row may predate the migration
+--   2. NULL-out fiscal_code on the mapped rows
 --   3. DROP the unique key uk_expense_types_fiscal_code
 --   4. DROP COLUMN fiscal_code
 --
@@ -23,13 +23,10 @@ SET @has_col = (
       AND COLUMN_NAME = 'fiscal_code'
 );
 
--- 1. Remove the 3 new category rows inserted by 094.
-SET @sql = IF(@has_col > 0,
-    'DELETE FROM expense_types WHERE fiscal_code IN (''031'',''032'',''050'')',
-    'DO 0');
-PREPARE stmt FROM @sql;
-EXECUTE stmt;
-DEALLOCATE PREPARE stmt;
+-- 1. Do not delete rows. 094 used INSERT IGNORE, so a row with the same code
+-- may have existed before the migration; deleting by fiscal_code could remove
+-- master data that 094 never created. Clearing the code plus dropping the
+-- column restores the schema without destroying rows.
 
 -- 2. Clear fiscal_code on the 3 existing rows the migration set (back to NULL).
 SET @sql = IF(@has_col > 0,
@@ -60,3 +57,6 @@ SET @sql = IF(@has_col > 0,
 PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
+
+-- Keep the ledger consistent with the rolled-back schema.
+DELETE FROM schema_migrations WHERE filename = '094_add_fiscal_code_to_expense_types.sql';

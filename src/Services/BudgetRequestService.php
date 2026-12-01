@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Core\Database;
 use App\Dtos\ApprovalActionDto;
 use App\Dtos\BudgetRequestListQueryDto;
+use App\Dtos\BudgetRequestItemDto;
 use App\Dtos\CreateBudgetRequestDto;
 use App\Dtos\UpdateBudgetRequestDto;
 use App\Repositories\BudgetRequestApprovalRepository;
@@ -74,6 +75,10 @@ final class BudgetRequestService
      */
     public function create(int $userId, CreateBudgetRequestDto $dto): ?int
     {
+        if (!$this->canWriteOrg($userId, 'staff', $dto->orgId)) {
+            return null;
+        }
+
         $totalAmount = '0';
         $itemRows = [];
         foreach ($dto->items as $item) {
@@ -132,6 +137,17 @@ final class BudgetRequestService
         return $request;
     }
 
+    /** True when the caller may place a request in the given organization. */
+    private function canWriteOrg(int $userId, string $role, ?int $orgId): bool
+    {
+        if ($orgId === null || $role === 'admin') {
+            return true;
+        }
+        $scope = $this->scopeResolver->resolve(['id' => $userId, 'role' => $role]);
+
+        return $scope['hasAll'] || in_array($orgId, $scope['orgIds'], true);
+    }
+
     /**
      * Additive READ visibility for a single request, consistent with list().
      *
@@ -179,6 +195,9 @@ final class BudgetRequestService
             $updateData['fiscal_year'] = $dto->fiscalYear;
         }
         if ($dto->orgId !== null) {
+            if (!$this->canWriteOrg($userId, $role, $dto->orgId)) {
+                return false;
+            }
             $updateData['org_id'] = $dto->orgId;
         }
 
@@ -195,7 +214,15 @@ final class BudgetRequestService
         if (!empty($updateData) || $dto->items !== null) {
             Database::beginTransaction();
             try {
-                $this->requestRepo->update($id, $updateData);
+                $updated = $this->requestRepo->updateWhereStatus(
+                    $id,
+                    (string) $request['request_status'],
+                    $updateData,
+                );
+                if (!$updated) {
+                    Database::rollback();
+                    return false;
+                }
 
                 if ($dto->items !== null) {
                     $this->itemRepo->replaceItemsUnsafe($id, $itemRows);
@@ -246,11 +273,28 @@ final class BudgetRequestService
                 error_log("[BudgetRequestService::delete] blob path capture: {$e->getMessage()}");
             }
 
-            // Log BEFORE deleting: the approvals table cascades on request
-            // deletion, so logging after the delete violates the FK and the
-            // whole delete would always roll back (observed as 1452).
-            $this->approvalRepo->log($id, 'deleted', $userId);
-            $this->requestRepo->delete($id);
+            // Delete only if the status still matches the row we checked.
+            // A submit committing between the read and this write makes the
+            // conditional delete affect zero rows, so no child rows are touched.
+            $status = (string) $request['request_status'];
+            $deleted = $this->requestRepo->deleteWhereStatus($id, $status);
+            if (!$deleted) {
+                Database::rollback();
+                return false;
+            }
+
+            // approvals rows cascade with the request, so the audit must live
+            // in activity_logs, which has no FK to budget_requests.
+            Database::insert('activity_logs', [
+                'user_id' => $userId,
+                'action' => 'request.deleted',
+                'details' => json_encode([
+                    'request_id' => $id,
+                    'request_title' => $request['request_title'] ?? null,
+                    'fiscal_year' => $request['fiscal_year'] ?? null,
+                    'request_status' => $status,
+                ], JSON_UNESCAPED_UNICODE),
+            ]);
             Database::commit();
         } catch (\Throwable $e) {
             Database::rollback();

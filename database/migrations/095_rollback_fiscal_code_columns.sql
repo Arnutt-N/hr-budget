@@ -102,3 +102,6 @@ SET @sql = IF(
        AND COLUMN_NAME = 'fiscal_code') > 0,
     'ALTER TABLE projects DROP COLUMN fiscal_code', 'DO 0');
 PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- Keep the ledger consistent with the rolled-back schema.
+DELETE FROM schema_migrations WHERE filename = '095_add_fiscal_code_columns.sql';

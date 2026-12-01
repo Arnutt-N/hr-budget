@@ -32,6 +32,9 @@ class FiscalYearServiceTest extends TestCase
                 updated_at TEXT DEFAULT CURRENT_TIMESTAMP
             )
         ");
+        foreach (['budget_line_items', 'plans', 'budget_requests', 'disbursement_sessions'] as $table) {
+            $this->pdo->exec("CREATE TABLE {$table} (id INTEGER PRIMARY KEY, fiscal_year INTEGER)");
+        }
     }
 
     protected function tearDown(): void
@@ -133,6 +136,48 @@ class FiscalYearServiceTest extends TestCase
         $result = $service->list(1, 10);
         $this->assertCount(1, $result['data']);
         $this->assertEquals(1, $result['meta']['total']);
+    }
+
+    /** @test */
+    public function update_rejects_start_date_after_stored_end_date(): void
+    {
+        $service = new FiscalYearService();
+        $id = $service->create('admin', new CreateFiscalYearDto(2569, '2025-10-01', '2026-09-30'));
+
+        $this->assertFalse($service->update('admin', (int) $id, new UpdateFiscalYearDto(
+            startDate: '2026-12-01',
+        )));
+    }
+
+    /** @test */
+    public function update_accepts_date_range_when_only_end_date_changes(): void
+    {
+        $service = new FiscalYearService();
+        $id = $service->create('admin', new CreateFiscalYearDto(2569, '2025-10-01', '2026-09-30'));
+
+        $this->assertTrue($service->update('admin', (int) $id, new UpdateFiscalYearDto(
+            endDate: '2026-11-30',
+        )));
+    }
+
+    /** @test */
+    public function update_rejects_year_change_when_data_references_the_year(): void
+    {
+        $service = new FiscalYearService();
+        $id = $service->create('admin', new CreateFiscalYearDto(2569, '2025-10-01', '2026-09-30'));
+        $this->pdo->exec('INSERT INTO budget_line_items (fiscal_year) VALUES (2569)');
+
+        $this->assertFalse($service->update('admin', (int) $id, new UpdateFiscalYearDto(year: 2570)));
+    }
+
+    /** @test */
+    public function delete_rejects_year_when_data_references_the_year(): void
+    {
+        $service = new FiscalYearService();
+        $id = $service->create('admin', new CreateFiscalYearDto(2569, '2025-10-01', '2026-09-30'));
+        $this->pdo->exec('INSERT INTO plans (fiscal_year) VALUES (2569)');
+
+        $this->assertFalse($service->delete('admin', (int) $id));
     }
 
     /** @test */

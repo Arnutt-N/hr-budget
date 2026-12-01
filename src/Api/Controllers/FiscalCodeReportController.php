@@ -75,12 +75,31 @@ final class FiscalCodeReportController
         CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
+        if (!$this->isRequestedYearValid()) {
+            ApiResponse::validationFailed(['year' => 'ปีงบประมาณไม่ถูกต้อง']);
+            return;
+        }
+
         try {
             ApiResponse::ok($rows($user));
         } catch (\Throwable $e) {
             error_log("[FiscalCodeReportController] {$e->getMessage()}");
             ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);
         }
+    }
+
+    private function isRequestedYearValid(): bool
+    {
+        $param = $_GET['year'] ?? null;
+        if ($param === null) {
+            return true;
+        }
+        if (!is_string($param) || !ctype_digit($param)) {
+            return false;
+        }
+        $available = array_map('intval', array_column(FiscalYear::all(), 'year'));
+
+        return $available === [] || in_array((int) $param, $available, true);
     }
 
     private function resolveFiscalYear(): int

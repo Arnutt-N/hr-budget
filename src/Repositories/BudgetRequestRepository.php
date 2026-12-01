@@ -82,7 +82,8 @@ class BudgetRequestRepository
     public function updateWhereStatus(int $id, string $expectedStatus, array $data): bool
     {
         $allowed = ['request_status', 'total_amount', 'submitted_at', 'approved_at',
-            'rejected_at', 'rejected_reason', 'current_level'];
+            'rejected_at', 'rejected_reason', 'current_level', 'request_title',
+            'fiscal_year', 'org_id'];
 
         $updateData = [];
         foreach ($allowed as $field) {
@@ -95,9 +96,32 @@ class BudgetRequestRepository
             return false;
         }
 
-        return Database::update(
+        $matches = Database::queryOne(
+            'SELECT id FROM budget_requests WHERE id = ? AND request_status = ?',
+            [$id, $expectedStatus]
+        );
+        if ($matches === null) {
+            return false;
+        }
+
+        Database::update(
             'budget_requests',
             $updateData,
+            'id = ? AND request_status = ?',
+            [$id, $expectedStatus],
+        );
+
+        // MySQL reports changed rows by default, so rowCount() would be 0 for
+        // an update whose values already matched. The guarded row was present
+        // above, so the transition succeeded regardless of changed-row count.
+        return true;
+    }
+
+    /** Atomic delete: only when the request still has the expected status. */
+    public function deleteWhereStatus(int $id, string $expectedStatus): bool
+    {
+        return Database::delete(
+            'budget_requests',
             'id = ? AND request_status = ?',
             [$id, $expectedStatus],
         ) > 0;

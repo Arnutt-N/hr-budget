@@ -39,8 +39,21 @@ final class DashboardService
      *   remaining:float, used_percent:float
      * }
      */
-    public function summary(int $fiscalYear): array
+    /**
+     * @param list<int>|null $orgIds null = no filter; [] = deny all.
+     */
+    public function summary(int $fiscalYear, ?array $orgIds = null): array
     {
+        $params = [$fiscalYear];
+        $scopeSql = '';
+        if ($orgIds !== null) {
+            if ($orgIds === []) {
+                $scopeSql = ' AND 1=0';
+            } else {
+                $scopeSql = ' AND organization_id IN (' . implode(',', array_fill(0, count($orgIds), '?')) . ')';
+                $params = array_merge($params, array_map('intval', $orgIds));
+            }
+        }
         $row = Database::queryOne(
             "SELECT
                 COALESCE(SUM(allocated), 0) AS allocated,
@@ -49,8 +62,8 @@ final class DashboardService
                 COALESCE(SUM(pending), 0)   AS pending,
                 COALESCE(SUM(po), 0)        AS po
              FROM budget_trackings
-             WHERE fiscal_year = ?",
-            [$fiscalYear]
+             WHERE fiscal_year = ?{$scopeSql}",
+            $params
         ) ?? [];
 
         $allocated = (float) ($row['allocated'] ?? 0);

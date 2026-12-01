@@ -22,6 +22,7 @@ interface ReportMeta {
   scope: string
   supportsYear: boolean
   hasAllocation: boolean
+  dataKey: string
 }
 
 const REPORTS: readonly ReportMeta[] = [
@@ -32,6 +33,7 @@ const REPORTS: readonly ReportMeta[] = [
     scope: 'ปีที่เลือกใช้เฉพาะยอดจัดสรร จำนวนรหัสไม่กรองตามปี',
     supportsYear: true,
     hasAllocation: true,
+    dataKey: 'expense_type_id',
   },
   {
     id: 'by-activity',
@@ -40,6 +42,7 @@ const REPORTS: readonly ReportMeta[] = [
     scope: 'จำนวนแถวแผนในปีที่เลือก',
     supportsYear: true,
     hasAllocation: false,
+    dataKey: 'code',
   },
   {
     id: 'by-parent-rollup',
@@ -48,6 +51,7 @@ const REPORTS: readonly ReportMeta[] = [
     scope: 'ไม่กรองตามปี แสดงข้อมูลรหัสทั้งหมดในระบบ',
     supportsYear: false,
     hasAllocation: false,
+    dataKey: 'code',
   },
   {
     id: 'by-agency',
@@ -56,6 +60,7 @@ const REPORTS: readonly ReportMeta[] = [
     scope: 'ไม่กรองตามปี แสดงข้อมูลรหัสทั้งหมดในระบบ',
     supportsYear: false,
     hasAllocation: false,
+    dataKey: 'code',
   },
 ]
 
@@ -82,6 +87,7 @@ export interface FiscalCodeSection {
   scope: string
   supportsYear: boolean
   hasAllocation: boolean
+  dataKey: string
   rows: FiscalCodeRowSet
   isLoading: boolean
   error: Error | null
@@ -111,6 +117,7 @@ export function useFiscalCodeReports(year: Ref<number | undefined>): {
         scope: meta.scope,
         supportsYear: meta.supportsYear,
         hasAllocation: meta.hasAllocation,
+        dataKey: meta.dataKey,
         rows: query.data.value ?? [],
         isLoading: query.isLoading.value,
         error: query.error.value ?? null,

@@ -2,9 +2,18 @@ import { expect, test, type Page, type Request } from '@playwright/test'
 
 const ADMIN_EMAIL = 'admin@moj.go.th'
 const ADMIN_PASSWORD = 'admin123'
+// Seeded by tests/e2e/fixtures/fiscal-code-reports.sql; distinct so a wrong-year
+// API response cannot make the smoke pass.
+const FIXTURE_AMOUNTS: Record<number, number> = {
+  2569: Number(process.env.SMOKE_AMOUNT_2569 ?? '150'),
+  2570: Number(process.env.SMOKE_AMOUNT_2570 ?? '275'),
+}
 
 const baseUrl = new URL(process.env.BASE_URL || 'http://localhost:5174')
-const appPrefix = baseUrl.pathname.replace(/\/$/, '').replace(/\/app$/, '') + '/app'
+// Root base (vite preview / CI) serves the SPA at '/'; a subdirectory deploy
+// serves it at '<public-path>/app'. Both shapes are supported here.
+const basePath = baseUrl.pathname.replace(/\/$/, '')
+const appPrefix = basePath === '' ? '' : basePath.replace(/\/app$/, '') + '/app'
 const apiPrefix = appPrefix.replace(/\/app$/, '')
 
 function apiPath(path: string): string {
@@ -46,11 +55,15 @@ test('fiscal code report smoke', async ({ page }) => {
   expect(yearsResponse.status()).toBe(200)
   const years = (await yearsResponse.json()).data as { year: number; is_current: boolean }[]
   const currentYear = years.find((year) => year.is_current)?.year
-  expect(currentYear).toBeDefined()
+  expect(currentYear, 'fixture must mark 2569 as the current year').toBe(2569)
+  expect(
+    years.some(({ year, is_current }) => year === 2570 && !is_current),
+    'fixture must seed 2570 as a non-current year',
+  ).toBe(true)
 
   await page.goto(`${appPrefix}/fiscal-code-reports`)
   await expect(page.getByRole('heading', { name: 'รหัสงบประมาณ' })).toBeVisible()
-  await expect.poll(() => requests.length).toBe(5)
+  await expect.poll(() => new Set(requests.map(fiscalReportPath)).size).toBe(5)
   await expect(page.getByText(`ประจำปีงบ พ.ศ. ${currentYear}`)).toBeVisible()
 
   const byPath = new Map<string, URL>()
@@ -81,10 +94,15 @@ test('fiscal code report smoke', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'รหัสลูกตามหน่วยงาน' })).toBeVisible()
   await expect(page.getByText('ไม่กรองตามปี').first()).toBeVisible()
 
-  const targetYear =
-    years.find(({ year, is_current }) => year === 2569 && !is_current)?.year ??
-    years.find(({ is_current }) => !is_current)?.year
-  if (targetYear === undefined) throw new Error('no non-current fiscal year available to switch to')
+  const initialResponse = await page.request.get(
+    apiPath('/api/v1/reports/fiscal-codes/by-expense-category'),
+  )
+  expect(initialResponse.status()).toBe(200)
+  const initialRows = (await initialResponse.json()).data as { code: string; allocated_pba: string }[]
+  const initialAmount = Number(initialRows.find((row) => row.code === '090')?.allocated_pba)
+  expect(initialAmount, 'initial-year API must return the 2569 fixture amount').toBe(FIXTURE_AMOUNTS[2569])
+
+  const targetYear = 2570
 
   await page.getByRole('combobox', { name: 'เลือกปีงบประมาณ' }).click()
   await page.getByRole('option', { name: `ปีงบ ${targetYear}`, exact: true }).click()
@@ -107,11 +125,12 @@ test('fiscal code report smoke', async ({ page }) => {
   expect(expenseResponse.status()).toBe(200)
   const expenseRows = (await expenseResponse.json()).data as { code: string; allocated_pba: string }[]
   expect(Array.isArray(expenseRows)).toBe(true)
-  const allocationRow = expenseRows.find(({ code }) => typeof code === 'string' && code !== '')
-  expect(allocationRow, 'no expense row with a valid code').toBeDefined()
+  const allocationRow = expenseRows.find(({ code }) => code === '090')
+  expect(allocationRow, 'no expense row for the 090 smoke fixture').toBeDefined()
   const apiAmount = Number(allocationRow!.allocated_pba)
   expect(Number.isFinite(apiAmount)).toBe(true)
-  expect(apiAmount, 'target-year allocation seed should be nonzero').toBeGreaterThan(0)
+  const expectedAmountValue = FIXTURE_AMOUNTS[targetYear]
+  expect(apiAmount, 'API must return the target-year fixture amount').toBe(expectedAmountValue)
   // Format in the browser so ICU data matches the Vue page's formatter.
   const expectedAmount = await page.evaluate(
     (amount) => new Intl.NumberFormat('th-TH', { style: 'currency', currency: 'THB' }).format(amount),

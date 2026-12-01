@@ -43,7 +43,8 @@ final class FiscalCodeReportServiceTest extends TestCase
 
         $this->pdo->exec(
             "INSERT INTO expense_types (id, fiscal_code, name_th) VALUES
-                (1, '010', 'งบบุคลากร'), (2, '020', 'งบดำเนินงาน');
+                (1, '010', 'งบบุคลากร'), (2, '020', 'งบดำเนินงาน'),
+                (3, '041', 'งบเงินอุดหนุน');
              INSERT INTO budget_categories (id, fiscal_code, fiscal_code_parent, expense_cat_code, name_th, is_active) VALUES
                 (1, '16002070012001000001', '1600207001200', '010', 'รายการบุคลากร', 1),
                 (2, '16002070012000200001', '1600207001200', '020', 'รายการดำเนินงาน', 1),
@@ -65,7 +66,8 @@ final class FiscalCodeReportServiceTest extends TestCase
                 (2, 2569, 1, 50, NULL, 10, 20, NULL, NULL),
                 (3, 2569, 2, 25, NULL, 10, 20, NULL, NULL),
                 (4, 2570, 1, 999, NULL, 10, 11, 12, 13),
-                (5, 2569, 1, 999, '2569-01-01', 10, 11, 12, 13);
+                (5, 2569, 1, 999, '2569-01-01', 10, 11, 12, 13),
+                (6, 2569, 3, 100, NULL, 10, 11, 12, 13);
              INSERT INTO organizations (id, parent_id, code, name_th) VALUES
                 (10, NULL, 'MIN', 'กระทรวง'), (11, 10, 'DEP', 'กรมหนึ่ง'),
                 (12, 11, 'DIV', 'กองหนึ่ง'), (13, 12, 'SEC', 'ฝ่ายหนึ่ง'),
@@ -97,16 +99,17 @@ final class FiscalCodeReportServiceTest extends TestCase
     {
         $rows = $this->service->byExpenseCategory(['id' => 8, 'role' => 'viewer'], 2569);
 
-        $this->assertCount(2, $rows);
+        $this->assertCount(3, $rows);
         $this->assertEquals(0, $rows[0]['allocated_pba']);
         $this->assertEquals(0, $rows[1]['allocated_pba']);
+        $this->assertEquals(0, $rows[2]['allocated_pba']);
     }
 
     public function test_by_expense_category_reads_thai_labels_and_year_amounts(): void
     {
         $rows = $this->service->byExpenseCategory(['role' => 'admin', 'id' => 1], 2569);
 
-        $this->assertCount(2, $rows);
+        $this->assertCount(3, $rows);
         $this->assertSame('010', $rows[0]['code']);
         $this->assertSame('งบบุคลากร', $rows[0]['name_th']);
         $this->assertSame(2, (int) $rows[0]['count']);
@@ -115,9 +118,19 @@ final class FiscalCodeReportServiceTest extends TestCase
         $this->assertEquals(25, $rows[1]['allocated_pba']);
     }
 
+    public function test_by_expense_category_keeps_allocation_without_active_child_code(): void
+    {
+        $rows = $this->service->byExpenseCategory(['role' => 'admin', 'id' => 1], 2569);
+
+        $unmapped = array_values(array_filter($rows, static fn (array $row): bool => $row['code'] === '041'));
+        $this->assertCount(1, $unmapped);
+        $this->assertSame(0, (int) $unmapped[0]['count']);
+        $this->assertEquals(100, $unmapped[0]['allocated_pba']);
+    }
+
     public function test_reports_skip_inactive_rows(): void
     {
-        $this->assertCount(2, $this->service->byExpenseCategory(['role' => 'admin', 'id' => 1], 2569));
+        $this->assertCount(3, $this->service->byExpenseCategory(['role' => 'admin', 'id' => 1], 2569));
         $this->assertSame(2, (int) $this->service->byExpenseCategory(['role' => 'admin', 'id' => 1], 2569)[0]['count']);
 
         $rollup = $this->service->byParentRollup();
@@ -160,5 +173,23 @@ final class FiscalCodeReportServiceTest extends TestCase
         $this->assertSame('16002', $rows[0]['agency_code']);
         $this->assertSame('กรมยุติธรรม', $rows[0]['name_th']);
         $this->assertSame(3, (int) $rows[0]['count']);
+    }
+
+    public function test_by_expense_category_keeps_same_named_unmapped_types_as_separate_rows(): void
+    {
+        $this->pdo->exec(
+            "INSERT INTO expense_types (id, fiscal_code, name_th) VALUES
+                (4, NULL, 'หมวดเดียวกัน'), (5, '', 'หมวดเดียวกัน');
+             INSERT INTO budget_line_items (id, fiscal_year, expense_type_id, allocated_pba, deleted_at) VALUES
+                (10, 2569, 4, 10, NULL), (11, 2569, 5, 25, NULL);"
+        );
+
+        $rows = $this->service->byExpenseCategory(['role' => 'admin', 'id' => 1], 2569);
+        $unmapped = array_values(array_filter($rows, static fn (array $row): bool => $row['code'] === '(unmapped)'));
+
+        $this->assertCount(2, $unmapped);
+        $this->assertSame([4, 5], array_map('intval', array_column($unmapped, 'expense_type_id')));
+        $this->assertEqualsCanonicalizing([10, 25], array_column($unmapped, 'allocated_pba'));
+        $this->assertEquals(35, array_sum(array_column($unmapped, 'allocated_pba')));
     }
 }
