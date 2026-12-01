@@ -61,6 +61,49 @@ class ApprovalChainServiceTest extends ApprovalSqliteTestCase
     }
 
     /** @test */
+    public function final_approval_persists_timestamp_and_notifies_owner(): void
+    {
+        $owner = $this->makeUser('viewer');
+        $org = $this->makeOrg(null, 0);
+        $req = $this->makeRequest($org, 'pending', 1, createdBy: $owner['id']);
+
+        $this->service->act($this->approver('approver_division', $org), $req, 'approve', null);
+        $this->service->act($this->approver('approver_department', $org), $req, 'approve', null);
+        $this->service->act($this->approver('approver_ministry', $org), $req, 'approve', null);
+
+        $row = Database::queryOne('SELECT approved_at, rejected_at FROM budget_requests WHERE id = ?', [$req]);
+        $this->assertNotNull($row['approved_at']);
+        $this->assertNull($row['rejected_at']);
+
+        $note = Database::queryOne(
+            "SELECT * FROM notifications WHERE user_id = ? AND type = 'approved'",
+            [$owner['id']]
+        );
+        $this->assertNotNull($note, 'owner must be notified on final approval');
+    }
+
+    /** @test */
+    public function rejection_persists_reason_and_notifies_owner(): void
+    {
+        $owner = $this->makeUser('viewer');
+        $org = $this->makeOrg(null, 0);
+        $req = $this->makeRequest($org, 'pending', 1, createdBy: $owner['id']);
+        $actor = $this->approver('approver_division', $org);
+
+        $this->service->act($actor, $req, 'reject', 'งบไม่เพียงพอ');
+
+        $row = Database::queryOne('SELECT rejected_at, rejected_reason FROM budget_requests WHERE id = ?', [$req]);
+        $this->assertNotNull($row['rejected_at']);
+        $this->assertSame('งบไม่เพียงพอ', $row['rejected_reason']);
+
+        $note = Database::queryOne(
+            "SELECT * FROM notifications WHERE user_id = ? AND type = 'rejected'",
+            [$owner['id']]
+        );
+        $this->assertNotNull($note, 'owner must be notified on rejection');
+    }
+
+    /** @test */
     public function rejection_stops_the_chain(): void
     {
         $org = $this->makeOrg(null, 0);

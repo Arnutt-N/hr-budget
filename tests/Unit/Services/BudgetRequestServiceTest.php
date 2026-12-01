@@ -103,6 +103,22 @@ class BudgetRequestServiceTest extends TestCase
              );
              CREATE TABLE activity_logs (
                 id INTEGER PRIMARY KEY, user_id INTEGER, action TEXT, details TEXT
+             );
+             CREATE TABLE budget_requests (
+                id INTEGER PRIMARY KEY, request_title TEXT, request_status TEXT,
+                current_level INTEGER, created_by INTEGER, org_id INTEGER,
+                approved_at TEXT, rejected_at TEXT, rejected_reason TEXT
+             );
+             CREATE TABLE budget_request_approvals (
+                id INTEGER PRIMARY KEY, budget_request_id INTEGER, action TEXT,
+                level INTEGER, user_id INTEGER, note TEXT
+             );
+             CREATE TABLE approval_levels (
+                id INTEGER PRIMARY KEY, level INTEGER, role_code TEXT, is_active INTEGER DEFAULT 1
+             );
+             CREATE TABLE notifications (
+                id INTEGER PRIMARY KEY, user_id INTEGER, type TEXT, title TEXT,
+                message TEXT, link TEXT, is_read INTEGER DEFAULT 0
              );"
         );
         Database::setInstance($pdo);
@@ -239,6 +255,22 @@ class BudgetRequestServiceTest extends TestCase
         [$service, , , $approvalRepo] = $this->makeService(['id' => 1, 'created_by' => 3, 'request_status' => 'pending', 'request_title' => 'Self', 'org_id' => 1]);
         $this->assertTrue($service->approve(3, 'admin', 1, new ApprovalActionDto('OK')));
         $this->assertSame('approved', $approvalRepo->logs[0]['action']);
+    }
+
+    /** @test */
+    public function approve_delegates_chain_requests_instead_of_single_step(): void
+    {
+        // current_level >= 1 → the multi-step chain owns the transition. The
+        // legacy conditional update must not run (it would bypass the chain
+        // and desync current_level).
+        [$service, $reqRepo] = $this->makeService([
+            'id' => 1, 'created_by' => 5, 'request_status' => 'pending',
+            'request_title' => 'Chain', 'org_id' => 1, 'current_level' => 1,
+        ]);
+
+        $service->approve(3, 'admin', 1, new ApprovalActionDto('OK'));
+
+        $this->assertNull($reqRepo->lastUpdateData, 'legacy updateWhereStatus must not run for chain requests');
     }
 
     // --- REJECT ---

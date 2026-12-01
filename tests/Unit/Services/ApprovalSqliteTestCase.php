@@ -25,12 +25,19 @@ abstract class ApprovalSqliteTestCase extends RbacSqliteTestCase
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 fiscal_year INTEGER, request_title TEXT,
                 request_status TEXT DEFAULT 'draft', current_level INTEGER,
-                total_amount REAL DEFAULT 0, created_by INTEGER, org_id INTEGER
+                total_amount REAL DEFAULT 0, created_by INTEGER, org_id INTEGER,
+                approved_at TEXT, rejected_at TEXT, rejected_reason TEXT
              );
              CREATE TABLE budget_request_approvals (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 budget_request_id INTEGER, action TEXT, level INTEGER,
                 user_id INTEGER, note TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP
+             );
+             CREATE TABLE notifications (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL, type TEXT NOT NULL, title TEXT NOT NULL,
+                message TEXT, link TEXT, is_read INTEGER DEFAULT 0,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
              );"
         );
 
