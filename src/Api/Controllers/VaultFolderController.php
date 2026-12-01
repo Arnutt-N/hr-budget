@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Api\Controllers;
 
 use App\Api\Middleware\AuthMiddleware;
-use App\Api\Middleware\CorsMiddleware;
 use App\Api\Responses\ApiResponse;
 use App\Dtos\CreateFileDto;
 use App\Dtos\CreateFolderDto;
@@ -19,7 +18,6 @@ final class VaultFolderController
 
     public function listFolders(): void
     {
-        CorsMiddleware::apply();
         AuthMiddleware::require();
 
         try {
@@ -44,7 +42,6 @@ final class VaultFolderController
 
     public function tree(): void
     {
-        CorsMiddleware::apply();
         AuthMiddleware::require();
 
         try {
@@ -63,7 +60,6 @@ final class VaultFolderController
 
     public function years(): void
     {
-        CorsMiddleware::apply();
         AuthMiddleware::require();
 
         try {
@@ -81,7 +77,6 @@ final class VaultFolderController
      */
     public function initialize(): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {
@@ -120,7 +115,6 @@ final class VaultFolderController
 
     public function create(): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {
@@ -146,7 +140,6 @@ final class VaultFolderController
 
     public function delete(string $id): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {
@@ -165,7 +158,6 @@ final class VaultFolderController
 
     public function listFiles(string $folderId): void
     {
-        CorsMiddleware::apply();
         AuthMiddleware::require();
 
         try {
@@ -178,7 +170,6 @@ final class VaultFolderController
 
     public function upload(string $folderId): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {

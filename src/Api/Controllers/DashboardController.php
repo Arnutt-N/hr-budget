@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Api\Controllers;
 
 use App\Api\Middleware\AuthMiddleware;
-use App\Api\Middleware\CorsMiddleware;
 use App\Api\Responses\ApiResponse;
 use App\Services\AccessScopeResolver;
 use App\Services\DashboardService;
@@ -23,7 +22,6 @@ final class DashboardController
 
     public function summary(): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {
@@ -39,7 +37,6 @@ final class DashboardController
 
     public function chartData(): void
     {
-        CorsMiddleware::apply();
         AuthMiddleware::require();
 
         try {

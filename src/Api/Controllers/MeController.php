@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace App\Api\Controllers;
 
 use App\Api\Middleware\AuthMiddleware;
-use App\Api\Middleware\CorsMiddleware;
 use App\Api\Responses\ApiResponse;
 use App\Repositories\PermissionRepository;
 use App\Services\AccessScopeResolver;
@@ -22,7 +21,6 @@ final class MeController
 
     public function permissions(): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
         $scope = $this->resolver->resolve($user);
 

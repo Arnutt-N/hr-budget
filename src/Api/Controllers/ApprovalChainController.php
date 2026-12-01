@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace App\Api\Controllers;
 
 use App\Api\Middleware\AuthMiddleware;
-use App\Api\Middleware\CorsMiddleware;
 use App\Api\Responses\ApiResponse;
 use App\Dtos\ApprovalActionDto;
 use App\Services\AccessScopeResolver;
@@ -26,7 +25,6 @@ final class ApprovalChainController
 
     public function levels(): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
         if (!$this->resolver->can($user, 'request.view')) {
             ApiResponse::forbidden('ไม่มีสิทธิ์ดูสายอนุมัติ');
@@ -37,7 +35,6 @@ final class ApprovalChainController
 
     public function status(string $id): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
         if (!$this->resolver->can($user, 'request.view')) {
             ApiResponse::forbidden('ไม่มีสิทธิ์ดูคำขอ');
@@ -67,7 +64,6 @@ final class ApprovalChainController
 
     private function act(string $id, string $decision): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
         if (!$this->resolver->can($user, 'request.approve')) {
             ApiResponse::forbidden('ไม่มีสิทธิ์อนุมัติ');

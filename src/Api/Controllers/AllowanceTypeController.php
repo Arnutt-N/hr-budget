@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Api\Controllers;
 
 use App\Api\Middleware\AuthMiddleware;
-use App\Api\Middleware\CorsMiddleware;
 use App\Api\Responses\ApiResponse;
 use App\Dtos\CreateAllowanceRateDto;
 use App\Dtos\CreateAllowanceTypeDto;
@@ -23,7 +22,6 @@ final class AllowanceTypeController
 
     public function list(): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         if (($user['role'] ?? '') !== 'admin') {
@@ -36,7 +34,6 @@ final class AllowanceTypeController
 
     public function show(string $id): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         if (($user['role'] ?? '') !== 'admin') {
@@ -55,7 +52,6 @@ final class AllowanceTypeController
 
     public function update(string $id): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {
@@ -81,7 +77,6 @@ final class AllowanceTypeController
 
     public function create(): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {
@@ -107,7 +102,6 @@ final class AllowanceTypeController
 
     public function delete(string $id): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {
@@ -125,7 +119,6 @@ final class AllowanceTypeController
 
     public function listRates(string $id): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         if (($user['role'] ?? '') !== 'admin') {
@@ -144,7 +137,6 @@ final class AllowanceTypeController
 
     public function createRate(string $id): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {
@@ -174,7 +166,6 @@ final class AllowanceTypeController
 
     public function updateRate(string $id, string $rateId): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {
@@ -200,7 +191,6 @@ final class AllowanceTypeController
 
     public function deleteRate(string $id, string $rateId): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {

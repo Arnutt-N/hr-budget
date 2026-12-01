@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Api\Controllers;
 
 use App\Api\Middleware\AuthMiddleware;
-use App\Api\Middleware\CorsMiddleware;
 use App\Api\Responses\ApiResponse;
 use App\Dtos\AnalyticsQueryDto;
 use App\Services\AnalyticsService;
@@ -27,7 +26,6 @@ final class AnalyticsController
 
     public function comparison(): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         $dto = AnalyticsQueryDto::fromQueryString();
@@ -47,7 +45,6 @@ final class AnalyticsController
 
     public function forecast(): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         $dto = AnalyticsQueryDto::fromQueryString();
@@ -67,7 +64,6 @@ final class AnalyticsController
 
     public function requestVsApproved(): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         $dto = AnalyticsQueryDto::fromQueryString();

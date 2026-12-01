@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Api\Controllers;
 
 use App\Api\Middleware\AuthMiddleware;
-use App\Api\Middleware\CorsMiddleware;
 use App\Api\Responses\ApiResponse;
 use App\Models\FiscalYear;
 use App\Services\FiscalCodeReportService;
@@ -19,7 +18,6 @@ final class FiscalCodeReportController
     /** Read-only year options for the report page, available to any authenticated user. */
     public function years(bool $exit = true): void
     {
-        CorsMiddleware::apply();
         AuthMiddleware::require();
 
         try {
@@ -72,7 +70,6 @@ final class FiscalCodeReportController
     /** @param callable(array): list<array<string,mixed>> $rows */
     private function report(callable $rows): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         if (!$this->isRequestedYearValid()) {

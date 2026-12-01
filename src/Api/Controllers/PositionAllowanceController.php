@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Api\Controllers;
 
 use App\Api\Middleware\AuthMiddleware;
-use App\Api\Middleware\CorsMiddleware;
 use App\Api\Responses\ApiResponse;
 use App\Dtos\CreatePositionAllowanceDto;
 use App\Dtos\UpdatePositionAllowanceDto;
@@ -19,7 +18,6 @@ final class PositionAllowanceController
 
     public function listByPosition(string $positionId): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         if (($user['role'] ?? '') !== 'admin') {
@@ -38,7 +36,6 @@ final class PositionAllowanceController
 
     public function create(string $positionId): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {
@@ -68,7 +65,6 @@ final class PositionAllowanceController
 
     public function update(string $positionId, string $id): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {
@@ -94,7 +90,6 @@ final class PositionAllowanceController
 
     public function delete(string $positionId, string $id): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {

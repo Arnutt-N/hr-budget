@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Api\Controllers;
 
 use App\Api\Middleware\AuthMiddleware;
-use App\Api\Middleware\CorsMiddleware;
 use App\Api\Responses\ApiResponse;
 use App\Services\BudgetExecutionService;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
@@ -29,7 +28,6 @@ final class BudgetExecutionController
 
     public function report(): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {
@@ -47,7 +45,6 @@ final class BudgetExecutionController
 
     public function years(): void
     {
-        CorsMiddleware::apply();
         AuthMiddleware::require();
 
         try {
@@ -60,7 +57,6 @@ final class BudgetExecutionController
 
     public function export(): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {
