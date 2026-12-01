@@ -152,7 +152,7 @@ class DisbursementServiceTest extends TestCase
             )
         ");
 
-        // Phase 10: disbursement READ paths resolve RBAC scope via
+        // Disbursement READ paths resolve RBAC scope via
         // AccessScopeResolver, which queries these tables. Created empty so an
         // ungranted viewer resolves to no grants → readable = [own org],
         // preserving the original own-org behaviour the tests below assert.

@@ -57,11 +57,10 @@ final class PlanService
             'name_en' => $dto->nameEn,
             'description' => $dto->description,
             'fiscal_year' => $dto->fiscalYear,
+            'activity_code' => $dto->activityCode,
             'sort_order' => $dto->sortOrder,
             'is_active' => $dto->isActive ? 1 : 0,
         ];
-        // ponytail: omit nulls; PR3 column is absent on pre-PR3 databases.
-        if ($dto->activityCode !== null) $data['activity_code'] = $dto->activityCode;
 
         return $this->repo->insert($data);
     }

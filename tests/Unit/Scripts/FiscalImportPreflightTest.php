@@ -30,10 +30,12 @@ final class FiscalImportPreflightTest extends TestCase
             self::budgetRow(7, '1600200000002', '', 'unknown', 'MISSING_NAME'),
         ];
 
-        $report = buildFiscalImportPreflightReport(
+        $report = buildFiscalImportDecisions(
             $rows,
-            [self::PARENT_CODE => 1],
-            [],
+            [
+                'categories' => [self::PARENT_CODE => ['id' => 1, 'is_active' => true]],
+                'activities' => [],
+            ],
             self::config()
         );
 

@@ -1,5 +1,5 @@
-/** @type {import('tailwindcss').Config} */
-import primeui from 'tailwindcss-primeui';
+import type { Config } from 'tailwindcss'
+import primeui from 'tailwindcss-primeui'
 
 export default {
   content: ['./index.html', './src/**/*.{vue,js,ts}'],
@@ -25,4 +25,4 @@ export default {
     },
   },
   plugins: [primeui],
-}
+} satisfies Config

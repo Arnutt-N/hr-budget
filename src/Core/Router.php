@@ -200,8 +200,8 @@ class Router
         if (is_file($shell)) {
             http_response_code(200);
             // Strict CSP is safe here: the compiled SPA shell loads only an
-            // external module script (no inline scripts). Legacy server-rendered
-            // views keep baseline-only headers (they contain inline <script>).
+            // external module script (no inline scripts). Error views keep
+            // baseline-only headers because they may use inline styles.
             // Baseline headers were already applied by the bootstrap; add CSP only.
             SecurityHeaders::applyCsp();
             header('Content-Type: text/html; charset=UTF-8');

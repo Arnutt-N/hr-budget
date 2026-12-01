@@ -33,14 +33,12 @@ final class DashboardService
     /**
      * Aggregate budget figures for one fiscal year (Buddhist era).
      *
+     * @param list<int>|null $orgIds null = no filter; [] = deny all.
      * @return array{
      *   fiscal_year:int, allocated:float, transfer:float, total_budget:float,
      *   disbursed:float, pending:float, po:float, total_used:float,
      *   remaining:float, used_percent:float
      * }
-     */
-    /**
-     * @param list<int>|null $orgIds null = no filter; [] = deny all.
      */
     public function summary(int $fiscalYear, ?array $orgIds = null): array
     {

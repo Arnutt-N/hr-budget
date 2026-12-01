@@ -29,6 +29,7 @@ class PlanServiceTest extends TestCase
                 name_en TEXT,
                 description TEXT,
                 fiscal_year INTEGER DEFAULT 2568,
+                activity_code TEXT DEFAULT NULL,
                 sort_order INTEGER DEFAULT 0,
                 is_active INTEGER DEFAULT 1,
                 deleted_at TEXT DEFAULT NULL,

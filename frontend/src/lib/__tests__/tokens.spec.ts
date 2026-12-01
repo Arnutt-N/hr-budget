@@ -1,8 +1,7 @@
 import { describe, expect, test } from 'vitest'
-// @ts-expect-error TS7016: untyped JS config (strict + no allowJs)
-import tailwindConfig from '../../../tailwind.config.js'
+import tailwindConfig from '../../../tailwind.config'
 
-// Arrange — same relative-luminance formula as scripts/contrast.py
+// Same relative-luminance formula as scripts/contrast.py
 function luminance(hex: string): number {
   const c = hex.replace('#', '')
   const [r, g, b] = [0, 2, 4].map((i) => {

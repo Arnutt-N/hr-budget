@@ -178,40 +178,6 @@ function fiscalImportRowDecisionReason(
 }
 
 /**
- * Build a legacy preflight report from parsed source rows.
- *
- * @param list<array<string,mixed>> $rows
- * @param array<string,int> $existingCategoryCodes
- * @param array<string,int> $existingActivityCodes
- * @param array<string,mixed> $config
- * @return array{source: array<string,mixed>, summary: array<string,mixed>, planned_rows: list<array<string,mixed>>, findings: list<array<string,mixed>>}
- */
-function buildFiscalImportPreflightReport(
-    array $rows,
-    array $existingCategoryCodes,
-    array $existingActivityCodes,
-    array $config
-): array {
-    $categories = [];
-    foreach ($existingCategoryCodes as $code => $id) {
-        $categories[(string) $code] = ['id' => (int) $id, 'is_active' => true];
-    }
-    $activities = [];
-    foreach ($existingActivityCodes as $code => $ignored) {
-        $activities[(string) $code] = [
-            'name_th' => '',
-            'fiscal_year' => (int) ($config['fiscal_year'] ?? 0),
-            'is_active' => true,
-            'deleted_at' => null,
-        ];
-    }
-
-    // ponytail: legacy adapter kept for the existing preflight test only;
-    // importer and new tests call buildFiscalImportDecisions() directly.
-    return buildFiscalImportDecisions($rows, ['categories' => $categories, 'activities' => $activities], $config);
-}
-
-/**
  * @param array{parents_written:int, children_written:int, activities_written:int, categories_skipped:int, activities_skipped:int, errors:int, findings?:list<array<string,mixed>>} $stats
  */
 function buildFiscalImportSummary(array $stats): string
@@ -242,13 +208,6 @@ function buildFiscalImportSummary(array $stats): string
     return $summary;
 }
 
-/**
- * Find active activities for one fiscal year, keyed by activity code.
- *
- * @param \PDO $pdo
- * @param list<string> $codes
- * @return array<string,array{name_th:string,fiscal_year:int,is_active:bool,deleted_at:?string}>
- */
 /**
  * Expand lookup keys with the 13-digit parent of every 20-digit child, so a
  * parent that exists only in the database is included in the context.
@@ -299,6 +258,13 @@ function existingCategoryContext(\PDO $pdo, array $codes): array
     return $found;
 }
 
+/**
+ * Find active activities for one fiscal year, keyed by activity code.
+ *
+ * @param \PDO $pdo
+ * @param list<string> $codes
+ * @return array<string,array{name_th:string,fiscal_year:int,is_active:bool,deleted_at:?string}>
+ */
 function findExistingActivities(\PDO $pdo, array $codes, int $fiscalYear): array
 {
     if ($codes === []) {

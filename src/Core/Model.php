@@ -1,6 +1,9 @@
 <?php
 namespace App\Core;
 
+/**
+ * @phpstan-consistent-constructor
+ */
 class Model
 {
     protected $table;
@@ -11,26 +14,18 @@ class Model
      */
     public static function getTableName(): string
     {
-        // Check for static property first (Models created by us)
-        if (property_exists(static::class, 'table')) {
-            // Need reflection or just checking if it is accessible? 
-            // If it is protected static, we can access it inside the class if we are in the hierarchy?
-            // Actually, property_exists returns true even if protected.
-            // But we can't access `static::$table` if it's protected and we are in parent?
-            // Child overrides parent. Parent accesses static::$table -> late static binding.
-            // But if child declares it as non-static (ExpenseType), static::$table fails.
-            
-            // Safe way: Instantiate
-            $instance = new static();
-            if (isset($instance->table)) {
-                return $instance->table;
-            }
+        // Child classes may declare $table as instance or static property.
+        $instance = new static();
+        if (isset($instance->table)) {
+            return $instance->table;
         }
-        
+
         // Fallback: use class name pluralized (simple convention)
         $className = basename(str_replace('\\', '/', static::class));
         return strtolower($className) . 's';
     }
+
+    public function __construct() {}
 
     public static function all(array $columns = ['*']): array
     {

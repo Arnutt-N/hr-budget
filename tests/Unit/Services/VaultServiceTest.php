@@ -288,7 +288,7 @@ final class VaultServiceTest extends TestCase
             'stored_name' => $stored, 'file_path' => 'uploads/test-tmp/vault/' . $stored,
             'file_type' => 'pdf', 'file_size' => 100, 'uploaded_by' => 1,
         ]);
-        // Drop the table so the DB delete throws after the blob list is built.
+        // Rename the table so the DB delete throws after the blob list is built.
         $this->pdo->exec('ALTER TABLE folders RENAME TO folders_hidden');
 
         try {

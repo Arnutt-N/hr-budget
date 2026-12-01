@@ -18,7 +18,6 @@ export function resolveAxe() {
 export async function axeViolations(page, axePath) {
   await page.addScriptTag({ path: axePath });
   const res = await page.evaluate(async () => {
-    // eslint-disable-next-line no-undef
     return await axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] } });
   });
   return (res.violations || []).map((v) => ({

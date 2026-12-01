@@ -214,7 +214,7 @@ final class BudgetCategoryService
             return [];
         }
 
-        // ponytail: DTO validation normally catches this; keep the invariant at the write point.
+        // Reject malformed codes at the write point even if a caller bypasses DTO validate().
         if (!FiscalCode::isValidExpenseCategory($fiscalCode)) {
             return null;
         }

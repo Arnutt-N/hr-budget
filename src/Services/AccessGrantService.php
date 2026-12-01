@@ -62,12 +62,7 @@ final class AccessGrantService
 
         // Escalation guard: only super admin may grant privileged / system roles,
         // roles carrying permissions the actor does not hold, or the global 'all' scope.
-        $rolePerms = $this->roles->getPermissionCodes($dto->roleId);
-        $privileged = (int) $role['is_system'] === 1
-            || in_array('role.manage', $rolePerms, true)
-            || in_array('org.manage', $rolePerms, true)
-            || array_diff($rolePerms, $actorScope['permissions']) !== [];
-        if (!$isSuper && $privileged) {
+        if (!$isSuper && $this->isPrivilegedRole($role, $this->roles->getPermissionCodes((int) $role['id']), $actorScope['permissions'])) {
             return ['ok' => false, 'error' => 'forbidden_privileged_role'];
         }
         if (!$isSuper && $dto->scopeType === 'all') {
@@ -129,11 +124,7 @@ final class AccessGrantService
             $role = $this->roles->findById((int) ($grant['role_id'] ?? 0));
             if ($role !== null) {
                 $rolePerms = $this->roles->getPermissionCodes((int) $role['id']);
-                $privileged = (int) ($role['is_system'] ?? 0) === 1
-                    || in_array('role.manage', $rolePerms, true)
-                    || in_array('org.manage', $rolePerms, true)
-                    || array_diff($rolePerms, $actorScope['permissions']) !== [];
-                if ($privileged) {
+                if ($this->isPrivilegedRole($role, $rolePerms, $actorScope['permissions'])) {
                     return ['ok' => false, 'error' => 'forbidden_privileged_role'];
                 }
             }
@@ -146,5 +137,21 @@ final class AccessGrantService
         }
 
         return ['ok' => $this->grants->delete($grantId)];
+    }
+
+    /**
+     * System roles, escalation-capable permissions, and any permission the
+     * actor lacks are reserved for the super admin.
+     *
+     * @param array<string,mixed> $role
+     * @param list<string> $rolePerms
+     * @param list<string> $actorPerms
+     */
+    private function isPrivilegedRole(array $role, array $rolePerms, array $actorPerms): bool
+    {
+        return (int) ($role['is_system'] ?? 0) === 1
+            || in_array('role.manage', $rolePerms, true)
+            || in_array('org.manage', $rolePerms, true)
+            || array_diff($rolePerms, $actorPerms) !== [];
     }
 }
