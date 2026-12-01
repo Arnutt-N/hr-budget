@@ -7,7 +7,9 @@ import {
   rejectStep,
 } from '@/api/approvalChain'
 
-const statusKey = (requestId: number) => ['requests', requestId, 'approval'] as const
+export const approvalStatusKey = (requestId: number) => ['requests', requestId, 'approval'] as const
+
+const statusKey = approvalStatusKey
 
 /** The configured chain levels (shared across requests). */
 export function useApprovalLevels() {

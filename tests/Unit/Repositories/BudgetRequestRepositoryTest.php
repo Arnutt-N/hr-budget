@@ -101,6 +101,19 @@ final class BudgetRequestRepositoryTest extends TestCase
         $this->assertTrue($ok);
     }
 
+    /** @test */
+    public function update_where_status_rejects_a_stale_expected_status(): void
+    {
+        $id = $this->makeRequest('pending');
+
+        $ok = $this->repo->updateWhereStatus($id, 'draft', ['request_title' => 'แก้ไขล่าช้า']);
+
+        $this->assertFalse($ok, 'a transition must fail when the row status changed since it was read');
+        $row = Database::queryOne('SELECT request_status, request_title FROM budget_requests WHERE id = ?', [$id]);
+        $this->assertSame('pending', $row['request_status']);
+        $this->assertSame('คำขอทดสอบ', $row['request_title']);
+    }
+
     public function test_delete_where_status_only_deletes_matching_status(): void
     {
         $id = $this->makeRequest('draft');

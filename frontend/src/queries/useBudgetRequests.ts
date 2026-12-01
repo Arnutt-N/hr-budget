@@ -16,10 +16,21 @@ import type {
   ListMeta,
   UpdateBudgetRequest,
 } from '@/types/budget-request'
+import { approvalStatusKey } from './useApprovalChain'
 
 const KEY = ['budget-requests'] as const
 // Submit/approve/reject dispatch notifications server-side → refresh the bell too.
 const NOTIF_KEY = ['notifications'] as const
+
+/** Refresh everything a status transition changes, including the chain panel. */
+export function invalidateAfterRequestAction(
+  qc: ReturnType<typeof useQueryClient>,
+  requestId: number,
+): void {
+  qc.invalidateQueries({ queryKey: KEY })
+  qc.invalidateQueries({ queryKey: NOTIF_KEY })
+  qc.invalidateQueries({ queryKey: approvalStatusKey(requestId) })
+}
 
 /** Paginated list. Pass a `ref<ListFilters>` so editing filters refetches. */
 export function useBudgetRequestList(filters: MaybeRef<ListFilters> = {}) {
@@ -91,10 +102,7 @@ export function useSubmitBudgetRequest() {
       if (!res.success || !res.data) throw new Error(res.error ?? 'ไม่สามารถส่งอนุมัติได้')
       return res.data
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: KEY })
-      qc.invalidateQueries({ queryKey: NOTIF_KEY })
-    },
+    onSuccess: (_data, id) => invalidateAfterRequestAction(qc, id),
   })
 }
 
@@ -106,10 +114,7 @@ export function useApproveBudgetRequest() {
       if (!res.success || !res.data) throw new Error(res.error ?? 'ไม่สามารถอนุมัติได้')
       return res.data
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: KEY })
-      qc.invalidateQueries({ queryKey: NOTIF_KEY })
-    },
+    onSuccess: (_data, vars) => invalidateAfterRequestAction(qc, vars.id),
   })
 }
 
@@ -121,9 +126,6 @@ export function useRejectBudgetRequest() {
       if (!res.success || !res.data) throw new Error(res.error ?? 'ไม่สามารถปฏิเสธได้')
       return res.data
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: KEY })
-      qc.invalidateQueries({ queryKey: NOTIF_KEY })
-    },
+    onSuccess: (_data, vars) => invalidateAfterRequestAction(qc, vars.id),
   })
 }
