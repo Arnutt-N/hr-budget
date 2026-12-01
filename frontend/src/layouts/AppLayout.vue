@@ -34,6 +34,7 @@ import {
 import Toast from 'primevue/toast'
 import ConfirmDialog from 'primevue/confirmdialog'
 import { useAuthStore } from '@/stores/auth'
+import { useCurrentFiscalYear } from '@/queries/useFiscalYears'
 import NotificationBell from '@/components/NotificationBell.vue'
 import { useEscapeClose } from '@/composables/useEscapeClose'
 import { trapTabKey } from '@/lib/focusTrap'
@@ -77,12 +78,8 @@ onBeforeUnmount(() => sidebarEl.value?.removeEventListener('keydown', onDrawerKe
 
 const pageTitle = computed(() => (route.meta.title as string | undefined) ?? 'HR Budget')
 
-// Same boundary rule as config/app.php > fiscal_year (Oct 1 starts the new BE year)
-const currentFiscalYear = computed(() => {
-  const now = new Date()
-  const beYear = now.getFullYear() + 543
-  return now.getMonth() + 1 >= 10 ? beYear + 1 : beYear
-})
+// DB-defined current fiscal year (is_current) — one source for every page.
+const currentFiscalYear = useCurrentFiscalYear()
 
 const userInitial = computed(() => (auth.user?.name ?? 'U').charAt(0).toUpperCase())
 

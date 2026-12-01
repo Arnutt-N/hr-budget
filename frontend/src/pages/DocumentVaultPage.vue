@@ -16,6 +16,7 @@ import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
 import Tag from 'primevue/tag'
 import { useAuthStore } from '@/stores/auth'
 import { vaultFileDownloadUrl } from '@/api/vault'
+import { useCurrentFiscalYear } from '@/queries/useFiscalYears'
 import {
   useVaultYears,
   useVaultFolders,
@@ -36,20 +37,16 @@ const toast = useToast()
 
 const canMutate = computed(() => ['admin', 'editor'].includes(auth.user?.role ?? ''))
 
-// Default to the current BE fiscal year (Oct 1 boundary), same rule as the layout.
-const currentFiscalYear = (() => {
-  const now = new Date()
-  const beYear = now.getFullYear() + 543
-  return now.getMonth() + 1 >= 10 ? beYear + 1 : beYear
-})()
+// Default to the DB's current fiscal year (is_current), not the local clock.
+const currentFiscalYear = useCurrentFiscalYear()
 
-const year = ref<number>(currentFiscalYear)
+const year = ref<number>(currentFiscalYear.value)
 const currentFolderId = ref<number | null>(null)
 
 const { data: years } = useVaultYears()
 const yearOptions = computed(() => {
   const list = (years.value ?? []).map((y) => y.fiscal_year)
-  if (!list.includes(currentFiscalYear)) list.unshift(currentFiscalYear)
+  if (!list.includes(currentFiscalYear.value)) list.unshift(currentFiscalYear.value)
   return list.sort((a, b) => b - a).map((y) => ({ label: `ปีงบ ${y}`, value: y }))
 })
 

@@ -3,17 +3,41 @@ import { apiUrl } from '@/api/base'
 import type { ApiResponse } from '@/types/api'
 
 /**
+ * Single-flight guard for 401 handling: a page often fires several queries in
+ * parallel, and an expired cookie makes them all 401 at once. Only the first
+ * response should log out and navigate; the rest reuse the same promise.
+ */
+let logoutInFlight: Promise<void> | null = null
+
+async function handleUnauthorized(): Promise<void> {
+  if (logoutInFlight) {
+    return logoutInFlight
+  }
+  logoutInFlight = (async () => {
+    const auth = useAuthStore()
+    await auth.logout()
+    const { default: router } = await import('@/router')
+    const current = router.currentRoute.value
+    if (current.matched.some((r) => r.meta.requiresAuth)) {
+      await router.replace({ name: 'login', query: { redirect: current.fullPath } })
+    }
+  })().finally(() => {
+    logoutInFlight = null
+  })
+  return logoutInFlight
+}
+
+/**
  * Typed fetch wrapper. Automatically:
  *  - Prepends VITE_API_BASE_URL + /api/v1 (see @/api/base)
  *  - Sends the httpOnly auth cookie (credentials) + CSRF header
- *  - Drops local auth state on 401
+ *  - Drops local auth state on 401 (single-flight)
  */
 export async function apiFetch<T = unknown>(
   path: string,
   options: RequestInit = {},
   isFormData = false,
 ): Promise<ApiResponse<T>> {
-  const auth = useAuthStore()
   const headers = new Headers(options.headers)
   if (!isFormData && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
@@ -28,12 +52,7 @@ export async function apiFetch<T = unknown>(
   })
 
   if (res.status === 401) {
-    await auth.logout()
-    const { default: router } = await import('@/router')
-    const current = router.currentRoute.value
-    if (current.matched.some((r) => r.meta.requiresAuth)) {
-      void router.replace({ name: 'login', query: { redirect: current.fullPath } })
-    }
+    await handleUnauthorized()
   }
 
   // 204 No Content (e.g. DELETE) has no body — res.json() would throw

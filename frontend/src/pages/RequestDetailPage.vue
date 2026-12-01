@@ -25,6 +25,8 @@ const rejectMut = useRejectBudgetRequest()
 
 const rejectMode = ref(false)
 const rejectNote = ref('')
+
+const isPending = computed(() => submitMut.isPending.value || approveMut.isPending.value || rejectMut.isPending.value)
 const errorMsg = ref('')
 
 // Template scope can't reference the `window` global — expose reload as a binding.
@@ -153,6 +155,7 @@ async function handleReject() {
           </router-link>
           <button
             v-if="canSubmit"
+            :disabled="isPending"
             @click="handleSubmit"
             class="rounded-lg bg-primary-600 px-3 py-1.5 text-sm text-white hover:bg-primary-700"
           >
@@ -160,6 +163,7 @@ async function handleReject() {
           </button>
           <button
             v-if="showApproveReject && !rejectMode"
+            :disabled="isPending"
             @click="handleApprove"
             class="rounded-lg bg-green-600 px-3 py-1.5 text-sm text-white hover:bg-green-700"
           >
@@ -167,6 +171,7 @@ async function handleReject() {
           </button>
           <button
             v-if="showApproveReject && !rejectMode"
+            :disabled="isPending"
             @click="rejectMode = true"
             class="rounded-lg bg-red-600 px-3 py-1.5 text-sm text-white hover:bg-red-700"
           >
@@ -185,10 +190,10 @@ async function handleReject() {
             placeholder="ระบุเหตุผล..."
           ></textarea>
           <div class="mt-2 flex gap-2">
-            <button @click="handleReject" class="rounded bg-red-600 px-3 py-1.5 text-sm text-white hover:bg-red-700">
+            <button :disabled="isPending" @click="handleReject" class="rounded bg-red-600 px-3 py-1.5 text-sm text-white hover:bg-red-700">
               ยืนยันปฏิเสธ
             </button>
-            <button @click="rejectMode = false" class="rounded border border-dark-border px-3 py-1.5 text-sm text-dark-muted hover:bg-slate-800">
+            <button :disabled="isPending" @click="rejectMode = false" class="rounded border border-dark-border px-3 py-1.5 text-sm text-dark-muted hover:bg-slate-800">
               ยกเลิก
             </button>
           </div>
