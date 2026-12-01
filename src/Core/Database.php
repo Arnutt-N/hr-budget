@@ -32,6 +32,7 @@ class Database
     public static function setInstance(PDO $pdo): void
     {
         self::$instance = $pdo;
+        self::$txDepth = 0;
     }
 
     /**
@@ -40,6 +41,7 @@ class Database
     public static function resetInstance(): void
     {
         self::$instance = null;
+        self::$txDepth = 0;
     }
 
     /**
@@ -191,7 +193,7 @@ class Database
     private static int $txDepth = 0;
 
     /**
-     * Begin transaction (supports nesting via depth counter).
+     * Begin transaction (supports nesting via SAVEPOINT).
      */
     public static function beginTransaction(): void
     {
@@ -199,8 +201,11 @@ class Database
         if (!$pdo->inTransaction()) {
             self::$txDepth = 0;
             $pdo->beginTransaction();
+            self::$txDepth = 1;
+            return;
         }
         self::$txDepth++;
+        $pdo->exec('SAVEPOINT sp_' . self::$txDepth);
     }
 
     /**
@@ -210,6 +215,9 @@ class Database
     {
         $pdo = self::getInstance();
         if (self::$txDepth > 0) {
+            if (self::$txDepth > 1 && $pdo->inTransaction()) {
+                $pdo->exec('RELEASE SAVEPOINT sp_' . self::$txDepth);
+            }
             self::$txDepth--;
         }
         if (self::$txDepth === 0 && $pdo->inTransaction()) {
@@ -226,12 +234,16 @@ class Database
     }
 
     /**
-     * Rollback transaction
+     * Rollback transaction (rolls back to savepoint when nested).
      */
     public static function rollback(): void
     {
         $pdo = self::getInstance();
         if (self::$txDepth > 0) {
+            if (self::$txDepth > 1 && $pdo->inTransaction()) {
+                $pdo->exec('ROLLBACK TO SAVEPOINT sp_' . self::$txDepth);
+                $pdo->exec('RELEASE SAVEPOINT sp_' . self::$txDepth);
+            }
             self::$txDepth--;
         }
         if (self::$txDepth === 0 && $pdo->inTransaction()) {

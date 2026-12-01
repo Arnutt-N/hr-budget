@@ -16,12 +16,14 @@ final class RequestTest extends TestCase
     /** @var array<string,mixed> */
     private array $serverBackup;
     private ?string $trustBackup;
+    private ?string $trustedProxiesBackup;
 
     protected function setUp(): void
     {
         $this->serverBackup = $_SERVER;
         $this->trustBackup = isset($_ENV['TRUST_PROXY']) ? (string) $_ENV['TRUST_PROXY'] : null;
-        unset($_SERVER['HTTPS'], $_SERVER['HTTP_X_FORWARDED_PROTO'], $_ENV['TRUST_PROXY']);
+        $this->trustedProxiesBackup = isset($_ENV['TRUSTED_PROXY_IPS']) ? (string) $_ENV['TRUSTED_PROXY_IPS'] : null;
+        unset($_SERVER['HTTPS'], $_SERVER['HTTP_X_FORWARDED_PROTO'], $_SERVER['HTTP_X_FORWARDED_FOR'], $_SERVER['REMOTE_ADDR'], $_ENV['TRUST_PROXY'], $_ENV['TRUSTED_PROXY_IPS']);
     }
 
     protected function tearDown(): void
@@ -31,6 +33,11 @@ final class RequestTest extends TestCase
             unset($_ENV['TRUST_PROXY']);
         } else {
             $_ENV['TRUST_PROXY'] = $this->trustBackup;
+        }
+        if ($this->trustedProxiesBackup === null) {
+            unset($_ENV['TRUSTED_PROXY_IPS']);
+        } else {
+            $_ENV['TRUSTED_PROXY_IPS'] = $this->trustedProxiesBackup;
         }
     }
 
@@ -101,12 +108,14 @@ final class RequestTest extends TestCase
         $this->assertSame('198.51.100.7', Request::clientIp());
     }
 
-    public function test_client_ip_falls_back_to_remote_when_forwarded_for_invalid(): void
+    public function test_client_ip_skips_invalid_entries_and_uses_rightmost_valid(): void
     {
+        // Right-to-left: garbage on the left is ignored instead of forcing a
+        // fallback; the nearest hop's entry identifies the client.
         $_ENV['TRUST_PROXY'] = 'true';
         $_SERVER['REMOTE_ADDR'] = '203.0.113.9';
         $_SERVER['HTTP_X_FORWARDED_FOR'] = 'not-an-ip, 10.0.0.1';
-        $this->assertSame('203.0.113.9', Request::clientIp());
+        $this->assertSame('10.0.0.1', Request::clientIp());
     }
 
     public function test_client_ip_falls_back_to_unknown_when_no_remote_addr(): void
@@ -138,6 +147,14 @@ final class RequestTest extends TestCase
         $this->assertSame('203.0.113.9', Request::clientIp());
     }
 
+    public function test_client_ip_hostname_then_valid_uses_valid(): void
+    {
+        $_ENV['TRUST_PROXY'] = 'true';
+        $_SERVER['REMOTE_ADDR'] = '203.0.113.9';
+        $_SERVER['HTTP_X_FORWARDED_FOR'] = 'client.example.com, 198.51.100.7';
+        $this->assertSame('198.51.100.7', Request::clientIp());
+    }
+
     public function test_client_ip_treats_unbracketed_ipv6_with_port_as_address(): void
     {
         // Unbracketed IPv6 with a port is ambiguous; read it as the address
@@ -146,5 +163,33 @@ final class RequestTest extends TestCase
         $_SERVER['REMOTE_ADDR'] = '203.0.113.9';
         $_SERVER['HTTP_X_FORWARDED_FOR'] = '2001:db8::1:443';
         $this->assertSame('2001:db8::1:443', Request::clientIp());
+    }
+
+    public function test_client_ip_walks_right_to_left_skipping_trusted_proxies(): void
+    {
+        $_ENV['TRUST_PROXY'] = 'true';
+        $_ENV['TRUSTED_PROXY_IPS'] = '10.0.0.0/8';
+        $_SERVER['REMOTE_ADDR'] = '10.0.0.1';
+        // Client-supplied spoof on the left, real client appended by the
+        // trusted proxy on the right.
+        $_SERVER['HTTP_X_FORWARDED_FOR'] = '6.6.6.6, 198.51.100.7, 10.0.0.1';
+        $this->assertSame('198.51.100.7', Request::clientIp());
+    }
+
+    public function test_client_ip_ignores_client_spoofed_leftmost_entry(): void
+    {
+        $_ENV['TRUST_PROXY'] = 'true';
+        $_ENV['TRUSTED_PROXY_IPS'] = '10.0.0.1';
+        $_SERVER['REMOTE_ADDR'] = '10.0.0.1';
+        $_SERVER['HTTP_X_FORWARDED_FOR'] = '1.1.1.1, 198.51.100.7';
+        $this->assertSame('198.51.100.7', Request::clientIp());
+    }
+
+    public function test_client_ip_without_trusted_list_uses_rightmost_entry(): void
+    {
+        $_ENV['TRUST_PROXY'] = 'true';
+        $_SERVER['REMOTE_ADDR'] = '10.0.0.1';
+        $_SERVER['HTTP_X_FORWARDED_FOR'] = '6.6.6.6, 198.51.100.7';
+        $this->assertSame('198.51.100.7', Request::clientIp());
     }
 }
