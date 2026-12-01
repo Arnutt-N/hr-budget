@@ -29,7 +29,8 @@ class FileScopeTest extends RbacSqliteTestCase
         parent::setUp();
         $this->pdo->exec(
             "CREATE TABLE budget_requests (
-                id INTEGER PRIMARY KEY AUTOINCREMENT, created_by INTEGER, org_id INTEGER
+                id INTEGER PRIMARY KEY AUTOINCREMENT, created_by INTEGER, org_id INTEGER,
+                request_status TEXT DEFAULT 'draft'
              );
              CREATE TABLE files (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, folder_id INTEGER, request_id INTEGER,
@@ -178,6 +179,32 @@ class FileScopeTest extends RbacSqliteTestCase
         $f = $this->makeFile($req);
 
         $this->assertTrue($this->service->delete($f, $owner['id'], 'viewer'));
+    }
+
+    /** @test */
+    public function attachment_is_immutable_once_request_leaves_editable_state(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $owner = $this->makeUser('viewer');
+        $req = $this->makeReq($org, $owner['id']);
+        $f = $this->makeFile($req);
+        Database::update('budget_requests', ['request_status' => 'approved'], 'id = ?', [$req]);
+
+        $this->assertFalse($this->service->delete($f, $owner['id'], 'viewer'));
+        $this->assertNotNull(Database::queryOne('SELECT id FROM files WHERE id = ?', [$f]));
+    }
+
+    /** @test */
+    public function admin_may_delete_attachment_on_approved_request(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $owner = $this->makeUser('viewer');
+        $req = $this->makeReq($org, $owner['id']);
+        $f = $this->makeFile($req);
+        Database::update('budget_requests', ['request_status' => 'approved'], 'id = ?', [$req]);
+        $admin = $this->makeAdmin();
+
+        $this->assertTrue($this->service->delete($f, $admin['id'], 'admin'));
     }
 
     /** @test */

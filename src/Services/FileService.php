@@ -11,6 +11,7 @@ use App\Repositories\FileRepository;
 final class FileService
 {
     private const UPLOAD_BASE = 'uploads/requests';
+    private const EDITABLE_STATUSES = ['draft', 'saved'];
 
     public function __construct(
         private readonly FileRepository $repo = new FileRepository(),
@@ -54,6 +55,12 @@ final class FileService
             return ['success' => false, 'error' => 'ไม่มีสิทธิ์แนบไฟล์'];
         }
 
+        // Attachments may only change while the request is still editable;
+        // otherwise a document could be added or swapped after approval.
+        if (!in_array((string) ($request['request_status'] ?? ''), self::EDITABLE_STATUSES, true)) {
+            return ['success' => false, 'error' => 'แนบไฟล์ได้เฉพาะคำขอที่ยังไม่ส่งอนุมัติ'];
+        }
+
         $relativePath = self::UPLOAD_BASE . '/' . $requestId;
         $fullPath = BASE_PATH . '/public/' . $relativePath;
 
@@ -63,7 +70,7 @@ final class FileService
             }
         }
 
-        $storedName = uniqid() . '_' . time() . '.' . $dto->extension;
+        $storedName = bin2hex(random_bytes(16)) . '.' . $dto->extension;
         $destination = $fullPath . '/' . $storedName;
 
         // Detect the MIME type before move_uploaded_file() — the tmp file is
@@ -74,17 +81,25 @@ final class FileService
             return ['success' => false, 'error' => 'บันทึกไฟล์ไม่สำเร็จ'];
         }
 
-        $id = $this->repo->insert([
-            'folder_id' => null,
-            'request_id' => $requestId,
-            'original_name' => $dto->originalName,
-            'stored_name' => $storedName,
-            'file_path' => $relativePath . '/' . $storedName,
-            'file_type' => $dto->extension,
-            'file_size' => $dto->size,
-            'mime_type' => $mimeType,
-            'uploaded_by' => $userId,
-        ]);
+        try {
+            $id = $this->repo->insert([
+                'folder_id' => null,
+                'request_id' => $requestId,
+                'original_name' => $dto->originalName,
+                'stored_name' => $storedName,
+                'file_path' => $relativePath . '/' . $storedName,
+                'file_type' => $dto->extension,
+                'file_size' => $dto->size,
+                'mime_type' => $mimeType,
+                'uploaded_by' => $userId,
+            ]);
+        } catch (\Throwable $e) {
+            // Do not orphan the blob when the row insert fails.
+            if (is_file($destination)) {
+                unlink($destination);
+            }
+            throw $e;
+        }
 
         return ['success' => true, 'file' => $this->repo->findById($id)];
     }
@@ -147,13 +162,23 @@ final class FileService
 
         $requestId = (int) $file['request_id'];
         if ($requestId > 0) {
-            $request = Database::queryOne("SELECT created_by FROM budget_requests WHERE id = ?", [$requestId]);
+            $request = Database::queryOne("SELECT created_by, request_status FROM budget_requests WHERE id = ?", [$requestId]);
             if ($request === null) {
                 // Stale attachment: parent request gone → admin only.
                 if ($role !== 'admin') {
                     return false;
                 }
             } elseif ($role !== 'admin' && (int) $request['created_by'] !== $userId) {
+                return false;
+            }
+            // Mirror upload(): attachments are immutable once the request
+            // leaves the editable state, so approved evidence cannot vanish.
+            // Admins keep override authority (evidence correction after a
+            // mistaken approval).
+            if ($role !== 'admin'
+                && $request !== null
+                && !in_array((string) ($request['request_status'] ?? ''), self::EDITABLE_STATUSES, true)
+            ) {
                 return false;
             }
         } elseif (!in_array($role, ['admin', 'editor'], true)) {

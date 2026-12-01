@@ -63,11 +63,12 @@ class ErrorHandler
 
         if ($isApi) {
             header('Content-Type: application/json');
+            // The SPA (useApi.ts) reads `error` as a string message; a boolean
+            // true rendered the literal "true" in the UI banner.
             echo json_encode([
                 'success' => false,
-                'error' => true,
-                'message' => self::getErrorMessage($exception)
-            ]);
+                'error' => self::getErrorMessage($exception),
+            ], JSON_UNESCAPED_UNICODE);
         } else {
             // Render standalone error page (no layout — see View::render).
             if ($code >= 500) {
@@ -89,7 +90,9 @@ class ErrorHandler
         try {
             $userId = Auth::check() ? Auth::id() : null;
             $url = $_SERVER['REQUEST_URI'] ?? 'CLI';
-            $ip = $_SERVER['REMOTE_ADDR'] ?? null;
+            // Request::clientIp() honors TRUST_PROXY/TRUSTED_PROXY_IPS; reading
+            // REMOTE_ADDR directly logged the proxy address for every user.
+            $ip = Request::clientIp();
 
             Database::insert('error_logs', [
                 'error_type' => get_class($exception),

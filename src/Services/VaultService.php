@@ -145,22 +145,46 @@ final class VaultService
         if ($folder === null) {
             return ['success' => false, 'error' => 'ไม่พบโฟลเดอร์', 'status' => 404];
         }
-        if (!empty($folder['is_system'])) {
-            return ['success' => false, 'error' => 'ไม่สามารถลบโฟลเดอร์ระบบได้', 'status' => 422];
+
+        $folderIds = $this->collectFolderIds($id);
+
+        // A system folder anywhere in the subtree blocks the whole delete —
+        // checking only the root would let a user-created parent take the
+        // system scaffold with it.
+        foreach ($folderIds as $fid) {
+            $node = $fid === $id ? $folder : $this->folders->findById($fid);
+            if ($node !== null && !empty($node['is_system'])) {
+                return ['success' => false, 'error' => 'ไม่สามารถลบโฟลเดอร์ระบบได้', 'status' => 422];
+            }
         }
 
-        // Unlink physical files in this folder + all descendants BEFORE the DB
-        // cascade removes their rows (otherwise they orphan on disk).
-        foreach ($this->collectFolderIds($id) as $fid) {
+        // Collect blob paths but delete the DB rows first inside a transaction;
+        // only unlink after commit so a failed delete cannot destroy files
+        // while their rows survive.
+        $blobs = [];
+        foreach ($folderIds as $fid) {
             foreach ($this->files->findByFolderId($fid) as $file) {
                 $full = $this->containedPath((string) $file['file_path']);
                 if ($full !== null && is_file($full)) {
-                    unlink($full);
+                    $blobs[] = $full;
                 }
             }
         }
 
-        $this->folders->delete($id);
+        Database::beginTransaction();
+        try {
+            $this->folders->delete($id);
+            Database::commit();
+        } catch (\Throwable $e) {
+            Database::rollback();
+            throw $e;
+        }
+
+        foreach ($blobs as $full) {
+            if (is_file($full)) {
+                unlink($full);
+            }
+        }
 
         return ['success' => true];
     }
@@ -193,18 +217,26 @@ final class VaultService
             return ['success' => false, 'error' => 'บันทึกไฟล์ไม่สำเร็จ', 'status' => 500];
         }
 
-        $id = $this->files->insert([
-            'folder_id' => $folderId,
-            'original_name' => $dto->originalName,
-            'stored_name' => $storedName,
-            'file_path' => $relativePath . '/' . $storedName,
-            'file_type' => $dto->extension,
-            'file_size' => $dto->size,
-            // Detect from the MOVED file (the tmp file no longer exists post-move).
-            'mime_type' => $this->detectMimeType($destination, $dto->extension),
-            'description' => $dto->description ?? null,
-            'uploaded_by' => $userId,
-        ]);
+        try {
+            $id = $this->files->insert([
+                'folder_id' => $folderId,
+                'original_name' => $dto->originalName,
+                'stored_name' => $storedName,
+                'file_path' => $relativePath . '/' . $storedName,
+                'file_type' => $dto->extension,
+                'file_size' => $dto->size,
+                // Detect from the MOVED file (the tmp file no longer exists post-move).
+                'mime_type' => $this->detectMimeType($destination, $dto->extension),
+                'description' => $dto->description ?? null,
+                'uploaded_by' => $userId,
+            ]);
+        } catch (\Throwable $e) {
+            // Do not orphan the blob when the row insert fails.
+            if (is_file($destination)) {
+                unlink($destination);
+            }
+            throw $e;
+        }
 
         $file = $this->files->findById($id);
 
@@ -223,11 +255,17 @@ final class VaultService
             return ['success' => false, 'error' => 'ไม่พบไฟล์', 'status' => 404];
         }
 
+        // Row first, blob second: a failed delete must not destroy the file
+        // while the row still points at it.
+        $deleted = $this->files->delete($id);
+        if (!$deleted) {
+            return ['success' => false, 'error' => 'ลบไฟล์ไม่สำเร็จ', 'status' => 500];
+        }
+
         $full = $this->containedPath((string) $file['file_path']);
         if ($full !== null && is_file($full)) {
             unlink($full);
         }
-        $this->files->delete($id);
 
         return ['success' => true];
     }
@@ -270,15 +308,20 @@ final class VaultService
         return $file ?: null;
     }
 
-    /** BFS the folder id + all descendant folder ids. */
+    /** BFS the folder id + all descendant folder ids (cycle-safe). */
     private function collectFolderIds(int $rootId): array
     {
         $ids = [$rootId];
+        $seen = [$rootId => true];
         $queue = [$rootId];
         while ($queue !== []) {
             $current = (int) array_shift($queue);
             foreach ($this->folders->findChildren($current) as $child) {
                 $childId = (int) $child['id'];
+                if (isset($seen[$childId])) {
+                    continue;
+                }
+                $seen[$childId] = true;
                 $ids[] = $childId;
                 $queue[] = $childId;
             }
