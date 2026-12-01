@@ -35,6 +35,7 @@ import Toast from 'primevue/toast'
 import ConfirmDialog from 'primevue/confirmdialog'
 import { useAuthStore } from '@/stores/auth'
 import { useCurrentFiscalYear } from '@/queries/useFiscalYears'
+import { useMyPermissions } from '@/queries/usePermissions'
 import NotificationBell from '@/components/NotificationBell.vue'
 import { useEscapeClose } from '@/composables/useEscapeClose'
 import { trapTabKey } from '@/lib/focusTrap'
@@ -44,6 +45,23 @@ const route = useRoute()
 const auth = useAuthStore()
 
 const isCurrent = (path: string): boolean => route.path.replace(/\/$/, '') === path
+
+const { data: myPermissions } = useMyPermissions()
+// Delegated RBAC: role.manage / user.manage holders (e.g. org_admin) see the
+// management section without the legacy global admin role.
+const canManage = computed(
+  () =>
+    auth.user?.role === 'admin' ||
+    myPermissions.value?.is_super_admin === true ||
+    (myPermissions.value?.permissions.includes('role.manage') ?? false) ||
+    (myPermissions.value?.permissions.includes('user.manage') ?? false),
+)
+const canManageUsers = computed(
+  () => auth.user?.role === 'admin' || (myPermissions.value?.permissions.includes('user.manage') ?? false),
+)
+const canManageRoles = computed(
+  () => auth.user?.role === 'admin' || (myPermissions.value?.permissions.includes('role.manage') ?? false),
+)
 
 // User hydration happens in the router guard (auth.bootstrap) — by the time
 // this layout renders, auth.user is already resolved.
@@ -159,11 +177,12 @@ async function onLogout(): Promise<void> {
         </RouterLink>
 
         <!-- Management Section (admin only) -->
-        <div v-if="auth.user?.role === 'admin'" class="mt-4 border-t border-dark-border pt-4">
+        <div v-if="canManage" class="mt-4 border-t border-dark-border pt-4">
           <div class="mb-2 px-3 text-xs font-semibold uppercase tracking-wider text-dark-muted">
             จัดการ
           </div>
 
+          <template v-if="auth.user?.role === 'admin'">
           <RouterLink to="/fiscal-years" class="nav-link" :aria-current="isCurrent('/fiscal-years') ? 'page' : undefined" @click="sidebarOpen = false">
             <Calendar aria-hidden="true" class="h-5 w-5" />
             <span class="ml-3">ปีงบประมาณ</span>
@@ -244,13 +263,14 @@ async function onLogout(): Promise<void> {
             <Goal aria-hidden="true" class="h-5 w-5" />
             <span class="ml-3">เป้าหมายงบประมาณ</span>
           </RouterLink>
+          </template>
 
-          <RouterLink to="/users" class="nav-link" :aria-current="isCurrent('/users') ? 'page' : undefined" @click="sidebarOpen = false">
+          <RouterLink v-if="canManageUsers" to="/users" class="nav-link" :aria-current="isCurrent('/users') ? 'page' : undefined" @click="sidebarOpen = false">
             <Users aria-hidden="true" class="h-5 w-5" />
             <span class="ml-3">จัดการผู้ใช้</span>
           </RouterLink>
 
-          <RouterLink to="/roles" class="nav-link" :aria-current="isCurrent('/roles') ? 'page' : undefined" @click="sidebarOpen = false">
+          <RouterLink v-if="canManageRoles" to="/roles" class="nav-link" :aria-current="isCurrent('/roles') ? 'page' : undefined" @click="sidebarOpen = false">
             <ShieldCheck aria-hidden="true" class="h-5 w-5" />
             <span class="ml-3">บทบาท/สิทธิ์</span>
           </RouterLink>

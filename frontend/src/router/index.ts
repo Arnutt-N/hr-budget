@@ -1,6 +1,17 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { buildDocumentTitle } from '@/lib/routeTitle'
 import { useAuthStore } from '@/stores/auth'
+import { queryClient } from '@/lib/queryClient'
+import { myPermissionsQueryOptions } from '@/queries/usePermissions'
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    requiresAuth?: boolean
+    requiresAdmin?: boolean
+    permission?: string
+    title?: string
+  }
+}
 
 const routes: RouteRecordRaw[] = [
   {
@@ -116,19 +127,19 @@ const routes: RouteRecordRaw[] = [
         path: 'users',
         name: 'users',
         component: () => import('@/pages/UserListPage.vue'),
-        meta: { requiresAdmin: true, title: 'จัดการผู้ใช้' },
+        meta: { permission: 'user.manage', title: 'จัดการผู้ใช้' },
       },
       {
         path: 'users/:id/access-grants',
         name: 'user-access-grants',
         component: () => import('@/pages/UserAccessGrantsPage.vue'),
-        meta: { requiresAdmin: true, title: 'สิทธิ์การเข้าถึงของผู้ใช้' },
+        meta: { permission: 'user.manage', title: 'สิทธิ์การเข้าถึงของผู้ใช้' },
       },
       {
         path: 'roles',
         name: 'roles',
         component: () => import('@/pages/RoleListPage.vue'),
-        meta: { requiresAdmin: true, title: 'บทบาทและสิทธิ์' },
+        meta: { permission: 'role.manage', title: 'บทบาทและสิทธิ์' },
       },
       {
         path: 'divisions',
@@ -245,6 +256,21 @@ router.beforeEach(async (to) => {
 
   if (to.meta.requiresAdmin && auth.user?.role !== 'admin') {
     return { name: 'dashboard' }
+  }
+
+  // Delegated RBAC: an org_admin holding user.manage / role.manage may open
+  // those pages even without the legacy global admin role.
+  if (to.meta.permission && auth.user?.role !== 'admin') {
+    let allowed = false
+    try {
+      const me = await queryClient.ensureQueryData(myPermissionsQueryOptions)
+      allowed = me.is_super_admin || me.permissions.includes(to.meta.permission)
+    } catch {
+      allowed = false
+    }
+    if (!allowed) {
+      return { name: 'dashboard' }
+    }
   }
 })
 

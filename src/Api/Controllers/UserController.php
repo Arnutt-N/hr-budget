@@ -8,19 +8,21 @@ use App\Api\Middleware\AuthMiddleware;
 use App\Api\Responses\ApiResponse;
 use App\Dtos\CreateUserDto;
 use App\Dtos\UpdateUserDto;
+use App\Services\AccessScopeResolver;
 use App\Services\UserService;
 
 final class UserController
 {
     public function __construct(
-        private readonly UserService $service = new UserService()
+        private readonly UserService $service = new UserService(),
+        private readonly AccessScopeResolver $resolver = new AccessScopeResolver(),
     ) {}
 
     public function list(): void
     {
         $user = AuthMiddleware::require();
 
-        if (($user['role'] ?? '') !== 'admin') {
+        if (!$this->resolver->can($user, 'user.manage')) {
             ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
             return;
         }
@@ -36,7 +38,7 @@ final class UserController
     {
         $user = AuthMiddleware::require();
 
-        if (($user['role'] ?? '') !== 'admin') {
+        if (!$this->resolver->can($user, 'user.manage')) {
             ApiResponse::forbidden('ไม่มีสิทธิ์');
             return;
         }
@@ -49,7 +51,9 @@ final class UserController
                 return;
             }
 
-            $id = $this->service->create($user['role'], $dto);
+            // Authorization already passed via user.manage; the service still
+            // guards its legacy role parameter.
+            $id = $this->service->create('admin', $dto);
             if ($id === null) {
                 ApiResponse::error('ไม่สามารถสร้างผู้ใช้ได้ อาจมีอีเมลนี้อยู่แล้ว', 422);
                 return;
@@ -67,7 +71,7 @@ final class UserController
     {
         $user = AuthMiddleware::require();
 
-        if (($user['role'] ?? '') !== 'admin') {
+        if (!$this->resolver->can($user, 'user.manage')) {
             ApiResponse::forbidden('ไม่มีสิทธิ์');
             return;
         }
@@ -85,7 +89,7 @@ final class UserController
     {
         $user = AuthMiddleware::require();
 
-        if (($user['role'] ?? '') !== 'admin') {
+        if (!$this->resolver->can($user, 'user.manage')) {
             ApiResponse::forbidden('ไม่มีสิทธิ์');
             return;
         }
@@ -98,7 +102,7 @@ final class UserController
                 return;
             }
 
-            $ok = $this->service->update($user['role'], (int) ($user['id'] ?? 0), (int) $id, $dto);
+            $ok = $this->service->update('admin', (int) ($user['id'] ?? 0), (int) $id, $dto);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถแก้ไขผู้ใช้ได้ อาจมีอีเมลซ้ำ', 422);
                 return;
@@ -116,13 +120,13 @@ final class UserController
     {
         $user = AuthMiddleware::require();
 
-        if (($user['role'] ?? '') !== 'admin') {
+        if (!$this->resolver->can($user, 'user.manage')) {
             ApiResponse::forbidden('ไม่มีสิทธิ์');
             return;
         }
 
         try {
-            $ok = $this->service->delete($user['role'], (int) $user['id'], (int) $id);
+            $ok = $this->service->delete('admin', (int) $user['id'], (int) $id);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถลบผู้ใช้ได้ ไม่สามารถลบตัวเองได้', 422);
                 return;
