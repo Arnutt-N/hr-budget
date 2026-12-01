@@ -92,42 +92,47 @@ class DisbursementRecordRepository
      */
     public function upsertTracking(array $row): void
     {
-        $existing = Database::queryOne(
-            "SELECT id FROM budget_trackings
-             WHERE disbursement_record_id = ? AND expense_item_id = ?",
-            [$row['disbursement_record_id'], $row['expense_item_id']]
+        // Single statement keyed on uidx_record_item. The previous
+        // SELECT-then-INSERT raced concurrent writers on the same record: both
+        // saw no row, both inserted, and one rolled back on the unique key.
+        // SQLite (unit tests) uses ON CONFLICT; production is MySQL.
+        $isSqlite = Database::getInstance()->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'sqlite';
+        $conflict = $isSqlite
+            ? "ON CONFLICT(disbursement_record_id, expense_item_id) DO UPDATE SET
+                   allocated = excluded.allocated,
+                   transfer  = excluded.transfer,
+                   disbursed = excluded.disbursed,
+                   pending   = excluded.pending,
+                   po        = excluded.po"
+            : "ON DUPLICATE KEY UPDATE
+                   allocated = VALUES(allocated),
+                   transfer  = VALUES(transfer),
+                   disbursed = VALUES(disbursed),
+                   pending   = VALUES(pending),
+                   po        = VALUES(po)";
+
+        Database::query(
+            "INSERT INTO budget_trackings
+                 (disbursement_record_id, activity_id, expense_type_id, expense_group_id,
+                  expense_item_id, fiscal_year, record_month, organization_id,
+                  allocated, transfer, disbursed, pending, po)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             {$conflict}",
+            [
+                $row['disbursement_record_id'],
+                $row['activity_id'],
+                $row['expense_type_id'],
+                $row['expense_group_id'],
+                $row['expense_item_id'],
+                $row['fiscal_year'],
+                $row['record_month'],
+                $row['organization_id'],
+                $row['allocated'],
+                $row['transfer'],
+                $row['disbursed'],
+                $row['pending'],
+                $row['po'],
+            ]
         );
-
-        if ($existing !== null) {
-            Database::update(
-                'budget_trackings',
-                [
-                    'allocated' => $row['allocated'],
-                    'transfer' => $row['transfer'],
-                    'disbursed' => $row['disbursed'],
-                    'pending' => $row['pending'],
-                    'po' => $row['po'],
-                ],
-                'id = ?',
-                [(int) $existing['id']]
-            );
-            return;
-        }
-
-        Database::insert('budget_trackings', [
-            'disbursement_record_id' => $row['disbursement_record_id'],
-            'activity_id' => $row['activity_id'],
-            'expense_type_id' => $row['expense_type_id'],
-            'expense_group_id' => $row['expense_group_id'],
-            'expense_item_id' => $row['expense_item_id'],
-            'fiscal_year' => $row['fiscal_year'],
-            'record_month' => $row['record_month'],
-            'organization_id' => $row['organization_id'],
-            'allocated' => $row['allocated'],
-            'transfer' => $row['transfer'],
-            'disbursed' => $row['disbursed'],
-            'pending' => $row['pending'],
-            'po' => $row['po'],
-        ]);
     }
 }
