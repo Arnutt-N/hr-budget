@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Api\Controllers;
 
 use App\Api\Middleware\AuthMiddleware;
-use App\Api\Middleware\CorsMiddleware;
 use App\Api\Responses\ApiResponse;
 use App\Dtos\CreateUserDto;
 use App\Dtos\UpdateUserDto;
@@ -19,7 +18,6 @@ final class UserController
 
     public function list(): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         if (($user['role'] ?? '') !== 'admin') {
@@ -36,7 +34,6 @@ final class UserController
 
     public function create(): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         if (($user['role'] ?? '') !== 'admin') {
@@ -68,7 +65,6 @@ final class UserController
 
     public function show(string $id): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         if (($user['role'] ?? '') !== 'admin') {
@@ -87,7 +83,6 @@ final class UserController
 
     public function update(string $id): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         if (($user['role'] ?? '') !== 'admin') {
@@ -119,7 +114,6 @@ final class UserController
 
     public function delete(string $id): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         if (($user['role'] ?? '') !== 'admin') {

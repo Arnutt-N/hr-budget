@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Api\Controllers;
 
 use App\Api\Middleware\AuthMiddleware;
-use App\Api\Middleware\CorsMiddleware;
 use App\Api\Responses\ApiResponse;
 use App\Services\PersonnelBudgetService;
 
@@ -18,7 +17,6 @@ final class PersonnelBudgetController
     /** POST /api/v1/personnel-budget/compute { fiscal_year_id, dry_run } */
     public function compute(): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         if (($user['role'] ?? '') !== 'admin') {

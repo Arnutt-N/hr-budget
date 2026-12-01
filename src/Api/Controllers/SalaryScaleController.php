@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Api\Controllers;
 
 use App\Api\Middleware\AuthMiddleware;
-use App\Api\Middleware\CorsMiddleware;
 use App\Api\Responses\ApiResponse;
 use App\Dtos\CreateSalaryScaleDto;
 use App\Dtos\UpdateSalaryScaleDto;
@@ -19,7 +18,6 @@ final class SalaryScaleController
 
     public function list(): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         if (($user['role'] ?? '') !== 'admin') {
@@ -32,7 +30,6 @@ final class SalaryScaleController
 
     public function create(): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {
@@ -58,7 +55,6 @@ final class SalaryScaleController
 
     public function update(string $id): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {
@@ -84,7 +80,6 @@ final class SalaryScaleController
 
     public function delete(string $id): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {

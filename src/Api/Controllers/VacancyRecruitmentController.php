@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Api\Controllers;
 
 use App\Api\Middleware\AuthMiddleware;
-use App\Api\Middleware\CorsMiddleware;
 use App\Api\Responses\ApiResponse;
 use App\Dtos\CreateVacancyRecruitmentDto;
 use App\Dtos\UpdateVacancyRecruitmentDto;
@@ -19,7 +18,6 @@ final class VacancyRecruitmentController
 
     public function list(): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         if (($user['role'] ?? '') !== 'admin') {
@@ -42,7 +40,6 @@ final class VacancyRecruitmentController
 
     public function create(): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {
@@ -68,7 +65,6 @@ final class VacancyRecruitmentController
 
     public function update(string $id): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {
@@ -94,7 +90,6 @@ final class VacancyRecruitmentController
 
     public function delete(string $id): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {

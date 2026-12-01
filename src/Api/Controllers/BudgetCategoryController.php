@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Api\Controllers;
 
 use App\Api\Middleware\AuthMiddleware;
-use App\Api\Middleware\CorsMiddleware;
 use App\Api\Responses\ApiResponse;
 use App\Dtos\CreateCategoryDto;
 use App\Dtos\CreateCategoryItemDto;
@@ -23,7 +22,6 @@ final class BudgetCategoryController
 
     public function list(): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         if (($user['role'] ?? '') !== 'admin') {
@@ -40,7 +38,6 @@ final class BudgetCategoryController
 
     public function tree(): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         if (($user['role'] ?? '') !== 'admin') {
@@ -54,7 +51,6 @@ final class BudgetCategoryController
 
     public function create(): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {
@@ -85,7 +81,6 @@ final class BudgetCategoryController
 
     public function show(string $id): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         if (($user['role'] ?? '') !== 'admin') {
@@ -104,7 +99,6 @@ final class BudgetCategoryController
 
     public function update(string $id): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {
@@ -135,7 +129,6 @@ final class BudgetCategoryController
 
     public function delete(string $id): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {
@@ -159,7 +152,6 @@ final class BudgetCategoryController
 
     public function listItems(string $categoryId): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         if (($user['role'] ?? '') !== 'admin') {
@@ -173,7 +165,6 @@ final class BudgetCategoryController
 
     public function createItem(string $categoryId): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {
@@ -204,7 +195,6 @@ final class BudgetCategoryController
 
     public function updateItem(string $categoryId, string $itemId): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {
@@ -235,7 +225,6 @@ final class BudgetCategoryController
 
     public function deleteItem(string $categoryId, string $itemId): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {
@@ -257,7 +246,6 @@ final class BudgetCategoryController
 
     public function restoreItem(string $categoryId, string $itemId): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {

@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace App\Api\Controllers;
 
 use App\Api\Middleware\AuthMiddleware;
-use App\Api\Middleware\CorsMiddleware;
 use App\Api\Responses\ApiResponse;
 use App\Dtos\AssignGrantDto;
 use App\Services\AccessGrantService;
@@ -23,7 +22,6 @@ final class AccessGrantController
 
     public function listForUser(string $userId): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
         if (!$this->resolver->can($user, 'user.manage')) {
             ApiResponse::forbidden('ไม่มีสิทธิ์จัดการผู้ใช้');
@@ -34,7 +32,6 @@ final class AccessGrantController
 
     public function create(string $userId): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
         if (!$this->resolver->can($user, 'user.manage')) {
             ApiResponse::forbidden('ไม่มีสิทธิ์จัดการผู้ใช้');
@@ -61,7 +58,6 @@ final class AccessGrantController
 
     public function delete(string $id): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
         if (!$this->resolver->can($user, 'user.manage')) {
             ApiResponse::forbidden('ไม่มีสิทธิ์จัดการผู้ใช้');

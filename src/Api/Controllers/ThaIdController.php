@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Api\Controllers;
 
-use App\Api\Middleware\CorsMiddleware;
 use App\Api\Responses\ApiResponse;
 use App\Core\Auth;
 use App\Core\AuthCookie;
@@ -44,7 +43,6 @@ final class ThaIdController
     /** GET /api/v1/auth/thaid/status — tells the SPA whether to show the button. */
     public function status(): void
     {
-        CorsMiddleware::apply();
         // exit=false: nothing runs after this in the request, and it keeps the
         // method unit-testable (assert via ApiResponse::$lastBody).
         ApiResponse::ok([
@@ -60,7 +58,6 @@ final class ThaIdController
      */
     public function flash(): void
     {
-        CorsMiddleware::apply();
         // Read + immediately unset: one-shot consume, so a refresh or a second
         // tab never re-shows a stale error. exit=false keeps it unit-testable
         // (assert via ApiResponse::$lastBody), mirroring status().

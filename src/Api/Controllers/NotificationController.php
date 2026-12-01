@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Api\Controllers;
 
 use App\Api\Middleware\AuthMiddleware;
-use App\Api\Middleware\CorsMiddleware;
 use App\Api\Responses\ApiResponse;
 use App\Dtos\NotificationQueryDto;
 use App\Services\NotificationService;
@@ -18,7 +17,6 @@ final class NotificationController
 
     public function list(): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {
@@ -39,7 +37,6 @@ final class NotificationController
 
     public function unreadCount(): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {
@@ -53,7 +50,6 @@ final class NotificationController
 
     public function markRead(string $id): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {
@@ -71,7 +67,6 @@ final class NotificationController
 
     public function markAllRead(): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {

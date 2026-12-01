@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Api\Controllers;
 
 use App\Api\Middleware\AuthMiddleware;
-use App\Api\Middleware\CorsMiddleware;
 use App\Api\Responses\ApiResponse;
 use App\Dtos\CreateDisbursementRecordDto;
 use App\Dtos\SaveTrackingItemsDto;
@@ -19,7 +18,6 @@ final class DisbursementRecordController
 
     public function create(): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {
@@ -45,7 +43,6 @@ final class DisbursementRecordController
 
     public function show(string $id): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         $detail = $this->service->getRecordDetail($user['role'] ?? 'viewer', $user, (int) $id);
@@ -59,7 +56,6 @@ final class DisbursementRecordController
 
     public function update(string $id): void
     {
-        CorsMiddleware::apply();
         $user = AuthMiddleware::require();
 
         try {
@@ -85,7 +81,6 @@ final class DisbursementRecordController
 
     public function expenseStructure(): void
     {
-        CorsMiddleware::apply();
         AuthMiddleware::require();
 
         ApiResponse::ok($this->service->expenseStructure());
