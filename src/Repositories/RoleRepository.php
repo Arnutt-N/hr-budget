@@ -21,6 +21,35 @@ class RoleRepository
         return Database::query($sql);
     }
 
+    /** @return array<int,array> roles enriched with their permission codes */
+    public function findAllWithPermissions(bool $includeInactive = true): array
+    {
+        $sql = "SELECT r.*, p.code AS permission_code
+                FROM roles r
+                LEFT JOIN role_permissions rp ON rp.role_id = r.id
+                LEFT JOIN permissions p ON p.id = rp.permission_id";
+        if (!$includeInactive) {
+            $sql .= " WHERE r.is_active = 1";
+        }
+        $sql .= " ORDER BY r.sort_order, r.id, p.code";
+
+        $roles = [];
+        foreach (Database::query($sql) as $row) {
+            $code = $row['permission_code'];
+            $id = (int) $row['id'];
+            if (!isset($roles[$id])) {
+                unset($row['permission_code']);
+                $row['permissions'] = [];
+                $roles[$id] = $row;
+            }
+            if ($code !== null && $code !== '') {
+                $roles[$id]['permissions'][] = (string) $code;
+            }
+        }
+
+        return array_values($roles);
+    }
+
     public function findById(int $id): ?array
     {
         return Database::queryOne("SELECT * FROM roles WHERE id = ?", [$id]);

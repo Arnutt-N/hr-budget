@@ -19,9 +19,18 @@ use App\Repositories\AccessGrantRepository;
  */
 final class AccessScopeResolver
 {
+    /** @var array<string,array<string,mixed>> */
+    private array $cache = [];
+
     public function __construct(
         private readonly AccessGrantRepository $grants = new AccessGrantRepository(),
     ) {}
+
+    /** Drop memoized scopes (test teardown / after grant mutations). */
+    public function clearCache(): void
+    {
+        $this->cache = [];
+    }
 
     /**
      * @param array<string,mixed> $user  authenticated user array (id, role, ...)
@@ -31,6 +40,25 @@ final class AccessScopeResolver
      * }
      */
     public function resolve(array $user): array
+    {
+        $userId = (int) ($user['id'] ?? 0);
+        if (isset($this->cache[(string) $userId])) {
+            return $this->cache[(string) $userId];
+        }
+
+        $resolved = $this->resolveUncached($user);
+        $this->cache[(string) $userId] = $resolved;
+        return $resolved;
+    }
+
+    /**
+     * @param array<string,mixed> $user  authenticated user array (id, role, ...)
+     * @return array{
+     *   isSuperAdmin: bool, hasAll: bool, permissions: array<int,string>,
+     *   orgIds: array<int,int>, categoryIds: array<int,int>, regionRefs: array<int,int>
+     * }
+     */
+    private function resolveUncached(array $user): array
     {
         // Legacy global admin = super admin: full bypass, no queries.
         if (($user['role'] ?? '') === 'admin') {

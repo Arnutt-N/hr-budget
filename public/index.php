@@ -57,13 +57,19 @@ if (str_contains($__requestPath, '/api/')) {
     \App\Api\Middleware\CorsMiddleware::apply();
 }
 
-// Initialize authentication
-\App\Core\Auth::init();
+// Initialize authentication. Stateless API calls need no PHP session: skipping
+// init avoids a disk session lock and a PHPSESSID round trip on every request.
+// ThaID OAuth keeps session state between its two legs.
+$__needsSession = !str_contains($__requestPath, '/api/')
+    || str_contains($__requestPath, '/auth/thaid/');
+if ($__needsSession) {
+    \App\Core\Auth::init();
+}
 
 // Release the PHP session file lock for API requests that don't mutate
 // $_SESSION (everything except ThaID OAuth endpoints) so concurrent SPA
 // requests don't serialize behind each other.
-if (str_contains($__requestPath, '/api/') && !str_contains($__requestPath, '/auth/thaid/') && session_status() === PHP_SESSION_ACTIVE) {
+if ($__needsSession && str_contains($__requestPath, '/api/') && session_status() === PHP_SESSION_ACTIVE) {
     session_write_close();
 }
 

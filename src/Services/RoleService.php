@@ -23,11 +23,7 @@ final class RoleService
     /** @return array<int,array> roles enriched with their permission codes */
     public function list(): array
     {
-        $rows = $this->roles->findAll(true);
-        foreach ($rows as &$r) {
-            $r['permissions'] = $this->roles->getPermissionCodes((int) $r['id']);
-        }
-        return $rows;
+        return $this->roles->findAllWithPermissions(true);
     }
 
     public function findById(int $id): ?array

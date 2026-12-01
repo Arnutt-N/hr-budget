@@ -84,3 +84,4 @@
 095_add_fiscal_code_columns.sql
 096_seed_fiscal_agency_division.sql
 097_backfill_fiscal_code_columns.sql
+098_perf_indexes.sql

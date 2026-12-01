@@ -27,10 +27,12 @@ final class FolderRepository
     {
         return Database::query(
             "SELECT f.*, u.name as created_by_name,
-                    (SELECT COUNT(*) FROM folders WHERE parent_id = f.id) as subfolder_count,
-                    (SELECT COUNT(*) FROM files WHERE folder_id = f.id) as file_count
+                    COALESCE(sc.cnt, 0) as subfolder_count,
+                    COALESCE(fc.cnt, 0) as file_count
              FROM folders f
              LEFT JOIN users u ON f.created_by = u.id
+             LEFT JOIN (SELECT parent_id, COUNT(*) cnt FROM folders GROUP BY parent_id) sc ON sc.parent_id = f.id
+             LEFT JOIN (SELECT folder_id, COUNT(*) cnt FROM files GROUP BY folder_id) fc ON fc.folder_id = f.id
              WHERE f.fiscal_year = ? AND f.parent_id IS NULL
              ORDER BY f.is_system DESC, f.name ASC",
             [$fiscalYear]
@@ -41,10 +43,12 @@ final class FolderRepository
     {
         return Database::query(
             "SELECT f.*, u.name as created_by_name,
-                    (SELECT COUNT(*) FROM folders WHERE parent_id = f.id) as subfolder_count,
-                    (SELECT COUNT(*) FROM files WHERE folder_id = f.id) as file_count
+                    COALESCE(sc.cnt, 0) as subfolder_count,
+                    COALESCE(fc.cnt, 0) as file_count
              FROM folders f
              LEFT JOIN users u ON f.created_by = u.id
+             LEFT JOIN (SELECT parent_id, COUNT(*) cnt FROM folders GROUP BY parent_id) sc ON sc.parent_id = f.id
+             LEFT JOIN (SELECT folder_id, COUNT(*) cnt FROM files GROUP BY folder_id) fc ON fc.folder_id = f.id
              WHERE f.parent_id = ?
              ORDER BY f.is_system DESC, f.name ASC",
             [$parentId]
@@ -64,21 +68,29 @@ final class FolderRepository
     /** Recursive nest of a flat folder list (cycle-safe, mirrors legacy Folder::buildTree). */
     private function buildTree(array $folders, ?int $parentId, array $visited = []): array
     {
-        $tree = [];
+        $byParent = [];
         foreach ($folders as $folder) {
+            $key = $folder['parent_id'] !== null ? (int) $folder['parent_id'] : 0;
+            $byParent[$key][] = $folder;
+        }
+
+        return $this->buildLevel($byParent, $parentId, $visited);
+    }
+
+    private function buildLevel(array $byParent, ?int $parentId, array $visited): array
+    {
+        $tree = [];
+        foreach ($byParent[$parentId ?? 0] ?? [] as $folder) {
             $id = (int) ($folder['id'] ?? 0);
             if ($id > 0 && isset($visited[$id])) {
                 continue;
             }
-            $fParent = $folder['parent_id'] !== null ? (int) $folder['parent_id'] : null;
-            if ($fParent === $parentId) {
-                $nextVisited = $visited;
-                if ($id > 0) {
-                    $nextVisited[$id] = true;
-                }
-                $folder['children'] = $this->buildTree($folders, $id, $nextVisited);
-                $tree[] = $folder;
+            $nextVisited = $visited;
+            if ($id > 0) {
+                $nextVisited[$id] = true;
             }
+            $folder['children'] = $this->buildLevel($byParent, $id, $nextVisited);
+            $tree[] = $folder;
         }
 
         return $tree;

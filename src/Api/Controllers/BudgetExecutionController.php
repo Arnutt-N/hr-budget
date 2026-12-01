@@ -131,12 +131,16 @@ final class BudgetExecutionController
             $sheet->setCellValue('K' . $rowNum, $r['balance']);
             $sheet->setCellValue('L' . $rowNum, ((float) $r['used_percent']) / 100);
 
-            $sheet->getStyle('D' . $rowNum . ':K' . $rowNum)->getNumberFormat()->setFormatCode('#,##0.00');
-            $sheet->getStyle('L' . $rowNum)->getNumberFormat()->setFormatCode('0.0%');
-            $sheet->getStyle('A' . $rowNum . ':L' . $rowNum)
-                ->applyFromArray(['borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN]]]);
-
             $rowNum++;
+        }
+
+        // Apply formats/borders once to the whole range instead of per row.
+        $lastRow = $rowNum - 1;
+        if ($lastRow >= 2) {
+            $sheet->getStyle("D2:K{$lastRow}")->getNumberFormat()->setFormatCode('#,##0.00');
+            $sheet->getStyle("L2:L{$lastRow}")->getNumberFormat()->setFormatCode('0.0%');
+            $sheet->getStyle("A2:L{$lastRow}")
+                ->applyFromArray(['borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN]]]);
         }
 
         $filename = sprintf('budget_execution_%d.xlsx', $fiscalYear);

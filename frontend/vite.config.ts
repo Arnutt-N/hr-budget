@@ -62,6 +62,23 @@ export default defineConfig(({ mode }) => {
       sourcemap: mode !== 'production',
       // Avoid Vite 6 + Rollup "modulepreload-polyfill" bundling bug on Windows
       modulePreload: { polyfill: false },
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return
+            if (id.includes('node_modules/chart.js') || id.includes('node_modules/vue-chartjs')) return 'charts'
+            if (
+              id.includes('node_modules/vue/') ||
+              id.includes('node_modules/@vue/') ||
+              id.includes('node_modules/vue-router') ||
+              id.includes('node_modules/pinia')
+            ) {
+              return 'vue-vendor'
+            }
+            if (id.includes('node_modules/vee-validate') || id.includes('node_modules/zod')) return 'forms'
+          },
+        },
+      },
     },
   }
 })

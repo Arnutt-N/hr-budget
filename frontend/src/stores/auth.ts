@@ -31,12 +31,9 @@ export const useAuthStore = defineStore('auth', () => {
       const json = (await res.json()) as ApiResponse<User>
       user.value = json.success && json.data ? json.data : null
       if (user.value !== null) {
-        // An authenticated user who just failed ThaID needs no error message;
-        // consuming the flash here prevents a stale message from surfacing on
-        // a future /login visit. Only on success — on 401 LoginPage fetches
-        // and displays it. The flash endpoint always 200s, so apiFetch's 401
-        // handler cannot loop here.
-        await fetchThaidFlash()
+        // Consume the ThaID flash without blocking the first navigation; the
+        // endpoint always 200s and a failed refresh is harmless.
+        void fetchThaidFlash().catch(() => undefined)
       }
     } catch {
       user.value = null
