@@ -8,6 +8,7 @@ use App\Api\Middleware\AuthMiddleware;
 use App\Api\Middleware\CorsMiddleware;
 use App\Api\Responses\ApiResponse;
 use App\Services\BudgetExecutionService;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
@@ -118,9 +119,12 @@ final class BudgetExecutionController
 
         $rowNum = 2;
         foreach ($rows as $r) {
-            $sheet->setCellValue('A' . $rowNum, $r['org_name']);
-            $sheet->setCellValue('B' . $rowNum, $r['project_name']);
-            $sheet->setCellValue('C' . $rowNum, $r['activity_name']);
+            // Text columns are written as explicit strings so a leading
+            // '=', '+', '-', '@', tab or CR cannot be evaluated as a formula
+            // when the workbook is opened (CSV/Excel formula injection).
+            $sheet->setCellValueExplicit('A' . $rowNum, (string) $r['org_name'], DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit('B' . $rowNum, (string) $r['project_name'], DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit('C' . $rowNum, (string) $r['activity_name'], DataType::TYPE_STRING);
             $sheet->setCellValue('D' . $rowNum, $r['allocated']);
             $sheet->setCellValue('E' . $rowNum, $r['transfer']);
             $sheet->setCellValue('F' . $rowNum, $r['net_budget']);
