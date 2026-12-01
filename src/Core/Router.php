@@ -79,25 +79,40 @@ class Router
     public static function dispatch(): void
     {
         $method = $_SERVER['REQUEST_METHOD'];
+        // parse_url() returns null/false on a malformed URI — fall back to the
+        // raw string instead of passing null into the prefix checks below.
         $uri = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
-        
+        if (!is_string($uri) || $uri === '') {
+            $uri = (string) ($_SERVER['REQUEST_URI'] ?? '/');
+        }
+
         // Determine base path from script location
         $scriptDir = dirname($_SERVER['SCRIPT_NAME']);
         // Normalize slashes for Windows consistency
         $scriptDir = str_replace('\\', '/', $scriptDir);
 
-        // Check if URI starts with the full script directory
-        if (strpos($uri, $scriptDir) === 0) {
-            $uri = substr($uri, strlen($scriptDir));
-        }
-        else {
-            $parentDir = dirname($scriptDir);
-            // Normalize slashes
-            $parentDir = str_replace('\\', '/', $parentDir);
-
-            if ($parentDir !== '/' && $parentDir !== '\\' && strpos($uri, $parentDir) === 0) {
-                $uri = substr($uri, strlen($parentDir));
+        // Boundary-aware prefix match: /hr_budget_other must not match
+        // /hr_budget. Compare against the next character being '/' or EOS.
+        $stripPrefix = static function (string $prefix) use ($uri): ?string {
+            if ($prefix === '' || $prefix === '/' || $prefix === '\\' || $prefix === '.') {
+                return null;
             }
+            if (strncmp($uri, $prefix, strlen($prefix)) !== 0) {
+                return null;
+            }
+            $next = $uri[strlen($prefix)] ?? '';
+            if ($next !== '' && $next !== '/') {
+                return null;
+            }
+            return substr($uri, strlen($prefix));
+        };
+
+        $stripped = $stripPrefix($scriptDir);
+        if ($stripped === null) {
+            $stripped = $stripPrefix(str_replace('\\', '/', dirname($scriptDir)));
+        }
+        if ($stripped !== null) {
+            $uri = $stripped;
         }
         
         // Normalize URI
@@ -181,7 +196,7 @@ class Router
         }
 
         // Everything else → SPA shell (client-side routing takes over).
-        $shell = BASE_PATH . '/public/app/index.html';
+        $shell = dirname(__DIR__, 2) . '/public/app/index.html';
         if (is_file($shell)) {
             http_response_code(200);
             // Strict CSP is safe here: the compiled SPA shell loads only an
