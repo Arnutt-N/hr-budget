@@ -2,7 +2,7 @@
 import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
-import { Bell } from '@lucide/vue'
+import { Bell, Check, X, Mail } from '@lucide/vue'
 import {
   useUnreadCount,
   useNotificationList,
@@ -70,9 +70,9 @@ function timeAgo(dateStr: string): string {
 }
 
 function typeIcon(type: string): string {
-  if (type === 'approved') return '✓'
-  if (type === 'rejected') return '✗'
-  return '✉'
+  if (type === 'approved') return 'check'
+  if (type === 'rejected') return 'x'
+  return 'mail'
 }
 </script>
 
@@ -136,11 +136,15 @@ function typeIcon(type: string): string {
             :class="{ 'bg-sky-500/10': !n.is_read }"
           >
             <div class="flex items-start gap-2">
-              <span class="mt-0.5 text-sm">{{ typeIcon(n.type) }}</span>
+              <span class="mt-0.5 text-sm">
+                <Check v-if="typeIcon(n.type) === 'check'" class="h-4 w-4 text-green-400" />
+                <X v-else-if="typeIcon(n.type) === 'x'" class="h-4 w-4 text-red-400" />
+                <Mail v-else class="h-4 w-4 text-dark-muted" />
+              </span>
               <div class="min-w-0 flex-1">
-                <span class="text-sm text-white">{{ n.title }}</span>
-                <span v-if="n.message" class="truncate text-xs text-dark-muted">{{ n.message }}</span>
-                <span class="mt-1 text-[11px] text-dark-muted">{{ timeAgo(n.created_at) }}</span>
+                <p class="text-sm text-white">{{ n.title }}</p>
+                <p v-if="n.message" class="truncate text-xs text-dark-muted">{{ n.message }}</p>
+                <p class="mt-1 text-[11px] text-dark-muted">{{ timeAgo(n.created_at) }}</p>
               </div>
             </div>
           </button>

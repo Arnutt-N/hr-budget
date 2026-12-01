@@ -35,6 +35,24 @@ export function fiscalYearLabel(fy: Pick<FiscalYear, 'year' | 'is_current'>): st
   return `${fy.year}${fy.is_current ? ' (ปีปัจจุบัน)' : ''}`
 }
 
+/**
+ * The current fiscal year as the DB defines it (`is_current = 1`), not from
+ * the viewer's OS clock. Falls back to the Oct-1 boundary rule only when the
+ * list has no current row (e.g. before seeding).
+ */
+export function useCurrentFiscalYear() {
+  const { data } = useFiscalYearList()
+  return computed<number>(() => {
+    // The list API returns is_current as 0/1 (see types/fiscal-year.ts).
+    const current = (data.value ?? []).find((fy) => Boolean(fy.is_current))
+    if (current) return current.year
+
+    const now = new Date()
+    const beYear = now.getFullYear() + 543
+    return now.getMonth() + 1 >= 10 ? beYear + 1 : beYear
+  })
+}
+
 /** Select options over the fiscal-year list, marking the current year. */
 export function useFiscalYearOptions() {
   const { data } = useFiscalYearList()

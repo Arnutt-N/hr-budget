@@ -14,17 +14,13 @@ import ForecastChart from '@/components/ForecastChart.vue'
 import RequestApprovalChart from '@/components/RequestApprovalChart.vue'
 import { useComparison, useForecast, useRequestVsApproved } from '@/queries/useAnalytics'
 import { useExecutionYears } from '@/queries/useBudgetExecution'
+import { useCurrentFiscalYear } from '@/queries/useFiscalYears'
 import type { AnalyticsScope, ComparisonDimension } from '@/types/analytics'
 
-// Current Buddhist fiscal year (Oct 1 starts the new BE year) — same rule as
-// config/app.php / BudgetExecutionPage, so the page defaults to the live year.
-const currentFiscalYear = (() => {
-  const now = new Date()
-  const beYear = now.getFullYear() + 543
-  return now.getMonth() + 1 >= 10 ? beYear + 1 : beYear
-})()
+// DB-defined current fiscal year (is_current) — not the viewer's clock.
+const currentFiscalYear = useCurrentFiscalYear()
 
-const selectedYear = ref<number>(currentFiscalYear)
+const selectedYear = ref<number>(currentFiscalYear.value)
 const dimension = ref<ComparisonDimension>('quarter')
 const activeTab = ref<'comparison' | 'forecast' | 'request'>('comparison')
 
@@ -33,7 +29,7 @@ const yearsQuery = useExecutionYears()
 // Year options: data years ∪ current year, deduped, newest first — current year
 // always selectable even before any record exists (mirrors BudgetExecutionPage).
 const yearOptions = computed(() => {
-  const years = new Set<number>([currentFiscalYear])
+  const years = new Set<number>([currentFiscalYear.value])
   for (const y of yearsQuery.data.value ?? []) years.add(y.fiscal_year)
   return [...years].sort((a, b) => b - a).map((y) => ({ label: `ปีงบ ${y}`, value: y }))
 })
