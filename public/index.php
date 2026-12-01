@@ -14,17 +14,6 @@ ini_set('log_errors', '1');
 // Define base path
 define('BASE_PATH', dirname(__DIR__));
 
-// Define base URL for the application.
-// Derive the base path from the running script's directory so the app works
-// under ANY subdirectory (Laragon /hr_budget/public, Plesk /hr-budget, …) or at
-// the document root — never hardcode a single deployment path. Mirrors
-// View::baseUrl() so links built either way agree.
-$protocol = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-$host = $_SERVER['HTTP_HOST'] ?? 'localhost';
-$scriptDir = isset($_SERVER['SCRIPT_NAME']) ? str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'])) : '';
-$basePath = ($scriptDir === '/' || $scriptDir === '.') ? '' : rtrim($scriptDir, '/');
-define('BASE_URL', $protocol . '://' . $host . $basePath);
-
 // Autoload dependencies
 require_once __DIR__ . '/../vendor/autoload.php';
 
@@ -34,6 +23,22 @@ App\Core\ErrorHandler::register();
 // Load environment variables
 $dotenv = Dotenv\Dotenv::createImmutable(BASE_PATH);
 $dotenv->safeLoad();
+
+// Define base URL for the application.
+// Derive the base path from the running script's directory so the app works
+// under ANY subdirectory (Laragon /hr_budget/public, Plesk /hr-budget, …) or at
+// the document root — never hardcode a single deployment path. Mirrors
+// View::baseUrl() so links built either way agree. HTTP_HOST is client-supplied,
+// so accept only a hostname / bracketed IPv6 with an optional port; anything
+// else falls back to localhost instead of poisoning redirects or cookie hosts.
+$host = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
+if (preg_match('/^(?:[A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?$/', $host) !== 1) {
+    $host = 'localhost';
+}
+$protocol = App\Core\Request::isHttps() ? 'https' : 'http';
+$scriptDir = isset($_SERVER['SCRIPT_NAME']) ? str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'])) : '';
+$basePath = ($scriptDir === '/' || $scriptDir === '.') ? '' : rtrim($scriptDir, '/');
+define('BASE_URL', $protocol . '://' . $host . $basePath);
 
 // Set timezone
 date_default_timezone_set($_ENV['APP_TIMEZONE'] ?? 'Asia/Bangkok');

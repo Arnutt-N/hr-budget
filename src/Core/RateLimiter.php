@@ -17,6 +17,10 @@ final class RateLimiter
      */
     public static function allow(string $key, int $maxAttempts = 10, int $windowSeconds = 60, ?string $dir = null): bool
     {
+        if (random_int(1, 100) === 1) {
+            self::gc($dir);
+        }
+
         $path = self::pathFor($key, $dir);
         $now = time();
 
@@ -60,6 +64,20 @@ final class RateLimiter
         $path = self::pathFor($key, $dir);
         if (is_file($path)) {
             @unlink($path);
+        }
+    }
+
+    /** Delete counter files whose window has already expired. */
+    public static function gc(?string $dir = null): void
+    {
+        $base = $dir ?? (sys_get_temp_dir() . DIRECTORY_SEPARATOR . self::DEFAULT_DIR);
+        $now = time();
+        foreach (glob($base . DIRECTORY_SEPARATOR . '*.json') ?: [] as $file) {
+            $data = json_decode((string) @file_get_contents($file), true);
+            $resetAt = is_array($data) ? (int) ($data['reset_at'] ?? 0) : 0;
+            if ($resetAt > 0 && $now >= $resetAt) {
+                @unlink($file);
+            }
         }
     }
 

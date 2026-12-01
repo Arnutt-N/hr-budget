@@ -35,7 +35,13 @@ class Model
     public static function all(array $columns = ['*']): array
     {
         $table = static::getTableName();
-        $cols = implode(', ', $columns);
+        $safe = array_map(static function (string $column): string {
+            if (!preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $column)) {
+                throw new \InvalidArgumentException("Invalid column name: {$column}");
+            }
+            return $column;
+        }, $columns);
+        $cols = implode(', ', $safe);
         return Database::query("SELECT $cols FROM $table");
     }
 

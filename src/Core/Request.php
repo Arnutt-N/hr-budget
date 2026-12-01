@@ -116,10 +116,16 @@ final class Request
     private static function ipInCidr(string $ip, string $cidr): bool
     {
         [$subnet, $bits] = explode('/', $cidr, 2);
+        if (!ctype_digit($bits)) {
+            return false;
+        }
         $bits = (int) $bits;
         $ipBin = inet_pton($ip);
         $subnetBin = inet_pton($subnet);
         if ($ipBin === false || $subnetBin === false || strlen($ipBin) !== strlen($subnetBin)) {
+            return false;
+        }
+        if ($bits < 0 || $bits > strlen($ipBin) * 8) {
             return false;
         }
         $bytes = intdiv($bits, 8);

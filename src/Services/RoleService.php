@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Core\Database;
 use App\Dtos\CreateRoleDto;
 use App\Dtos\UpdateRoleDto;
 use App\Repositories\PermissionRepository;
@@ -45,18 +46,27 @@ final class RoleService
         if ($this->roles->findByCode($dto->code) !== null) {
             return null;
         }
-        $id = $this->roles->insert([
-            'code' => $dto->code,
-            'name_th' => $dto->nameTh,
-            'name_en' => $dto->nameEn,
-            'description' => $dto->description,
-            'is_system' => 0,
-            'is_active' => 1,
-        ]);
-        if ($dto->permissions !== null) {
-            $this->roles->setPermissions($id, $this->permissions->idsForCodes($dto->permissions));
+
+        Database::beginTransaction();
+        try {
+            $id = $this->roles->insert([
+                'code' => $dto->code,
+                'name_th' => $dto->nameTh,
+                'name_en' => $dto->nameEn,
+                'description' => $dto->description,
+                'is_system' => 0,
+                'is_active' => 1,
+            ]);
+            if ($dto->permissions !== null) {
+                $this->roles->setPermissions($id, $this->permissions->idsForCodes($dto->permissions));
+            }
+            Database::commit();
+            return $id;
+        } catch (\Throwable $e) {
+            Database::rollback();
+            error_log("[RoleService::create] {$e->getMessage()}");
+            return null;
         }
-        return $id;
     }
 
     /**
@@ -94,11 +104,19 @@ final class RoleService
         if ($dto->sortOrder !== null) {
             $data['sort_order'] = $dto->sortOrder;
         }
-        if ($data !== []) {
-            $this->roles->update($id, $data);
-        }
-        if ($dto->permissions !== null) {
-            $this->roles->setPermissions($id, $this->permissions->idsForCodes($dto->permissions));
+        Database::beginTransaction();
+        try {
+            if ($data !== []) {
+                $this->roles->update($id, $data);
+            }
+            if ($dto->permissions !== null) {
+                $this->roles->setPermissions($id, $this->permissions->idsForCodes($dto->permissions));
+            }
+            Database::commit();
+        } catch (\Throwable $e) {
+            Database::rollback();
+            error_log("[RoleService::update] {$e->getMessage()}");
+            return ['ok' => false, 'error' => 'transaction_failed'];
         }
         return ['ok' => true];
     }

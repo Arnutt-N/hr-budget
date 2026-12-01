@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Core\Jwt;
 use App\Dtos\CreateUserDto;
 use App\Dtos\UpdateUserDto;
 use App\Repositories\UserRepository;
@@ -57,7 +58,7 @@ final class UserService
         ]);
     }
 
-    public function update(string $role, int $id, UpdateUserDto $dto): bool
+    public function update(string $role, int $actorId, int $id, UpdateUserDto $dto): bool
     {
         if ($role !== 'admin') {
             return false;
@@ -66,6 +67,15 @@ final class UserService
         $existing = $this->repo->findById($id);
         if ($existing === null) {
             return false;
+        }
+
+        if ($id === $actorId) {
+            if ($dto->role !== null && $dto->role !== 'admin') {
+                return false;
+            }
+            if ($dto->isActive === false) {
+                return false;
+            }
         }
 
         if ($dto->email !== null && $this->repo->emailExists($dto->email, $id)) {
@@ -84,7 +94,15 @@ final class UserService
             return true;
         }
 
-        return $this->repo->update($id, $updateData);
+        $ok = $this->repo->update($id, $updateData);
+
+        // A password change must invalidate tokens minted before it, otherwise
+        // a stolen cookie keeps working until its TTL expires.
+        if ($ok && $dto->password !== null) {
+            Jwt::revokeUser($id);
+        }
+
+        return $ok;
     }
 
     public function delete(string $role, int $userId, int $targetId): bool

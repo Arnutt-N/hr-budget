@@ -34,6 +34,10 @@ final class Jwt
             'jti' => bin2hex(random_bytes(16)),
         ], $claims);
 
+        if (random_int(1, 100) === 1) {
+            self::gcRevoked();
+        }
+
         return FirebaseJwt::encode($payload, $cfg['jwt_secret'], $cfg['jwt_algo']);
     }
 
@@ -56,6 +60,13 @@ final class Jwt
             $payload = (array) $decoded;
             if (isset($payload['jti']) && self::isRevoked((string) $payload['jti'])) {
                 error_log('[jwt] token revoked');
+                return null;
+            }
+            if (
+                isset($payload['sub'], $payload['iat'])
+                && self::isUserRevoked((int) $payload['sub'], (int) $payload['iat'])
+            ) {
+                error_log('[jwt] token superseded by password change or deactivation');
                 return null;
             }
             return $payload;
@@ -111,6 +122,36 @@ final class Jwt
         }
     }
 
+    /**
+     * Revoke every token minted before $before for a user, so a password
+     * reset or deactivation cannot be outlived by an already-issued cookie.
+     */
+    public static function revokeUser(int $userId, int $before = 0, ?string $dir = null): void
+    {
+        $cutoff = $before > 0 ? $before : time();
+        $path = self::userRevokePath($userId, $dir);
+        @file_put_contents($path, (string) $cutoff, LOCK_EX);
+    }
+
+    /**
+     * True when the user's tokens were invalidated at/after this token's
+     * issued-at. Markers are garbage-collected once their own TTL elapses.
+     */
+    public static function isUserRevoked(int $userId, int $iat, ?string $dir = null): bool
+    {
+        $path = self::userRevokePath($userId, $dir);
+        if (!is_file($path)) {
+            return false;
+        }
+        $cutoff = (int) @file_get_contents($path);
+        $ttl = (int) (self::config()['jwt_ttl'] ?? 86400);
+        if ($cutoff > 0 && time() >= $cutoff + $ttl + 300) {
+            @unlink($path);
+            return false;
+        }
+        return $iat <= $cutoff;
+    }
+
     public static function isRevoked(string $jti, ?string $dir = null): bool
     {
         if ($jti === '') {
@@ -130,11 +171,46 @@ final class Jwt
 
     private static function revokePath(string $jti, ?string $dir = null): string
     {
+        return self::revokeDir($dir) . DIRECTORY_SEPARATOR . hash('sha256', $jti) . '.exp';
+    }
+
+    private static function userRevokePath(int $userId, ?string $dir = null): string
+    {
+        return self::revokeDir($dir) . DIRECTORY_SEPARATOR . hash('sha256', 'u' . $userId) . '.user';
+    }
+
+    private static function revokeDir(?string $dir): string
+    {
         $base = $dir ?? (sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'hr_budget_jwt_revoked');
         if (!is_dir($base)) {
             @mkdir($base, 0700, true);
         }
-        return $base . DIRECTORY_SEPARATOR . hash('sha256', $jti) . '.exp';
+        return $base;
+    }
+
+    /**
+     * Delete revocation markers whose token can no longer be presented:
+     * per-jti files past their exp, per-user cutoffs past one token TTL.
+     */
+    public static function gcRevoked(?string $dir = null): void
+    {
+        $base = self::revokeDir($dir);
+        $now = time();
+
+        foreach (glob($base . DIRECTORY_SEPARATOR . '*.exp') ?: [] as $file) {
+            $exp = (int) @file_get_contents($file);
+            if ($exp > 0 && $now >= $exp) {
+                @unlink($file);
+            }
+        }
+
+        $ttl = (int) (self::config()['jwt_ttl'] ?? 86400);
+        foreach (glob($base . DIRECTORY_SEPARATOR . '*.user') ?: [] as $file) {
+            $cutoff = (int) @file_get_contents($file);
+            if ($cutoff > 0 && $now >= $cutoff + $ttl + 300) {
+                @unlink($file);
+            }
+        }
     }
 
     /**

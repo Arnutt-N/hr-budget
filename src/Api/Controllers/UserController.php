@@ -98,7 +98,7 @@ final class UserController
                 return;
             }
 
-            $ok = $this->service->update($user['role'], (int) $id, $dto);
+            $ok = $this->service->update($user['role'], (int) ($user['id'] ?? 0), (int) $id, $dto);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถแก้ไขผู้ใช้ได้ อาจมีอีเมลซ้ำ', 422);
                 return;

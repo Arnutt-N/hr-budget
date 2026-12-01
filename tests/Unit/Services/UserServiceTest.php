@@ -86,7 +86,7 @@ class UserServiceTest extends TestCase
         $id = $service->create('admin', $createDto);
 
         $updateDto = new UpdateUserDto(password: 'newpass');
-        $ok = $service->update('admin', $id, $updateDto);
+        $ok = $service->update('admin', 0, $id, $updateDto);
         $this->assertTrue($ok);
 
         $row = Database::queryOne("SELECT password FROM users WHERE id = ?", [$id]);
@@ -102,7 +102,7 @@ class UserServiceTest extends TestCase
         $id = $service->create('admin', $createDto);
 
         $updateDto = new UpdateUserDto(name: 'New Name');
-        $ok = $service->update('viewer', $id, $updateDto);
+        $ok = $service->update('viewer', 0, $id, $updateDto);
         $this->assertFalse($ok);
     }
 
@@ -142,5 +142,47 @@ class UserServiceTest extends TestCase
         $user = $service->findById($id);
         $this->assertArrayNotHasKey('password', $user);
         $this->assertEquals('test@example.com', $user['email']);
+    }
+
+    /** @test */
+    public function admin_cannot_demote_themselves(): void
+    {
+        $service = new UserService();
+        $id = $service->create('admin', new CreateUserDto('admin@example.com', 'secret', 'Admin', role: 'admin'));
+
+        $ok = $service->update('admin', (int) $id, (int) $id, new UpdateUserDto(role: 'viewer'));
+
+        $this->assertFalse($ok);
+        $row = Database::queryOne('SELECT role FROM users WHERE id = ?', [$id]);
+        $this->assertSame('admin', $row['role']);
+    }
+
+    /** @test */
+    public function admin_cannot_deactivate_themselves(): void
+    {
+        $service = new UserService();
+        $id = $service->create('admin', new CreateUserDto('admin@example.com', 'secret', 'Admin', role: 'admin'));
+
+        $ok = $service->update('admin', (int) $id, (int) $id, new UpdateUserDto(isActive: false));
+
+        $this->assertFalse($ok);
+        $row = Database::queryOne('SELECT is_active FROM users WHERE id = ?', [$id]);
+        $this->assertSame(1, (int) $row['is_active']);
+    }
+
+    /** @test */
+    public function password_change_marks_the_users_older_tokens_revoked(): void
+    {
+        $userId = 900001;
+        $this->pdo->exec(
+            "INSERT INTO users (id, email, password, name, role, is_active)
+             VALUES ($userId, 'target@example.com', 'hash', 'Target', 'editor', 1)"
+        );
+        $service = new UserService();
+
+        $ok = $service->update('admin', 0, $userId, new UpdateUserDto(password: 'newpass'));
+
+        $this->assertTrue($ok);
+        $this->assertTrue(\App\Core\Jwt::isUserRevoked($userId, 0));
     }
 }

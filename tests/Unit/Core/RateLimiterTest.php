@@ -48,4 +48,16 @@ final class RateLimiterTest extends TestCase
         RateLimiter::clear($key, $this->dir);
         $this->assertTrue(RateLimiter::allow($key, 1, 60, $this->dir));
     }
+
+    public function testGcRemovesExpiredCounterFilesOnly(): void
+    {
+        mkdir($this->dir);
+        file_put_contents($this->dir . '/old.json', json_encode(['count' => 1, 'reset_at' => time() - 10]));
+        file_put_contents($this->dir . '/live.json', json_encode(['count' => 1, 'reset_at' => time() + 600]));
+
+        RateLimiter::gc($this->dir);
+
+        $this->assertFileDoesNotExist($this->dir . '/old.json');
+        $this->assertFileExists($this->dir . '/live.json');
+    }
 }

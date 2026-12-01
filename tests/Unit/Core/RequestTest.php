@@ -192,4 +192,23 @@ final class RequestTest extends TestCase
         $_SERVER['HTTP_X_FORWARDED_FOR'] = '6.6.6.6, 198.51.100.7';
         $this->assertSame('198.51.100.7', Request::clientIp());
     }
+
+    public function test_oversized_cidr_prefix_is_rejected_without_a_php_warning(): void
+    {
+        $_ENV['TRUST_PROXY'] = 'true';
+        $_ENV['TRUSTED_PROXY_IPS'] = '10.0.0.0/33';
+        $_SERVER['REMOTE_ADDR'] = '10.0.0.0';
+        $_SERVER['HTTP_X_FORWARDED_FOR'] = '1.2.3.4';
+
+        set_error_handler(static function (int $severity, string $message): never {
+            throw new \ErrorException($message, 0, $severity);
+        });
+        try {
+            $ip = Request::clientIp();
+        } finally {
+            restore_error_handler();
+        }
+
+        $this->assertSame('10.0.0.0', $ip, 'an invalid CIDR must not trust the proxy, so XFF is ignored');
+    }
 }
