@@ -257,6 +257,66 @@ final class VaultServiceTest extends TestCase
         $this->assertNull(Database::queryOne("SELECT id FROM files WHERE id = ?", [$id]));
     }
 
+    /** @test */
+    public function delete_folder_blocks_when_a_descendant_is_system(): void
+    {
+        $this->pdo->exec("INSERT INTO folders (name, fiscal_year, is_system, created_by) VALUES ('ระบบ', 2569, 1, 1)");
+        $systemId = (int) $this->pdo->lastInsertId();
+        // User-created parent whose child is the system folder — a cycle would
+        // be needed to build this via the API, so insert directly.
+        $this->pdo->exec("UPDATE folders SET parent_id = 999 WHERE id = {$systemId}");
+        $this->pdo->exec("INSERT INTO folders (id, name, fiscal_year, is_system, created_by) VALUES (999, 'ผู้ใช้', 2569, 0, 1)");
+
+        $result = $this->service()->deleteFolder(999, 'admin');
+
+        $this->assertFalse($result['success']);
+        $this->assertSame(422, $result['status']);
+        $this->assertNotNull(Database::queryOne('SELECT id FROM folders WHERE id = 999'));
+        $this->assertNotNull(Database::queryOne('SELECT id FROM folders WHERE id = ?', [$systemId]));
+    }
+
+    /** @test */
+    public function delete_folder_keeps_blobs_when_db_delete_fails(): void
+    {
+        $svc = $this->service();
+        $created = $svc->createFolder(new CreateFolderDto(name: 'x', fiscalYear: 2569), 1, 'admin');
+        $id = (int) $created['folder']['id'];
+        $stored = 'keep-' . bin2hex(random_bytes(4)) . '.pdf';
+        $full = $this->makeDiskFile('uploads/test-tmp/vault/' . $stored);
+        Database::insert('files', [
+            'folder_id' => $id, 'request_id' => null, 'original_name' => 'x.pdf',
+            'stored_name' => $stored, 'file_path' => 'uploads/test-tmp/vault/' . $stored,
+            'file_type' => 'pdf', 'file_size' => 100, 'uploaded_by' => 1,
+        ]);
+        // Drop the table so the DB delete throws after the blob list is built.
+        $this->pdo->exec('ALTER TABLE folders RENAME TO folders_hidden');
+
+        try {
+            $svc->deleteFolder($id, 'admin');
+            $this->fail('expected exception');
+        } catch (\Throwable) {
+            // expected
+        }
+
+        $this->assertFileExists($full, 'blob must survive a failed DB delete');
+    }
+
+    /** @test */
+    public function delete_folder_survives_a_parent_cycle(): void
+    {
+        // 999 -> 1000 -> 999 cycle; the BFS guard must terminate instead of
+        // looping forever. Descendant cleanup relies on the production
+        // ON DELETE CASCADE (migration 012), which this SQLite schema omits.
+        $this->pdo->exec("INSERT INTO folders (id, name, fiscal_year, is_system, created_by) VALUES (999, 'a', 2569, 0, 1)");
+        $this->pdo->exec("INSERT INTO folders (id, name, fiscal_year, is_system, created_by, parent_id) VALUES (1000, 'b', 2569, 0, 1, 999)");
+        $this->pdo->exec('UPDATE folders SET parent_id = 1000 WHERE id = 999');
+
+        $result = $this->service()->deleteFolder(999, 'admin');
+
+        $this->assertTrue($result['success']);
+        $this->assertNull(Database::queryOne('SELECT id FROM folders WHERE id = 999'));
+    }
+
     private function makeFile(?int $folderId, string $storedName): int
     {
         return Database::insert('files', [
