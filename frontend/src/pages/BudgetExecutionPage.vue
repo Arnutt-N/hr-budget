@@ -11,17 +11,10 @@ import HorizontalBarChart from '@/components/HorizontalBarChart.vue'
 import { useExecutionReport, useExecutionYears } from '@/queries/useBudgetExecution'
 import { executionExportUrl } from '@/api/budgetExecution'
 import { useOrganizationList } from '@/queries/useOrganizations'
+import { useSelectedFiscalYear } from '@/queries/useFiscalYears'
 import type { ExecutionProject } from '@/types/budget-execution'
 
-// Current Buddhist fiscal year (Oct 1 starts the new BE year) — same rule as
-// config/app.php and AppLayout, so the page defaults to the live year.
-const currentFiscalYear = (() => {
-  const now = new Date()
-  const beYear = now.getFullYear() + 543
-  return now.getMonth() + 1 >= 10 ? beYear + 1 : beYear
-})()
-
-const selectedYear = ref<number>(currentFiscalYear)
+const { current: currentFiscalYear, selected: selectedYear } = useSelectedFiscalYear()
 const selectedOrg = ref<number | null>(null)
 
 const yearsQuery = useExecutionYears()
@@ -31,7 +24,7 @@ const reportQuery = useExecutionReport(selectedYear, selectedOrg)
 // Year options: data years ∪ current year, deduped, newest first — so the
 // current year is always selectable even before any disbursement is recorded.
 const yearOptions = computed(() => {
-  const years = new Set<number>([currentFiscalYear])
+  const years = new Set<number>([currentFiscalYear.value])
   for (const y of yearsQuery.data.value ?? []) years.add(y.fiscal_year)
   return [...years].sort((a, b) => b - a).map((y) => ({ label: `ปีงบ ${y}`, value: y }))
 })

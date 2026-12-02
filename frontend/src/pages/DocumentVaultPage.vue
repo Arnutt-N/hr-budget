@@ -17,7 +17,7 @@ import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
 import Tag from 'primevue/tag'
 import { useAuthStore } from '@/stores/auth'
 import { vaultFileDownloadUrl } from '@/api/vault'
-import { useCurrentFiscalYear } from '@/queries/useFiscalYears'
+import { useSelectedFiscalYear } from '@/queries/useFiscalYears'
 import {
   useVaultYears,
   useVaultFolders,
@@ -39,9 +39,7 @@ const toast = useToast()
 const canMutate = computed(() => ['admin', 'editor'].includes(auth.user?.role ?? ''))
 
 // Default to the DB's current fiscal year (is_current), not the local clock.
-const currentFiscalYear = useCurrentFiscalYear()
-
-const year = ref<number>(currentFiscalYear.value)
+const { current: currentFiscalYear, selected: year } = useSelectedFiscalYear()
 const currentFolderId = ref<number | null>(null)
 
 const { data: years } = useVaultYears()

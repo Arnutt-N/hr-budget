@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Plus } from '@lucide/vue'
-import { ref, computed } from 'vue'
+import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { z } from 'zod'
@@ -42,6 +42,15 @@ const confirmDeletePrompt = useDeleteConfirm()
 const toast = useToast()
 
 const filters = ref<PositionFilters>({})
+const searchText = ref('')
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+watch(searchText, (value) => {
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    filters.value = { ...filters.value, q: value }
+  }, 300)
+})
+onBeforeUnmount(() => clearTimeout(searchTimer))
 const { data: positions, isLoading, isError, error } = usePositionList(filters)
 const { data: organizations } = useOrganizationList()
 const createMutation = useCreatePosition()
@@ -376,7 +385,7 @@ function confirmDeleteAllowance(allowanceId: number): void {
         show-clear
         class="w-52"
       />
-      <InputText v-model="filters.q" aria-label="ค้นหาเลขถือจ่าย / เลขที่ตำแหน่ง" placeholder="ค้นหาเลขถือจ่าย / เลขที่ตำแหน่ง" class="w-72" />
+      <InputText v-model="searchText" aria-label="ค้นหาเลขถือจ่าย / เลขที่ตำแหน่ง" placeholder="ค้นหาเลขถือจ่าย / เลขที่ตำแหน่ง" class="w-72" />
     </div>
 
     <QueryErrorState v-if="isError" :error="error" />

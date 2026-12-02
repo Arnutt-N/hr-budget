@@ -1,7 +1,7 @@
 import { QueryClient } from '@tanstack/vue-query'
 import { HttpError } from '@/composables/useApi'
 
-const NON_RETRYABLE_STATUSES = new Set([401, 403, 404])
+const NON_RETRYABLE_STATUSES = new Set([400, 401, 403, 404, 422])
 
 export function shouldRetryQuery(failureCount: number, error: unknown): boolean {
   if (error instanceof HttpError && error.status !== undefined && NON_RETRYABLE_STATUSES.has(error.status)) {

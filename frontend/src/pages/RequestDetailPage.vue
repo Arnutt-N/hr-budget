@@ -32,6 +32,9 @@ const isOwner = computed(() => !!req.value && !!auth.user && req.value.created_b
 const isAdmin = computed(() => auth.user?.role === 'admin')
 const canEdit = computed(() => isOwner.value && (req.value?.request_status === 'draft' || req.value?.request_status === 'saved'))
 const canSubmit = computed(() => isOwner.value && (req.value?.request_status === 'draft' || req.value?.request_status === 'saved'))
+const canEditFiles = computed(
+  () => (isOwner.value || isAdmin.value) && (req.value?.request_status === 'draft' || req.value?.request_status === 'saved'),
+)
 
 function formatDate(dateStr: string | null): string {
   if (!dateStr) return '-'
@@ -66,6 +69,12 @@ async function handleSubmit() {
     </PageHeader>
 
     <div v-if="requestQuery.isLoading.value" class="py-16 text-center text-dark-muted">กำลังโหลด...</div>
+
+    <QueryErrorState
+      v-else-if="requestQuery.isError.value"
+      :error="requestQuery.error.value"
+      :retry="() => requestQuery.refetch()"
+    />
 
     <div v-else-if="!req" class="rounded-lg bg-dark-card border border-dark-border py-16 text-center shadow">
       <p class="text-dark-muted">ไม่พบคำของบประมาณ</p>
@@ -185,7 +194,7 @@ async function handleSubmit() {
       <!-- File attachments: viewers granted read access still see the list;
             only the upload affordance is gated (backend: owner or admin). -->
       <div class="mb-6 rounded-lg bg-dark-card border border-dark-border p-6 shadow">
-        <FileUploader :request-id="req.id" :disabled="!(isOwner || isAdmin)" />
+        <FileUploader :request-id="req.id" :disabled="!canEditFiles" />
       </div>
     </template>
   </div>

@@ -1,4 +1,4 @@
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
 import type { CreateFiscalYear, FiscalYear, UpdateFiscalYear } from '@/types/fiscal-year'
 import {
@@ -110,4 +110,17 @@ export function useSetCurrentFiscalYear() {
     },
     onSuccess: () => invalidateFiscalYearCaches(qc),
   })
+}
+
+/** The year a page shows: follows the DB current year until the user picks another. */
+export function useSelectedFiscalYear() {
+  const current = useCurrentFiscalYear()
+  const picked = ref<number | null>(null)
+  const selected = computed<number>({
+    get: () => picked.value ?? current.value,
+    set: (value) => {
+      picked.value = value
+    },
+  })
+  return { current, selected }
 }

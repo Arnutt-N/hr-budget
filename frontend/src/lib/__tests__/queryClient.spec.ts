@@ -16,7 +16,9 @@ describe('queryClient retry policy', () => {
     vi.unstubAllGlobals()
   })
 
-  test('does not retry on HTTP 401, 403, or 404', () => {
+  test('does not retry on HTTP 400, 401, 403, 404, or 422', () => {
+    expect(shouldRetryQuery(0, new HttpError('Bad request', 400))).toBe(false)
+    expect(shouldRetryQuery(0, new HttpError('Invalid', 422))).toBe(false)
     expect(shouldRetryQuery(0, new HttpError('Unauthorized', 401))).toBe(false)
     expect(shouldRetryQuery(0, new HttpError('Forbidden', 403))).toBe(false)
     expect(shouldRetryQuery(0, new HttpError('Not found', 404))).toBe(false)

@@ -49,7 +49,7 @@ export interface RequestApprovalReport {
   fiscal_year: number
   requested: number
   approved: number
-  /** Ratio approved ÷ requested, 0–1 (the UI formats it as a %). */
+  /** Approved ÷ requested as a percentage on a 0-100 scale. */
   approval_rate: number
   by_org: RequestApprovalOrgRow[]
 }

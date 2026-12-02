@@ -39,6 +39,9 @@ async function handleUnauthorized(): Promise<void> {
   logoutInFlight = (async () => {
     const auth = useAuthStore()
     await auth.logout()
+    // Keep initialized=true after an authoritative 401 so redirecting to /login
+    // does not trigger an extra /auth/me probe in router.beforeEach.
+    auth.initialized = true
     const { default: router } = await import('@/router')
     const current = router.currentRoute.value
     if (current.matched.some((r) => r.meta.requiresAuth)) {
