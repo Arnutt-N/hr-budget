@@ -11,6 +11,7 @@ import {
   initializeVaultYear,
   type CreateFolderPayload,
 } from '@/api/vault'
+import { requireData, requireOk } from '@/composables/useApi'
 
 const VAULT_KEY = ['vault'] as const
 
@@ -19,8 +20,7 @@ export function useVaultYears() {
     queryKey: ['vault', 'years'],
     queryFn: async () => {
       const res = await fetchYears()
-      if (!res.success || !res.data) throw new Error(res.error ?? 'โหลดปีงบประมาณไม่สำเร็จ')
-      return res.data
+      return requireData(res, 'โหลดปีงบประมาณไม่สำเร็จ')
     },
   })
 }
@@ -31,8 +31,7 @@ export function useVaultFolders(year: MaybeRef<number>, parentId: MaybeRef<numbe
     queryKey: computed(() => ['vault', 'folders', toValue(year), toValue(parentId)]),
     queryFn: async () => {
       const res = await fetchFolders(toValue(year), toValue(parentId))
-      if (!res.success || !res.data) throw new Error(res.error ?? 'โหลดโฟลเดอร์ไม่สำเร็จ')
-      return res.data
+      return requireData(res, 'โหลดโฟลเดอร์ไม่สำเร็จ')
     },
     enabled: () => toValue(year) > 0,
   })
@@ -46,8 +45,7 @@ export function useVaultFiles(folderId: MaybeRef<number | null>) {
       const id = toValue(folderId)
       if (id === null) return []
       const res = await fetchFiles(id)
-      if (!res.success || !res.data) throw new Error(res.error ?? 'โหลดไฟล์ไม่สำเร็จ')
-      return res.data
+      return requireData(res, 'โหลดไฟล์ไม่สำเร็จ')
     },
     enabled: () => toValue(folderId) !== null,
   })
@@ -58,7 +56,7 @@ export function useCreateFolder() {
   return useMutation({
     mutationFn: async (payload: CreateFolderPayload) => {
       const res = await createFolder(payload)
-      if (!res.success) throw new Error(res.error ?? 'สร้างโฟลเดอร์ไม่สำเร็จ')
+      requireOk(res, 'สร้างโฟลเดอร์ไม่สำเร็จ')
       return res.data
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: VAULT_KEY }),
@@ -70,8 +68,7 @@ export function useInitializeVaultYear() {
   return useMutation({
     mutationFn: async (year: number) => {
       const res = await initializeVaultYear(year)
-      if (!res.success || !res.data) throw new Error(res.error ?? 'สร้างโครงสร้างโฟลเดอร์ไม่สำเร็จ')
-      return res.data
+      return requireData(res, 'สร้างโครงสร้างโฟลเดอร์ไม่สำเร็จ')
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: VAULT_KEY }),
   })
@@ -82,7 +79,7 @@ export function useDeleteFolder() {
   return useMutation({
     mutationFn: async (id: number) => {
       const res = await deleteFolder(id)
-      if (!res.success) throw new Error(res.error ?? 'ลบโฟลเดอร์ไม่สำเร็จ')
+      requireOk(res, 'ลบโฟลเดอร์ไม่สำเร็จ')
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: VAULT_KEY }),
   })
@@ -93,8 +90,7 @@ export function useUploadVaultFile() {
   return useMutation({
     mutationFn: async (vars: { folderId: number; file: File }) => {
       const res = await uploadVaultFile(vars.folderId, vars.file)
-      if (!res.success || !res.data) throw new Error(res.error ?? 'อัปโหลดไม่สำเร็จ')
-      return res.data
+      return requireData(res, 'อัปโหลดไม่สำเร็จ')
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: VAULT_KEY }),
   })
@@ -105,7 +101,7 @@ export function useDeleteVaultFile() {
   return useMutation({
     mutationFn: async (id: number) => {
       const res = await deleteVaultFile(id)
-      if (!res.success) throw new Error(res.error ?? 'ลบไฟล์ไม่สำเร็จ')
+      requireOk(res, 'ลบไฟล์ไม่สำเร็จ')
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: VAULT_KEY }),
   })

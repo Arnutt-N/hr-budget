@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/vue-query'
 import { fetchMyPermissions, fetchPermissions } from '@/api/rbac'
 import type { MyPermissions } from '@/types/rbac'
+import { requireData } from '@/composables/useApi'
 
 /**
  * Effective permissions + org scope of the current user. Drives action/menu
@@ -11,8 +12,7 @@ export const myPermissionsQueryOptions = {
   queryKey: ['me', 'permissions'] as const,
   queryFn: async (): Promise<MyPermissions> => {
     const res = await fetchMyPermissions()
-    if (!res.success || !res.data) throw new Error(res.error ?? 'โหลดสิทธิ์ไม่สำเร็จ')
-    return res.data
+    return requireData(res, 'โหลดสิทธิ์ไม่สำเร็จ')
   },
   staleTime: 5 * 60 * 1000,
 }
@@ -27,8 +27,7 @@ export function usePermissionCatalogue() {
     queryKey: ['permissions'] as const,
     queryFn: async () => {
       const res = await fetchPermissions()
-      if (!res.success || !res.data) throw new Error(res.error ?? 'โหลดรายการสิทธิ์ไม่สำเร็จ')
-      return res.data
+      return requireData(res, 'โหลดรายการสิทธิ์ไม่สำเร็จ')
     },
     staleTime: 10 * 60 * 1000,
   })

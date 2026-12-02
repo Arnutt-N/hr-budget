@@ -1,5 +1,5 @@
 /**
- * Shared API contract types — mirror the PHP backend DTOs.
+ * Shared API contract types mirroring the PHP backend DTOs.
  * Keep snake_case field names matching backend (expires_in, is_active, etc.)
  */
 
@@ -7,6 +7,7 @@ export interface ApiResponse<T> {
   success: boolean
   data?: T
   error?: string
+  status?: number
   details?: Record<string, string>
   meta?: Record<string, unknown>
 }

@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/vue-query'
 import { fetchDashboardSummary, fetchMonthlyChart } from '@/api/dashboard'
+import { requireData } from '@/composables/useApi'
 
 const QUERY_KEY = ['dashboard'] as const
 
@@ -8,8 +9,7 @@ export function useDashboardSummary() {
     queryKey: [...QUERY_KEY, 'summary'],
     queryFn: async () => {
       const res = await fetchDashboardSummary()
-      if (!res.success || !res.data) throw new Error(res.error ?? 'โหลดข้อมูลแดชบอร์ดไม่สำเร็จ')
-      return res.data
+      return requireData(res, 'โหลดข้อมูลแดชบอร์ดไม่สำเร็จ')
     },
   })
 }
@@ -19,8 +19,7 @@ export function useMonthlyChart() {
     queryKey: [...QUERY_KEY, 'chart'],
     queryFn: async () => {
       const res = await fetchMonthlyChart()
-      if (!res.success || !res.data) throw new Error(res.error ?? 'โหลดข้อมูลกราฟไม่สำเร็จ')
-      return res.data
+      return requireData(res, 'โหลดข้อมูลกราฟไม่สำเร็จ')
     },
   })
 }

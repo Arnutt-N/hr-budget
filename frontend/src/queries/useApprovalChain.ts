@@ -6,6 +6,7 @@ import {
   approveStep,
   rejectStep,
 } from '@/api/approvalChain'
+import { requireData, requireOk } from '@/composables/useApi'
 
 export const approvalStatusKey = (requestId: number) => ['requests', requestId, 'approval'] as const
 
@@ -17,8 +18,7 @@ export function useApprovalLevels() {
     queryKey: ['approval-levels'] as const,
     queryFn: async () => {
       const res = await fetchApprovalLevels()
-      if (!res.success || !res.data) throw new Error(res.error ?? 'โหลดสายอนุมัติไม่สำเร็จ')
-      return res.data
+      return requireData(res, 'โหลดสายอนุมัติไม่สำเร็จ')
     },
     staleTime: 10 * 60 * 1000,
   })
@@ -30,8 +30,7 @@ export function useApprovalStatus(requestId: MaybeRef<number>) {
     queryKey: computed(() => statusKey(id.value)),
     queryFn: async () => {
       const res = await fetchApprovalStatus(id.value)
-      if (!res.success || !res.data) throw new Error(res.error ?? 'โหลดสถานะอนุมัติไม่สำเร็จ')
-      return res.data
+      return requireData(res, 'โหลดสถานะอนุมัติไม่สำเร็จ')
     },
     enabled: computed(() => id.value > 0),
   })
@@ -56,7 +55,7 @@ export function useApproveStep(requestId: MaybeRef<number>) {
   return useMutation({
     mutationFn: async (note?: string) => {
       const res = await approveStep(id.value, note)
-      if (!res.success) throw new Error(res.error ?? 'อนุมัติไม่สำเร็จ')
+      requireOk(res, 'อนุมัติไม่สำเร็จ')
       return res.data
     },
     onSuccess: () => invalidateRequest(qc, id.value),
@@ -69,7 +68,7 @@ export function useRejectStep(requestId: MaybeRef<number>) {
   return useMutation({
     mutationFn: async (note: string) => {
       const res = await rejectStep(id.value, note)
-      if (!res.success) throw new Error(res.error ?? 'ปฏิเสธไม่สำเร็จ')
+      requireOk(res, 'ปฏิเสธไม่สำเร็จ')
       return res.data
     },
     onSuccess: () => invalidateRequest(qc, id.value),

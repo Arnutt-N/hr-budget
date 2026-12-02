@@ -6,6 +6,7 @@ import {
   updateOrganization,
   deleteOrganization,
 } from '@/api/organizations'
+import { requireData, requireOk } from '@/composables/useApi'
 
 const QUERY_KEY = ['organizations'] as const
 
@@ -14,8 +15,7 @@ export function useOrganizationList() {
     queryKey: QUERY_KEY,
     queryFn: async () => {
       const res = await fetchOrganizations()
-      if (!res.success || !res.data) throw new Error(res.error ?? 'โหลดข้อมูลไม่สำเร็จ')
-      return res.data
+      return requireData(res, 'โหลดข้อมูลไม่สำเร็จ')
     },
   })
 }
@@ -25,7 +25,7 @@ export function useCreateOrganization() {
   return useMutation({
     mutationFn: async (data: CreateOrganization) => {
       const res = await createOrganization(data)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถสร้างหน่วยงานได้')
+      requireOk(res, 'ไม่สามารถสร้างหน่วยงานได้')
       return res.data
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: QUERY_KEY }),
@@ -37,7 +37,7 @@ export function useUpdateOrganization() {
   return useMutation({
     mutationFn: async ({ id, data }: { id: number; data: UpdateOrganization }) => {
       const res = await updateOrganization(id, data)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถแก้ไขหน่วยงานได้')
+      requireOk(res, 'ไม่สามารถแก้ไขหน่วยงานได้')
       return res.data
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: QUERY_KEY }),
@@ -49,7 +49,7 @@ export function useDeleteOrganization() {
   return useMutation({
     mutationFn: async (id: number) => {
       const res = await deleteOrganization(id)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถลบหน่วยงานได้')
+      requireOk(res, 'ไม่สามารถลบหน่วยงานได้')
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: QUERY_KEY }),
   })

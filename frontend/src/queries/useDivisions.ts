@@ -6,6 +6,7 @@ import {
   updateDivision,
   deleteDivision,
 } from '@/api/divisions'
+import { requireData, requireOk } from '@/composables/useApi'
 
 const QUERY_KEY = ['divisions'] as const
 
@@ -14,8 +15,7 @@ export function useDivisionList() {
     queryKey: QUERY_KEY,
     queryFn: async () => {
       const res = await fetchDivisions()
-      if (!res.success || !res.data) throw new Error(res.error ?? 'โหลดข้อมูลไม่สำเร็จ')
-      return res.data
+      return requireData(res, 'โหลดข้อมูลไม่สำเร็จ')
     },
   })
 }
@@ -25,7 +25,7 @@ export function useCreateDivision() {
   return useMutation({
     mutationFn: async (data: CreateDivision) => {
       const res = await createDivision(data)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถสร้างกอง/สำนักได้')
+      requireOk(res, 'ไม่สามารถสร้างกอง/สำนักได้')
       return res.data
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: QUERY_KEY }),
@@ -37,7 +37,7 @@ export function useUpdateDivision() {
   return useMutation({
     mutationFn: async ({ id, data }: { id: number; data: UpdateDivision }) => {
       const res = await updateDivision(id, data)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถแก้ไขกอง/สำนักได้')
+      requireOk(res, 'ไม่สามารถแก้ไขกอง/สำนักได้')
       return res.data
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: QUERY_KEY }),
@@ -49,7 +49,7 @@ export function useDeleteDivision() {
   return useMutation({
     mutationFn: async (id: number) => {
       const res = await deleteDivision(id)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถลบกอง/สำนักได้')
+      requireOk(res, 'ไม่สามารถลบกอง/สำนักได้')
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: QUERY_KEY }),
   })

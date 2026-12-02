@@ -11,6 +11,7 @@ import {
 } from '@/api/positions'
 import type { Ref } from 'vue'
 import { computed } from 'vue'
+import { requireData, requireOk } from '@/composables/useApi'
 
 const QUERY_KEY = ['positions'] as const
 
@@ -38,7 +39,7 @@ export function useCreatePosition() {
   return useMutation({
     mutationFn: async (data: CreatePosition) => {
       const res = await createPosition(data)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถสร้างอัตรากำลังได้')
+      requireOk(res, 'ไม่สามารถสร้างอัตรากำลังได้')
       return res.data
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: QUERY_KEY }),
@@ -50,7 +51,7 @@ export function useUpdatePosition() {
   return useMutation({
     mutationFn: async ({ id, data }: { id: number; data: UpdatePosition }) => {
       const res = await updatePosition(id, data)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถแก้ไขอัตรากำลังได้')
+      requireOk(res, 'ไม่สามารถแก้ไขอัตรากำลังได้')
       return res.data
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: QUERY_KEY }),
@@ -62,7 +63,7 @@ export function useDeletePosition() {
   return useMutation({
     mutationFn: async (id: number) => {
       const res = await deletePosition(id)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถลบอัตรากำลังได้')
+      requireOk(res, 'ไม่สามารถลบอัตรากำลังได้')
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: QUERY_KEY }),
   })
@@ -74,8 +75,7 @@ export function usePositionVersions(id: Ref<number | null>) {
     enabled: computed(() => id.value !== null),
     queryFn: async () => {
       const res = await fetchPositionVersions(id.value!)
-      if (!res.success || !res.data) throw new Error(res.error ?? 'โหลดข้อมูลไม่สำเร็จ')
-      return res.data
+      return requireData(res, 'โหลดข้อมูลไม่สำเร็จ')
     },
   })
 }
@@ -85,7 +85,7 @@ export function useCreatePositionVersion() {
   return useMutation({
     mutationFn: async ({ id, data }: { id: number; data: CreatePositionVersion }) => {
       const res = await createPositionVersion(id, data)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถเพิ่มเวอร์ชันได้')
+      requireOk(res, 'ไม่สามารถเพิ่มเวอร์ชันได้')
       return res.data
     },
     onSuccess: () => {

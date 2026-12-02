@@ -1,4 +1,4 @@
-import { apiFetch } from '@/composables/useApi'
+import { apiFetch, requireOk } from '@/composables/useApi'
 import type {
   ExpenseCategoryRow,
   FiscalCodeCountRow,
@@ -26,7 +26,7 @@ const INVALID_YEAR_PAYLOAD = 'ข้อมูลปีงบประมาณ�
 
 export async function fetchFiscalCodeReportYears(): Promise<FiscalCodeYearOption[]> {
   const res = await apiFetch<unknown>('/reports/fiscal-codes/years')
-  if (!res.success) throw new Error(res.error ?? 'โหลดปีงบประมาณไม่สำเร็จ')
+  requireOk(res, 'โหลดปีงบประมาณไม่สำเร็จ')
   if (!Array.isArray(res.data)) throw new Error(INVALID_YEAR_PAYLOAD)
 
   return res.data.map((raw: unknown) => {
@@ -88,7 +88,7 @@ export async function fetchFiscalCodeReport(options: FiscalCodeFetchOptions): Pr
   const path = `${options.path}${qs ? `?${qs}` : ''}`
 
   const res = await apiFetch<unknown>(path)
-  if (!res.success) throw new Error(res.error ?? 'โหลดรายงานรหัสงบประมาณไม่สำเร็จ')
+  requireOk(res, 'โหลดรายงานรหัสงบประมาณไม่สำเร็จ')
   if (!Array.isArray(res.data)) throw new Error(INVALID_ROW)
 
   return res.data.map((raw: WireFiscalCodeRow) => toRow(raw, options.hasAllocation))

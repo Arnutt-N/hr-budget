@@ -48,6 +48,31 @@ node_dir=$(cd "$(dirname "$node_bin")" && pwd)
 unset ComSpec
 system32=$(cygpath -w /c/Windows/System32 2>/dev/null || printf 'C:/Windows/System32')
 
+# Fast check for UTF-8 replacement character (U+FFFD) mojibake in source trees.
+if command -v "$php_bin" >/dev/null 2>&1; then
+  "$php_bin" -r '
+    $dirs = ["src", "frontend/src", "tests"];
+    $bad = [];
+    foreach ($dirs as $d) {
+      if (!is_dir($d)) continue;
+      $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($d, FilesystemIterator::SKIP_DOTS));
+      foreach ($it as $f) {
+        if (!$f->isFile()) continue;
+        $ext = $f->getExtension();
+        if (!in_array($ext, ["php", "ts", "vue"], true)) continue;
+        $c = file_get_contents($f->getPathname());
+        if ($c !== false && str_contains($c, "\xEF\xBF\xBD")) {
+          $bad[] = $f->getPathname();
+        }
+      }
+    }
+    if ($bad !== []) {
+      fwrite(STDERR, "UTF-8 replacement char (U+FFFD) detected in:\n" . implode("\n", $bad) . "\n");
+      exit(1);
+    }
+  ' || exit 1
+fi
+
 (cd "$root" && composer_cmd audit --no-interaction < /dev/null) || exit 1
 (cd "$root" && composer_cmd verify < /dev/null) || exit 1
 (cd "$root/frontend" && VITE_BASE= PATH="$node_dir:$system32:$PATH" "$npm_bin" run verify < /dev/null) || exit 1

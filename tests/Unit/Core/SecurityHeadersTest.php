@@ -38,4 +38,14 @@ final class SecurityHeadersTest extends TestCase
         // The script-src directive must not permit inline scripts.
         $this->assertDoesNotMatchRegularExpression("/script-src[^;]*unsafe-inline/", $csp);
     }
+
+    public function testHtaccessCspMatchesSpaCsp(): void
+    {
+        $htaccessPath = dirname(__DIR__, 3) . '/public/.htaccess';
+        $contents = (string) file_get_contents($htaccessPath);
+
+        $matched = preg_match('/Header\s+always\s+set\s+Content-Security-Policy\s+"([^"]+)"/', $contents, $matches);
+        $this->assertSame(1, $matched, 'Expected Content-Security-Policy header in public/.htaccess');
+        $this->assertSame(SecurityHeaders::spaCsp(), $matches[1]);
+    }
 }

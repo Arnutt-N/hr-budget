@@ -14,9 +14,8 @@ RewriteCond %{REQUEST_FILENAME} !-d
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteRule ^ index.php [L]
 
-# Security Headers — mirror App\Core\SecurityHeaders for static files Apache
-# serves without booting PHP (notably the SPA shell and /app/assets). Keep the
-# CSP identical to SecurityHeaders::spaCsp().
+# Security Headers, mirroring App\Core\SecurityHeaders for static files Apache
+# serves without booting PHP (notably the SPA shell and /app/assets).
 <IfModule mod_headers.c>
     Header always set X-Content-Type-Options "nosniff"
     Header always set X-Frame-Options "DENY"
