@@ -3,7 +3,7 @@
  * Validation Tests for Budget Request System
  */
 
-namespace Tests\Unit;
+namespace Tests\Integration;
 
 use Tests\TestCase;
 use App\Models\BudgetRequest;
