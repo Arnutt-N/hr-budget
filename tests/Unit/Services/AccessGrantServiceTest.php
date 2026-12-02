@@ -309,4 +309,47 @@ class AccessGrantServiceTest extends RbacSqliteTestCase
         $this->assertTrue($this->service->assign($admin, $target['id'], $dto)['ok']);
         $this->assertSame('duplicate_grant', $this->service->assign($admin, $target['id'], $dto)['error']);
     }
+
+    /** @test */
+    public function org_admin_cannot_revoke_a_grant_of_a_legacy_admin_or_a_higher_permission_target(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $actor = $this->orgAdminActor($org);
+        $legacyAdmin = $this->makeUser('admin');
+        $legacyGrantId = Database::insert('user_access_grants', [
+            'user_id' => $legacyAdmin['id'],
+            'role_id' => $this->roleId('viewer'),
+            'scope_type' => 'organization',
+            'scope_ref_id' => $org,
+            'is_active' => 1,
+        ]);
+
+        $result = $this->service->revoke($actor, $legacyGrantId);
+
+        $this->assertFalse($result['ok']);
+        $this->assertSame('forbidden_target', $result['error']);
+        $this->assertNotNull(Database::queryOne('SELECT id FROM user_access_grants WHERE id = ?', [$legacyGrantId]));
+    }
+
+    /** @test */
+    public function org_admin_cannot_grant_to_a_higher_permission_target(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $actor = $this->orgAdminActor($org);
+        $target = $this->makeUser();
+        $roleManagerId = Database::insert('roles', [
+            'code' => 'target_role_mgr',
+            'name_th' => 'ผู้จัดการบทบาทเป้าหมาย',
+            'is_system' => 0,
+            'is_active' => 1,
+        ]);
+        $roleManagePid = (int) Database::queryOne("SELECT id FROM permissions WHERE code = 'role.manage'")['id'];
+        Database::insert('role_permissions', ['role_id' => $roleManagerId, 'permission_id' => $roleManagePid]);
+        $this->grant($target['id'], 'target_role_mgr', 'organization', $org);
+
+        $result = $this->service->assign($actor, $target['id'], new AssignGrantDto($this->roleId('viewer'), 'organization', $org));
+
+        $this->assertFalse($result['ok']);
+        $this->assertSame('forbidden_target', $result['error']);
+    }
 }

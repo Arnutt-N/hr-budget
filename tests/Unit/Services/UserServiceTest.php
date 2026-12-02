@@ -408,4 +408,33 @@ final class UserServiceTest extends RbacSqliteTestCase
             array_values(array_filter(array_keys($row), 'is_string'))
         );
     }
+
+    public function test_failed_delete_keeps_the_user_and_the_session(): void
+    {
+        $admin = $this->makeAdmin();
+        $target = $this->makeUser();
+        $this->pdo->exec('CREATE TABLE budget_requests (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT)');
+        $this->pdo->exec('PRAGMA foreign_keys = ON');
+        $this->pdo->exec("INSERT INTO budget_requests (id, user_id) VALUES (1, {$target['id']})");
+
+        $result = $this->service()->delete($admin, $target['id']);
+
+        $this->assertFalse($result['ok']);
+        $this->assertSame('delete_conflict', $result['error']);
+        $this->assertNotNull(Database::queryOne('SELECT id FROM users WHERE id = ?', [$target['id']]));
+        $this->assertFalse(Jwt::isUserRevoked($target['id'], 0));
+    }
+
+    public function test_failed_update_keeps_the_session(): void
+    {
+        $admin = $this->makeAdmin();
+        $target = $this->makeUser();
+        $this->pdo->exec('CREATE TRIGGER reject_user_update BEFORE UPDATE ON users BEGIN SELECT RAISE(ABORT, \'blocked\'); END');
+
+        $result = $this->service()->update($admin, $target['id'], new UpdateUserDto(password: 'newpass'));
+
+        $this->assertFalse($result['ok']);
+        $this->assertSame('update_failed', $result['error']);
+        $this->assertFalse(Jwt::isUserRevoked($target['id'], 0));
+    }
 }
