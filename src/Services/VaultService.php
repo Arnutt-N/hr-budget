@@ -146,28 +146,27 @@ final class VaultService
             return ['success' => false, 'error' => 'ไม่พบโฟลเดอร์', 'status' => 404];
         }
 
-        $folderIds = $this->collectFolderIds($id);
+        $nodes = $this->folders->findSubtreeNodes($id);
+        $folderIds = [];
 
-        // A system folder anywhere in the subtree blocks the whole delete —
+        // A system folder anywhere in the subtree blocks the whole delete;
         // checking only the root would let a user-created parent take the
         // system scaffold with it.
-        foreach ($folderIds as $fid) {
-            $node = $fid === $id ? $folder : $this->folders->findById($fid);
-            if ($node !== null && !empty($node['is_system'])) {
+        foreach ($nodes as $node) {
+            if ($node['is_system'] !== 0) {
                 return ['success' => false, 'error' => 'ไม่สามารถลบโฟลเดอร์ระบบได้', 'status' => 422];
             }
+            $folderIds[] = $node['id'];
         }
 
         // Collect blob paths but delete the DB rows first inside a transaction;
         // only unlink after commit so a failed delete cannot destroy files
         // while their rows survive.
         $blobs = [];
-        foreach ($folderIds as $fid) {
-            foreach ($this->files->findByFolderId($fid) as $file) {
-                $full = $this->containedPath((string) $file['file_path']);
-                if ($full !== null && is_file($full)) {
-                    $blobs[] = $full;
-                }
+        foreach ($this->files->findByFolderIds($folderIds) as $file) {
+            $full = $this->containedPath((string) $file['file_path']);
+            if ($full !== null && is_file($full)) {
+                $blobs[] = $full;
             }
         }
 
@@ -306,28 +305,6 @@ final class VaultService
         );
 
         return $file ?: null;
-    }
-
-    /** BFS the folder id + all descendant folder ids (cycle-safe). */
-    private function collectFolderIds(int $rootId): array
-    {
-        $ids = [$rootId];
-        $seen = [$rootId => true];
-        $queue = [$rootId];
-        while ($queue !== []) {
-            $current = (int) array_shift($queue);
-            foreach ($this->folders->findChildren($current) as $child) {
-                $childId = (int) $child['id'];
-                if (isset($seen[$childId])) {
-                    continue;
-                }
-                $seen[$childId] = true;
-                $ids[] = $childId;
-                $queue[] = $childId;
-            }
-        }
-
-        return $ids;
     }
 
     /** Strip internal storage column before returning a folder to the client. */

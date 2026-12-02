@@ -27,6 +27,7 @@ export function useFiscalYearList() {
       const res = await fetchFiscalYears()
       return requireData(res, 'โหลดข้อมูลไม่สำเร็จ')
     },
+    staleTime: 5 * 60 * 1000,
   })
 }
 

@@ -20,6 +20,7 @@ export function useAllowanceTypeList() {
       const res = await fetchAllowanceTypes()
       return requireData(res, 'โหลดข้อมูลไม่สำเร็จ')
     },
+    staleTime: 5 * 60 * 1000,
   })
 }
 
@@ -43,6 +44,7 @@ export function useAllowanceRates(typeId: Ref<number | null>) {
       const res = await fetchAllowanceRates(typeId.value!)
       return requireData(res, 'โหลดอัตราไม่สำเร็จ')
     },
+    staleTime: 5 * 60 * 1000,
   })
 }
 

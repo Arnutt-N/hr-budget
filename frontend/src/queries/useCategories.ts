@@ -31,6 +31,7 @@ export function useCategoryList() {
       const res = await fetchCategories()
       return requireData(res, 'โหลดข้อมูลไม่สำเร็จ')
     },
+    staleTime: 5 * 60 * 1000,
   })
 }
 
@@ -78,6 +79,7 @@ export function useCategoryItems(categoryId: MaybeRefOrGetter<number>) {
       const res = await fetchCategoryItems(toValue(categoryId))
       return requireData(res, 'โหลดรายการไม่สำเร็จ')
     },
+    staleTime: 5 * 60 * 1000,
   })
 }
 

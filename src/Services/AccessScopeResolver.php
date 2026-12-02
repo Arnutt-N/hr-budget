@@ -20,15 +20,19 @@ use App\Repositories\AccessGrantRepository;
 final class AccessScopeResolver
 {
     /** @var array<string,array<string,mixed>> */
+    private static array $sharedCache = [];
+
+    /** @var array<string,array<string,mixed>> */
     private array $cache = [];
 
     public function __construct(
         private readonly AccessGrantRepository $grants = new AccessGrantRepository(),
     ) {}
 
-    /** Drop memoized scopes (test teardown / after grant mutations). */
+    /** Drop memoized scopes (test teardown / after grant or role mutations). */
     public function clearCache(): void
     {
+        self::$sharedCache = [];
         $this->cache = [];
     }
 
@@ -42,13 +46,35 @@ final class AccessScopeResolver
     public function resolve(array $user): array
     {
         $userId = (int) ($user['id'] ?? 0);
-        if (isset($this->cache[(string) $userId])) {
-            return $this->cache[(string) $userId];
+        $role = (string) ($user['role'] ?? '');
+        $useShared = get_class($this->grants) === AccessGrantRepository::class;
+
+        if ($useShared) {
+            $key = $this->sharedCacheKey($userId, $role);
+            if (isset(self::$sharedCache[$key])) {
+                return self::$sharedCache[$key];
+            }
+            $resolved = $this->resolveUncached($user);
+            self::$sharedCache[$key] = $resolved;
+            return $resolved;
+        }
+
+        $key = $userId . ':' . $role;
+        if (isset($this->cache[$key])) {
+            return $this->cache[$key];
         }
 
         $resolved = $this->resolveUncached($user);
-        $this->cache[(string) $userId] = $resolved;
+        $this->cache[$key] = $resolved;
         return $resolved;
+    }
+
+    private function sharedCacheKey(int $userId, string $role): string
+    {
+        if ($role === 'admin') {
+            return '0:' . $userId . ':' . $role;
+        }
+        return Database::connectionGeneration() . ':' . $userId . ':' . $role;
     }
 
     /**

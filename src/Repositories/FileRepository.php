@@ -32,6 +32,27 @@ final class FileRepository
         );
     }
 
+    /**
+     * @param array<int,int> $folderIds
+     * @return array<int,array<string,mixed>>
+     */
+    public function findByFolderIds(array $folderIds): array
+    {
+        $folderIds = array_values(array_unique(array_map('intval', $folderIds)));
+        if ($folderIds === []) {
+            return [];
+        }
+        $placeholders = implode(',', array_fill(0, count($folderIds), '?'));
+        return Database::query(
+            "SELECT f.*, u.name as uploaded_by_name
+             FROM files f
+             LEFT JOIN users u ON f.uploaded_by = u.id
+             WHERE f.folder_id IN ({$placeholders})
+             ORDER BY f.created_at DESC",
+            $folderIds
+        );
+    }
+
     public function findById(int $id): ?array
     {
         return Database::queryOne("SELECT * FROM files WHERE id = ?", [$id]);

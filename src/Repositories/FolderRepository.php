@@ -25,34 +25,128 @@ final class FolderRepository
 
     public function findRoots(int $fiscalYear): array
     {
-        return Database::query(
-            "SELECT f.*, u.name as created_by_name,
-                    COALESCE(sc.cnt, 0) as subfolder_count,
-                    COALESCE(fc.cnt, 0) as file_count
+        $rows = Database::query(
+            "SELECT f.*, u.name as created_by_name
              FROM folders f
              LEFT JOIN users u ON f.created_by = u.id
-             LEFT JOIN (SELECT parent_id, COUNT(*) cnt FROM folders GROUP BY parent_id) sc ON sc.parent_id = f.id
-             LEFT JOIN (SELECT folder_id, COUNT(*) cnt FROM files GROUP BY folder_id) fc ON fc.folder_id = f.id
              WHERE f.fiscal_year = ? AND f.parent_id IS NULL
              ORDER BY f.is_system DESC, f.name ASC",
             [$fiscalYear]
         );
+        return $this->attachCounts($rows);
     }
 
     public function findChildren(int $parentId): array
     {
-        return Database::query(
-            "SELECT f.*, u.name as created_by_name,
-                    COALESCE(sc.cnt, 0) as subfolder_count,
-                    COALESCE(fc.cnt, 0) as file_count
+        $rows = Database::query(
+            "SELECT f.*, u.name as created_by_name
              FROM folders f
              LEFT JOIN users u ON f.created_by = u.id
-             LEFT JOIN (SELECT parent_id, COUNT(*) cnt FROM folders GROUP BY parent_id) sc ON sc.parent_id = f.id
-             LEFT JOIN (SELECT folder_id, COUNT(*) cnt FROM files GROUP BY folder_id) fc ON fc.folder_id = f.id
              WHERE f.parent_id = ?
              ORDER BY f.is_system DESC, f.name ASC",
             [$parentId]
         );
+        return $this->attachCounts($rows);
+    }
+
+    /**
+     * Batch-load subfolder_count and file_count for only the returned folder ids
+     * instead of aggregating the entire folders/files tables.
+     *
+     * @param array<int,array<string,mixed>> $folders
+     * @return array<int,array<string,mixed>>
+     */
+    private function attachCounts(array $folders): array
+    {
+        if ($folders === []) {
+            return [];
+        }
+
+        $ids = array_values(array_unique(array_map(
+            static fn (array $r): int => (int) $r['id'],
+            $folders
+        )));
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+
+        $subCounts = [];
+        foreach (Database::query(
+            "SELECT parent_id, COUNT(*) AS cnt FROM folders WHERE parent_id IN ({$placeholders}) GROUP BY parent_id",
+            $ids
+        ) as $row) {
+            $subCounts[(int) $row['parent_id']] = (int) $row['cnt'];
+        }
+
+        $fileCounts = [];
+        foreach (Database::query(
+            "SELECT folder_id, COUNT(*) AS cnt FROM files WHERE folder_id IN ({$placeholders}) GROUP BY folder_id",
+            $ids
+        ) as $row) {
+            $fileCounts[(int) $row['folder_id']] = (int) $row['cnt'];
+        }
+
+        foreach ($folders as &$folder) {
+            $fid = (int) $folder['id'];
+            $folder['subfolder_count'] = $subCounts[$fid] ?? 0;
+            $folder['file_count'] = $fileCounts[$fid] ?? 0;
+        }
+        unset($folder);
+
+        return $folders;
+    }
+
+    /**
+     * Return (id, is_system) for $rootId and all descendants in one recursive CTE,
+     * falling back to cycle-safe BFS if the engine rejects the CTE.
+     *
+     * @return array<int,array{id:int,is_system:int}>
+     */
+    public function findSubtreeNodes(int $rootId): array
+    {
+        $sql = "
+            WITH RECURSIVE subtree (id, is_system, depth) AS (
+                SELECT id, is_system, 0
+                FROM folders
+                WHERE id = ?
+                UNION ALL
+                SELECT f.id, f.is_system, s.depth + 1
+                FROM folders f
+                INNER JOIN subtree s ON f.parent_id = s.id
+                WHERE s.depth < 50
+            )
+            SELECT DISTINCT id, is_system FROM subtree
+        ";
+
+        try {
+            $rows = Database::query($sql, [$rootId]);
+            return array_map(
+                static fn (array $r): array => [
+                    'id' => (int) $r['id'],
+                    'is_system' => (int) ($r['is_system'] ?? 0),
+                ],
+                $rows
+            );
+        } catch (\Throwable) {
+            $root = $this->findById($rootId);
+            if ($root === null) {
+                return [];
+            }
+            $nodes = [['id' => $rootId, 'is_system' => (int) ($root['is_system'] ?? 0)]];
+            $seen = [$rootId => true];
+            $queue = [$rootId];
+            while ($queue !== []) {
+                $current = array_shift($queue);
+                foreach ($this->findChildren($current) as $child) {
+                    $cid = (int) $child['id'];
+                    if (isset($seen[$cid])) {
+                        continue;
+                    }
+                    $seen[$cid] = true;
+                    $nodes[] = ['id' => $cid, 'is_system' => (int) ($child['is_system'] ?? 0)];
+                    $queue[] = $cid;
+                }
+            }
+            return $nodes;
+        }
     }
 
     public function findTree(int $fiscalYear): array

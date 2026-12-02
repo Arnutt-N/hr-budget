@@ -478,4 +478,32 @@ final class VaultServiceTest extends TestCase
         $this->assertTrue($result['success']);
         $this->assertSame(1, $result['created']); // only the active level-1 row
     }
+
+    /** @test */
+    public function delete_folder_removes_nested_blobs_via_batch_subtree_lookup(): void
+    {
+        $svc = $this->service();
+        $root = $svc->createFolder(new CreateFolderDto(name: 'parent', fiscalYear: 2569), 1, 'admin');
+        $rootId = (int) $root['folder']['id'];
+        $child = $svc->createFolder(new CreateFolderDto(name: 'child', parentId: $rootId), 1, 'admin');
+        $childId = (int) $child['folder']['id'];
+
+        $storedRoot = 'root-' . bin2hex(random_bytes(4)) . '.pdf';
+        $storedChild = 'child-' . bin2hex(random_bytes(4)) . '.pdf';
+        $fullRoot = $this->makeDiskFile('uploads/test-tmp/vault/' . $storedRoot);
+        $fullChild = $this->makeDiskFile('uploads/test-tmp/vault/' . $storedChild);
+        $this->makeFile($rootId, $storedRoot);
+        $this->makeFile($childId, $storedChild);
+
+        $roots = $svc->listFolders(2569, null);
+        $this->assertCount(1, $roots);
+        $this->assertSame(1, (int) $roots[0]['subfolder_count']);
+        $this->assertSame(1, (int) $roots[0]['file_count']);
+
+        $result = $svc->deleteFolder($rootId, 'admin');
+
+        $this->assertTrue($result['success']);
+        $this->assertFileDoesNotExist($fullRoot);
+        $this->assertFileDoesNotExist($fullChild);
+    }
 }

@@ -12,6 +12,7 @@ export function useRoleList() {
       const res = await fetchRoles()
       return requireData(res, 'โหลดบทบาทไม่สำเร็จ')
     },
+    staleTime: 5 * 60 * 1000,
   })
 }
 

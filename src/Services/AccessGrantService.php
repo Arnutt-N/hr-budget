@@ -94,6 +94,7 @@ final class AccessGrantService
             return ['ok' => false, 'error' => 'duplicate_grant'];
         }
 
+        $this->resolver->clearCache();
         return ['ok' => true, 'id' => $id];
     }
 
@@ -136,7 +137,11 @@ final class AccessGrantService
             }
         }
 
-        return ['ok' => $this->grants->delete($grantId)];
+        $deleted = $this->grants->delete($grantId);
+        if ($deleted) {
+            $this->resolver->clearCache();
+        }
+        return ['ok' => $deleted];
     }
 
     /**

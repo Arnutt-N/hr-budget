@@ -17,6 +17,7 @@ export function useOrganizationList() {
       const res = await fetchOrganizations()
       return requireData(res, 'โหลดข้อมูลไม่สำเร็จ')
     },
+    staleTime: 5 * 60 * 1000,
   })
 }
 
