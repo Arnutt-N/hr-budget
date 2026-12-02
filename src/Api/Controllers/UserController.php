@@ -29,7 +29,7 @@ final class UserController
 
         $page = max(1, (int) ($_GET['page'] ?? 1));
         $perPage = min(100, max(1, (int) ($_GET['per_page'] ?? 50)));
-        $result = $this->service->list($page, $perPage);
+        $result = $this->service->list($user, $page, $perPage);
 
         ApiResponse::ok($result['data'], $result['meta']);
     }
@@ -51,15 +51,13 @@ final class UserController
                 return;
             }
 
-            // Authorization already passed via user.manage; the service still
-            // guards its legacy role parameter.
-            $id = $this->service->create('admin', $dto);
-            if ($id === null) {
-                ApiResponse::error('ไม่สามารถสร้างผู้ใช้ได้ อาจมีอีเมลนี้อยู่แล้ว', 422);
+            $result = $this->service->create($user, $dto);
+            if (!$result['ok']) {
+                $this->mapError($result['error'] ?? '');
                 return;
             }
 
-            $item = $this->service->findById($id);
+            $item = $this->service->findById((int) $result['id']);
             ApiResponse::created($item);
         } catch (\Throwable $e) {
             error_log("[UserController::create] {$e->getMessage()}");
@@ -76,7 +74,7 @@ final class UserController
             return;
         }
 
-        $item = $this->service->findById((int) $id);
+        $item = $this->service->findByIdForActor($user, (int) $id);
         if ($item === null) {
             ApiResponse::notFound('ไม่พบผู้ใช้');
             return;
@@ -102,9 +100,9 @@ final class UserController
                 return;
             }
 
-            $ok = $this->service->update('admin', (int) ($user['id'] ?? 0), (int) $id, $dto);
-            if (!$ok) {
-                ApiResponse::error('ไม่สามารถแก้ไขผู้ใช้ได้ อาจมีอีเมลซ้ำ', 422);
+            $result = $this->service->update($user, (int) $id, $dto);
+            if (!$result['ok']) {
+                $this->mapError($result['error'] ?? '');
                 return;
             }
 
@@ -126,15 +124,40 @@ final class UserController
         }
 
         try {
-            $ok = $this->service->delete('admin', (int) $user['id'], (int) $id);
-            if (!$ok) {
-                ApiResponse::error('ไม่สามารถลบผู้ใช้ได้ ไม่สามารถลบตัวเองได้', 422);
+            $result = $this->service->delete($user, (int) $id);
+            if (!$result['ok']) {
+                $this->mapError($result['error'] ?? '');
                 return;
             }
             ApiResponse::noContent();
         } catch (\Throwable $e) {
             error_log("[UserController::delete] {$e->getMessage()}");
             ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);
+        }
+    }
+
+    private function mapError(string $code): void
+    {
+        switch ($code) {
+            case 'not_found':
+                ApiResponse::notFound('ไม่พบผู้ใช้');
+                return;
+            case 'forbidden':
+            case 'forbidden_admin_role':
+            case 'forbidden_no_org_scope':
+                ApiResponse::forbidden('ไม่มีสิทธิ์ดำเนินการกับผู้ใช้นี้');
+                return;
+            case 'duplicate_email':
+                ApiResponse::error('ไม่สามารถบันทึกผู้ใช้ได้ อาจมีอีเมลนี้อยู่แล้ว', 422);
+                return;
+            case 'cannot_self_demote':
+            case 'cannot_self_change_role':
+            case 'cannot_self_deactivate':
+            case 'cannot_self_delete':
+                ApiResponse::error('ไม่สามารถเปลี่ยนแปลงสิทธิ์หรือสถานะของตนเองได้', 422);
+                return;
+            default:
+                ApiResponse::error('ดำเนินการไม่สำเร็จ', 422);
         }
     }
 }

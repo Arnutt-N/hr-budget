@@ -42,7 +42,10 @@ abstract class RbacSqliteTestCase extends TestCase
              CREATE TABLE users (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 email TEXT, password TEXT, name TEXT,
-                role TEXT DEFAULT 'viewer', is_active INTEGER DEFAULT 1, department TEXT
+                role TEXT DEFAULT 'viewer', is_active INTEGER DEFAULT 1, department TEXT,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                last_login_at TEXT DEFAULT NULL
              );
              CREATE TABLE roles (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,

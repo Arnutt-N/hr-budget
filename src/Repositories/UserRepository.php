@@ -23,6 +23,63 @@ class UserRepository
         return (int) ($result[0]['total'] ?? 0);
     }
 
+    /**
+     * List non-admin users within the given organization subtree (plus the actor).
+     * Users holding grants outside $orgIds are excluded so one org_admin cannot
+     * view or tamper with multi-org / global users.
+     *
+     * @param array<int,int> $orgIds
+     */
+    public function findAllForScope(array $orgIds, int $actorId, int $limit = 100, int $offset = 0): array
+    {
+        [$whereSql, $params] = $this->scopeWhere($orgIds, $actorId);
+        $params[] = $limit;
+        $params[] = $offset;
+        return Database::query(
+            "SELECT u.id, u.email, u.name, u.role, u.is_active, u.department, u.created_at, u.updated_at, u.last_login_at
+             FROM users u
+             WHERE {$whereSql}
+             ORDER BY u.id LIMIT ? OFFSET ?",
+            $params
+        );
+    }
+
+    /** @param array<int,int> $orgIds */
+    public function countForScope(array $orgIds, int $actorId): int
+    {
+        [$whereSql, $params] = $this->scopeWhere($orgIds, $actorId);
+        $result = Database::query("SELECT COUNT(*) as total FROM users u WHERE {$whereSql}", $params);
+        return (int) ($result[0]['total'] ?? 0);
+    }
+
+    /**
+     * @param array<int,int> $orgIds
+     * @return array{0:string,1:array<int,int>}
+     */
+    private function scopeWhere(array $orgIds, int $actorId): array
+    {
+        $orgIds = array_values(array_unique(array_map('intval', $orgIds)));
+        if ($orgIds === []) {
+            return ["u.role != 'admin' AND u.id = ?", [$actorId]];
+        }
+
+        $placeholders = implode(',', array_fill(0, count($orgIds), '?'));
+        $sql = "u.role != 'admin' AND (
+            u.id = ?
+            OR (
+                EXISTS (
+                    SELECT 1 FROM user_access_grants g
+                    WHERE g.user_id = u.id AND g.scope_type = 'organization' AND g.scope_ref_id IN ({$placeholders})
+                )
+                AND NOT EXISTS (
+                    SELECT 1 FROM user_access_grants g2
+                    WHERE g2.user_id = u.id AND (g2.scope_type != 'organization' OR g2.scope_ref_id NOT IN ({$placeholders}))
+                )
+            )
+        )";
+        return [$sql, array_merge([$actorId], $orgIds, $orgIds)];
+    }
+
     public function findById(int $id): ?array
     {
         $row = Database::queryOne("SELECT * FROM users WHERE id = ?", [$id]);

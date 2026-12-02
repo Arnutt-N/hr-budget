@@ -4,185 +4,248 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services;
 
-use PHPUnit\Framework\TestCase;
 use App\Core\Database;
+use App\Core\Jwt;
 use App\Dtos\CreateUserDto;
 use App\Dtos\UpdateUserDto;
 use App\Services\UserService;
 
-class UserServiceTest extends TestCase
+final class UserServiceTest extends RbacSqliteTestCase
 {
-    private \PDO $pdo;
-
-    protected function setUp(): void
+    private function service(): UserService
     {
-        $this->pdo = new \PDO('sqlite::memory:');
-        $this->pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
-        Database::setInstance($this->pdo);
-
-        $this->pdo->exec("
-            CREATE TABLE users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                email TEXT NOT NULL,
-                password TEXT NOT NULL,
-                name TEXT NOT NULL,
-                avatar TEXT DEFAULT NULL,
-                role TEXT DEFAULT 'viewer',
-                is_active INTEGER DEFAULT 1,
-                department TEXT DEFAULT NULL,
-                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-                updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
-                last_login_at TEXT DEFAULT NULL
-            )
-        ");
+        return new UserService();
     }
 
-    protected function tearDown(): void
+    /** @return array{id:int,role:string} */
+    private function orgAdminActor(int $orgId): array
     {
-        Database::resetInstance();
+        $actor = $this->makeUser('editor');
+        $this->grant($actor['id'], 'org_admin', 'organization', $orgId);
+        return $actor;
     }
 
-    /** @test */
-    public function create_user_hashes_password(): void
+    public function test_create_user_hashes_password(): void
     {
-        $service = new UserService();
+        $admin = $this->makeAdmin();
         $dto = new CreateUserDto('test@example.com', 'secret123', 'Test User', role: 'editor');
 
-        $id = $service->create('admin', $dto);
-        $this->assertNotNull($id);
+        $result = $this->service()->create($admin, $dto);
+        $this->assertTrue($result['ok']);
+        $id = (int) $result['id'];
 
-        $row = Database::queryOne("SELECT password FROM users WHERE id = ?", [$id]);
+        $row = Database::queryOne('SELECT password FROM users WHERE id = ?', [$id]);
         $this->assertTrue(password_verify('secret123', $row['password']));
     }
 
-    /** @test */
-    public function create_user_non_admin_fails(): void
+    public function test_create_user_without_permission_fails(): void
     {
-        $service = new UserService();
+        $viewer = $this->makeUser('viewer');
         $dto = new CreateUserDto('test@example.com', 'secret123', 'Test User');
 
-        $id = $service->create('viewer', $dto);
-        $this->assertNull($id);
+        $result = $this->service()->create($viewer, $dto);
+        $this->assertFalse($result['ok']);
+        $this->assertSame('forbidden', $result['error']);
     }
 
-    /** @test */
-    public function create_user_duplicate_email_fails(): void
+    public function test_create_user_duplicate_email_fails(): void
     {
-        $service = new UserService();
+        $admin = $this->makeAdmin();
         $dto = new CreateUserDto('test@example.com', 'secret123', 'Test User');
 
-        $id1 = $service->create('admin', $dto);
-        $this->assertNotNull($id1);
+        $first = $this->service()->create($admin, $dto);
+        $this->assertTrue($first['ok']);
 
-        $id2 = $service->create('admin', $dto);
-        $this->assertNull($id2);
+        $second = $this->service()->create($admin, $dto);
+        $this->assertFalse($second['ok']);
+        $this->assertSame('duplicate_email', $second['error']);
     }
 
-    /** @test */
-    public function update_user_hashes_new_password(): void
+    public function test_update_user_hashes_new_password(): void
     {
-        $service = new UserService();
-        $createDto = new CreateUserDto('test@example.com', 'oldpass', 'Test User');
-        $id = $service->create('admin', $createDto);
+        $admin = $this->makeAdmin();
+        $id = (int) $this->service()->create($admin, new CreateUserDto('test@example.com', 'oldpass', 'Test User'))['id'];
 
-        $updateDto = new UpdateUserDto(password: 'newpass');
-        $ok = $service->update('admin', 0, $id, $updateDto);
-        $this->assertTrue($ok);
+        $result = $this->service()->update($admin, $id, new UpdateUserDto(password: 'newpass'));
+        $this->assertTrue($result['ok']);
 
-        $row = Database::queryOne("SELECT password FROM users WHERE id = ?", [$id]);
+        $row = Database::queryOne('SELECT password FROM users WHERE id = ?', [$id]);
         $this->assertTrue(password_verify('newpass', $row['password']));
         $this->assertFalse(password_verify('oldpass', $row['password']));
     }
 
-    /** @test */
-    public function update_non_admin_fails(): void
+    public function test_update_without_permission_fails(): void
     {
-        $service = new UserService();
-        $createDto = new CreateUserDto('test@example.com', 'secret', 'Test');
-        $id = $service->create('admin', $createDto);
+        $admin = $this->makeAdmin();
+        $viewer = $this->makeUser('viewer');
+        $id = (int) $this->service()->create($admin, new CreateUserDto('test@example.com', 'secret', 'Test'))['id'];
 
-        $updateDto = new UpdateUserDto(name: 'New Name');
-        $ok = $service->update('viewer', 0, $id, $updateDto);
-        $this->assertFalse($ok);
+        $result = $this->service()->update($viewer, $id, new UpdateUserDto(name: 'New Name'));
+        $this->assertFalse($result['ok']);
+        $this->assertSame('forbidden', $result['error']);
     }
 
-    /** @test */
-    public function self_delete_fails(): void
+    public function test_self_delete_fails(): void
     {
-        $service = new UserService();
-        $createDto = new CreateUserDto('admin@example.com', 'secret', 'Admin', role: 'admin');
-        $id = $service->create('admin', $createDto);
-
-        $ok = $service->delete('admin', $id, $id);
-        $this->assertFalse($ok);
+        $admin = $this->makeAdmin();
+        $result = $this->service()->delete($admin, $admin['id']);
+        $this->assertFalse($result['ok']);
+        $this->assertSame('cannot_self_delete', $result['error']);
     }
 
-    /** @test */
-    public function delete_other_user_succeeds(): void
+    public function test_delete_other_user_succeeds_and_revokes_jwt(): void
     {
-        $service = new UserService();
+        $admin = $this->makeAdmin();
+        $userId = (int) $this->service()->create($admin, new CreateUserDto('user@example.com', 'secret', 'User'))['id'];
 
-        $adminDto = new CreateUserDto('admin@example.com', 'secret', 'Admin', role: 'admin');
-        $adminId = $service->create('admin', $adminDto);
-
-        $userDto = new CreateUserDto('user@example.com', 'secret', 'User');
-        $userId = $service->create('admin', $userDto);
-
-        $ok = $service->delete('admin', $adminId, $userId);
-        $this->assertTrue($ok);
+        $result = $this->service()->delete($admin, $userId);
+        $this->assertTrue($result['ok']);
+        $this->assertTrue(Jwt::isUserRevoked($userId, 0));
     }
 
-    /** @test */
-    public function find_by_id_excludes_password(): void
+    public function test_find_by_id_excludes_password(): void
     {
-        $service = new UserService();
-        $createDto = new CreateUserDto('test@example.com', 'secret', 'Test');
-        $id = $service->create('admin', $createDto);
+        $admin = $this->makeAdmin();
+        $id = (int) $this->service()->create($admin, new CreateUserDto('test@example.com', 'secret', 'Test'))['id'];
 
-        $user = $service->findById($id);
+        $user = $this->service()->findByIdForActor($admin, $id);
+        $this->assertNotNull($user);
         $this->assertArrayNotHasKey('password', $user);
-        $this->assertEquals('test@example.com', $user['email']);
+        $this->assertSame('test@example.com', $user['email']);
     }
 
-    /** @test */
-    public function admin_cannot_demote_themselves(): void
+    public function test_admin_cannot_demote_themselves(): void
     {
-        $service = new UserService();
-        $id = $service->create('admin', new CreateUserDto('admin@example.com', 'secret', 'Admin', role: 'admin'));
+        $admin = $this->makeAdmin();
+        $result = $this->service()->update($admin, $admin['id'], new UpdateUserDto(role: 'viewer'));
 
-        $ok = $service->update('admin', (int) $id, (int) $id, new UpdateUserDto(role: 'viewer'));
-
-        $this->assertFalse($ok);
-        $row = Database::queryOne('SELECT role FROM users WHERE id = ?', [$id]);
+        $this->assertFalse($result['ok']);
+        $this->assertSame('cannot_self_change_role', $result['error']);
+        $row = Database::queryOne('SELECT role FROM users WHERE id = ?', [$admin['id']]);
         $this->assertSame('admin', $row['role']);
     }
 
-    /** @test */
-    public function admin_cannot_deactivate_themselves(): void
+    public function test_admin_cannot_deactivate_themselves(): void
     {
-        $service = new UserService();
-        $id = $service->create('admin', new CreateUserDto('admin@example.com', 'secret', 'Admin', role: 'admin'));
+        $admin = $this->makeAdmin();
+        $result = $this->service()->update($admin, $admin['id'], new UpdateUserDto(isActive: false));
 
-        $ok = $service->update('admin', (int) $id, (int) $id, new UpdateUserDto(isActive: false));
-
-        $this->assertFalse($ok);
-        $row = Database::queryOne('SELECT is_active FROM users WHERE id = ?', [$id]);
+        $this->assertFalse($result['ok']);
+        $this->assertSame('cannot_self_deactivate', $result['error']);
+        $row = Database::queryOne('SELECT is_active FROM users WHERE id = ?', [$admin['id']]);
         $this->assertSame(1, (int) $row['is_active']);
     }
 
-    /** @test */
-    public function password_change_marks_the_users_older_tokens_revoked(): void
+    public function test_password_change_deactivation_and_role_change_revoke_tokens(): void
     {
-        $userId = 900001;
-        $this->pdo->exec(
-            "INSERT INTO users (id, email, password, name, role, is_active)
-             VALUES ($userId, 'target@example.com', 'hash', 'Target', 'editor', 1)"
-        );
-        $service = new UserService();
+        $admin = $this->makeAdmin();
 
-        $ok = $service->update('admin', 0, $userId, new UpdateUserDto(password: 'newpass'));
+        $u1 = 900101;
+        $u2 = 900102;
+        $u3 = 900103;
+        foreach ([$u1, $u2, $u3] as $uid) {
+            $this->pdo->exec(
+                "INSERT INTO users (id, email, password, name, role, is_active)
+                 VALUES ($uid, 't{$uid}@example.com', 'hash', 'Target', 'editor', 1)"
+            );
+        }
 
-        $this->assertTrue($ok);
-        $this->assertTrue(\App\Core\Jwt::isUserRevoked($userId, 0));
+        $this->assertTrue($this->service()->update($admin, $u1, new UpdateUserDto(password: 'newpass'))['ok']);
+        $this->assertTrue(Jwt::isUserRevoked($u1, 0));
+
+        $this->assertTrue($this->service()->update($admin, $u2, new UpdateUserDto(isActive: false))['ok']);
+        $this->assertTrue(Jwt::isUserRevoked($u2, 0));
+
+        $this->assertTrue($this->service()->update($admin, $u3, new UpdateUserDto(role: 'viewer'))['ok']);
+        $this->assertTrue(Jwt::isUserRevoked($u3, 0));
+    }
+
+    public function test_org_admin_cannot_self_elevate_to_admin_or_create_admin(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $actor = $this->orgAdminActor($org);
+
+        // Probe Case 1: self-elevate to admin blocked
+        $elevate = $this->service()->update($actor, $actor['id'], new UpdateUserDto(role: 'admin'));
+        $this->assertFalse($elevate['ok']);
+        $this->assertSame('forbidden_admin_role', $elevate['error']);
+        $row = Database::queryOne('SELECT role FROM users WHERE id = ?', [$actor['id']]);
+        $this->assertSame('editor', $row['role']);
+
+        // Creating an admin user blocked
+        $createAdmin = $this->service()->create($actor, new CreateUserDto('newadmin@example.com', 'secret123', 'New Admin', role: 'admin'));
+        $this->assertFalse($createAdmin['ok']);
+        $this->assertSame('forbidden_admin_role', $createAdmin['error']);
+    }
+
+    public function test_org_admin_can_self_edit_when_keeping_own_role(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $actor = $this->orgAdminActor($org);
+
+        // Probe Case 2: UserListPage submits role='editor' on self-edit
+        $selfEdit = $this->service()->update($actor, $actor['id'], new UpdateUserDto(name: 'Updated Name', role: 'editor', isActive: true));
+        $this->assertTrue($selfEdit['ok']);
+
+        $row = Database::queryOne('SELECT name, role FROM users WHERE id = ?', [$actor['id']]);
+        $this->assertSame('Updated Name', $row['name']);
+        $this->assertSame('editor', $row['role']);
+
+        // Changing own role to viewer is still blocked
+        $demoteSelf = $this->service()->update($actor, $actor['id'], new UpdateUserDto(role: 'viewer'));
+        $this->assertFalse($demoteSelf['ok']);
+        $this->assertSame('cannot_self_change_role', $demoteSelf['error']);
+    }
+
+    public function test_org_admin_cannot_view_mutate_or_delete_global_admin_or_other_org_users(): void
+    {
+        $orgA = $this->makeOrg(null, 0);
+        $childA = $this->makeOrg($orgA, 1);
+        $orgB = $this->makeOrg(null, 0);
+
+        $superAdmin = $this->makeAdmin();
+        $actor = $this->orgAdminActor($orgA);
+
+        $inSubtree = $this->makeUser('viewer');
+        $this->grant($inSubtree['id'], 'viewer', 'organization', $childA);
+
+        $inOtherOrg = $this->makeUser('viewer');
+        $this->grant($inOtherOrg['id'], 'viewer', 'organization', $orgB);
+
+        $unscopedUser = $this->makeUser('viewer');
+
+        // Probe Case 3: delete global admin blocked
+        $delSuper = $this->service()->delete($actor, $superAdmin['id']);
+        $this->assertFalse($delSuper['ok']);
+        $this->assertSame('forbidden', $delSuper['error']);
+        $this->assertNotNull(Database::queryOne('SELECT id FROM users WHERE id = ?', [$superAdmin['id']]));
+
+        // Update / show global admin blocked
+        $this->assertFalse($this->service()->update($actor, $superAdmin['id'], new UpdateUserDto(name: 'Hacked'))['ok']);
+        $this->assertNull($this->service()->findByIdForActor($actor, $superAdmin['id']));
+
+        // Other-org and unscoped users blocked
+        $this->assertFalse($this->service()->delete($actor, $inOtherOrg['id'])['ok']);
+        $this->assertFalse($this->service()->update($actor, $inOtherOrg['id'], new UpdateUserDto(name: 'X'))['ok']);
+        $this->assertNull($this->service()->findByIdForActor($actor, $inOtherOrg['id']));
+        $this->assertNull($this->service()->findByIdForActor($actor, $unscopedUser['id']));
+
+        // Creating a user anchors them to actor's org so they appear in scoped list
+        $created = $this->service()->create($actor, new CreateUserDto('sub@example.com', 'secret123', 'Sub User', role: 'editor'));
+        $this->assertTrue($created['ok']);
+        $createdId = (int) $created['id'];
+
+        $listed = $this->service()->list($actor);
+        $listedIds = array_map(static fn (array $u): int => (int) $u['id'], $listed['data']);
+        $this->assertContains($actor['id'], $listedIds);
+        $this->assertContains($inSubtree['id'], $listedIds);
+        $this->assertContains($createdId, $listedIds);
+        $this->assertNotContains($superAdmin['id'], $listedIds);
+        $this->assertNotContains($inOtherOrg['id'], $listedIds);
+        $this->assertNotContains($unscopedUser['id'], $listedIds);
+
+        // In-subtree user can be updated and deleted
+        $this->assertTrue($this->service()->update($actor, $inSubtree['id'], new UpdateUserDto(name: 'Sub Updated'))['ok']);
+        $this->assertTrue($this->service()->delete($actor, $createdId)['ok']);
     }
 }

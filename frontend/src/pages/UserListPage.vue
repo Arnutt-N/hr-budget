@@ -21,17 +21,24 @@ import ListEmptyState from '@/components/ListEmptyState.vue'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
 import type { User, UpdateUser } from '@/types/user'
 import { useUserList, useCreateUser, useUpdateUser, useDeleteUser } from '@/queries/useUsers'
+import { useAuthStore } from '@/stores/auth'
+import { useMyPermissions } from '@/queries/usePermissions'
 
 const toast = useToast()
 const confirmDelete = useDeleteConfirm()
 const router = useRouter()
+const auth = useAuthStore()
+const { data: myPermissions } = useMyPermissions()
 
 const { data: users, isLoading, isError, error } = useUserList()
 const createMutation = useCreateUser()
 const updateMutation = useUpdateUser()
 const deleteMutation = useDeleteUser()
 
-const roleOptions = ['admin', 'editor', 'viewer']
+const isSuperAdmin = computed(
+  () => auth.user?.role === 'admin' || myPermissions.value?.is_super_admin === true,
+)
+const roleOptions = computed(() => (isSuperAdmin.value ? ['admin', 'editor', 'viewer'] : ['editor', 'viewer']))
 
 const showDialog = ref(false)
 const editingId = ref<number | null>(null)
