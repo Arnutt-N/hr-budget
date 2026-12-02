@@ -206,14 +206,16 @@ final class UserService
             return ['ok' => true];
         }
 
+        $deactivated = $dto->isActive === false;
+        if ($dto->password !== null || $deactivated || $roleChanged) {
+            if (!$this->revokeSessions($id)) {
+                return ['ok' => false, 'error' => 'revoke_failed'];
+            }
+        }
+
         $ok = $this->repo->update($id, $updateData);
         if (!$ok) {
             return ['ok' => false, 'error' => 'update_failed'];
-        }
-
-        $deactivated = $dto->isActive === false;
-        if ($dto->password !== null || $deactivated || $roleChanged) {
-            Jwt::revokeUser($id);
         }
 
         return ['ok' => true];
@@ -244,11 +246,14 @@ final class UserService
             return ['ok' => false, 'error' => 'forbidden'];
         }
 
+        if (!$this->revokeSessions($targetId)) {
+            return ['ok' => false, 'error' => 'revoke_failed'];
+        }
+
         if (!$this->repo->delete($targetId)) {
             return ['ok' => false, 'error' => 'delete_failed'];
         }
 
-        Jwt::revokeUser($targetId);
         $this->resolver->clearCache();
         return ['ok' => true];
     }
@@ -324,5 +329,17 @@ final class UserService
             }
         }
         return true;
+    }
+
+    /** Revoke before the write so an unwritable store never leaves a live session behind. */
+    private function revokeSessions(int $userId): bool
+    {
+        try {
+            Jwt::revokeUser($userId);
+            return true;
+        } catch (\Throwable $e) {
+            error_log("[UserService::revokeSessions] {$e->getMessage()}");
+            return false;
+        }
     }
 }

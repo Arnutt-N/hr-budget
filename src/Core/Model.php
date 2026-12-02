@@ -28,6 +28,9 @@ class Model
 
     public static function all(array $columns = ['*']): array
     {
+        if ($columns === []) {
+            $columns = ['*'];
+        }
         $table = static::getTableName();
         $safe = array_map(static function (string $column): string {
             if ($column !== '*' && !preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $column)) {
@@ -79,7 +82,16 @@ class Model
     public static function update($id, array $data)
     {
         $table = static::getTableName();
-        return Database::update($table, $data, 'id = ?', [$id]);
+        $instance = new static();
+        if (!empty($instance->fillable)) {
+            $validData = array_intersect_key($data, array_flip($instance->fillable));
+        } else {
+            $validData = $data;
+        }
+        if ($validData === []) {
+            return 0;
+        }
+        return Database::update($table, $validData, 'id = ?', [$id]);
     }
     
     public static function destroy($id)

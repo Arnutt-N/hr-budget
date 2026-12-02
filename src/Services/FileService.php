@@ -64,10 +64,8 @@ final class FileService
         $relativePath = self::UPLOAD_BASE . '/' . $requestId;
         $fullPath = dirname(__DIR__, 2) . '/public/' . $relativePath;
 
-        if (!is_dir($fullPath)) {
-            if (!mkdir($fullPath, 0755, true)) {
-                return ['success' => false, 'error' => 'สร้างโฟลเดอร์ไม่สำเร็จ'];
-            }
+        if (!is_dir($fullPath) && !@mkdir($fullPath, 0755, true) && !is_dir($fullPath)) {
+            return ['success' => false, 'error' => 'สร้างโฟลเดอร์ไม่สำเร็จ'];
         }
 
         $storedName = bin2hex(random_bytes(16)) . '.' . $dto->extension;
@@ -190,11 +188,12 @@ final class FileService
         }
 
         $full = self::containedPath((string) $file['file_path']);
-        if ($full !== null && is_file($full)) {
+        $deleted = $this->repo->delete($id);
+        if ($deleted && $full !== null && is_file($full)) {
             unlink($full);
         }
 
-        return $this->repo->delete($id);
+        return $deleted;
     }
 
     /**
@@ -219,7 +218,9 @@ final class FileService
     {
         $finfo = finfo_open(FILEINFO_MIME_TYPE);
         $detected = $finfo !== false ? finfo_file($finfo, $tmpPath) : false;
-        finfo_close($finfo);
+        if ($finfo !== false) {
+            finfo_close($finfo);
+        }
 
         if ($detected !== false && $detected !== 'application/octet-stream') {
             return $detected;

@@ -45,9 +45,36 @@ final class ModelTest extends TestCase
         $this->expectException(\InvalidArgumentException::class);
         ProbeItemModel::all(['id; DROP TABLE probe_items']);
     }
+
+    public function test_all_with_empty_columns_defaults_to_wildcard(): void
+    {
+        $rows = ProbeItemModel::all([]);
+        $this->assertCount(2, $rows);
+    }
+
+    public function test_update_filters_by_fillable_and_binds_booleans_via_typed_execute(): void
+    {
+        $this->pdo->exec('CREATE TABLE probe_fillable (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, is_active INTEGER NOT NULL DEFAULT 1, secret TEXT NOT NULL DEFAULT "keep")');
+        $id = Database::insert('probe_fillable', ['name' => 'init', 'is_active' => true, 'secret' => 'keep']);
+
+        $affected = ProbeFillableModel::update($id, ['name' => 'next', 'is_active' => false, 'secret' => 'hacked']);
+
+        $this->assertSame(1, $affected);
+        $row = Database::queryOne('SELECT name, is_active, secret FROM probe_fillable WHERE id = ?', [$id]);
+        $this->assertSame('next', $row['name']);
+        $this->assertSame(0, (int) $row['is_active']);
+        $this->assertSame('keep', $row['secret']);
+        $this->assertSame(0, ProbeFillableModel::update($id, ['secret' => 'ignored']));
+    }
 }
 
 final class ProbeItemModel extends Model
 {
     protected $table = 'probe_items';
+}
+
+final class ProbeFillableModel extends Model
+{
+    protected $table = 'probe_fillable';
+    protected $fillable = ['name', 'is_active'];
 }

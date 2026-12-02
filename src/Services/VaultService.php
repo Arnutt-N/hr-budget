@@ -75,20 +75,27 @@ final class VaultService
         }
 
         $created = 0;
-        foreach ($this->folders->topLevelCategories() as $cat) {
-            $categoryId = (int) $cat['id'];
-            if ($this->folders->findRootByCategory($fiscalYear, $categoryId) !== null) {
-                continue;
-            }
+        Database::beginTransaction();
+        try {
+            foreach ($this->folders->topLevelCategories() as $cat) {
+                $categoryId = (int) $cat['id'];
+                if ($this->folders->findRootByCategory($fiscalYear, $categoryId) !== null) {
+                    continue;
+                }
 
-            $this->folders->create([
-                'name' => $cat['name_th'],
-                'fiscal_year' => $fiscalYear,
-                'budget_category_id' => $categoryId,
-                'is_system' => 1,
-                'created_by' => $userId,
-            ]);
-            $created++;
+                $this->folders->create([
+                    'name' => $cat['name_th'],
+                    'fiscal_year' => $fiscalYear,
+                    'budget_category_id' => $categoryId,
+                    'is_system' => 1,
+                    'created_by' => $userId,
+                ]);
+                $created++;
+            }
+            Database::commit();
+        } catch (\Throwable $e) {
+            Database::rollback();
+            throw $e;
         }
 
         return ['success' => true, 'created' => $created];
@@ -146,33 +153,37 @@ final class VaultService
             return ['success' => false, 'error' => 'ไม่พบโฟลเดอร์', 'status' => 404];
         }
 
-        $nodes = $this->folders->findSubtreeNodes($id);
-        $folderIds = [];
-
-        // A system folder anywhere in the subtree blocks the whole delete;
-        // checking only the root would let a user-created parent take the
-        // system scaffold with it.
-        foreach ($nodes as $node) {
-            if ($node['is_system'] !== 0) {
-                return ['success' => false, 'error' => 'ไม่สามารถลบโฟลเดอร์ระบบได้', 'status' => 422];
-            }
-            $folderIds[] = $node['id'];
-        }
-
-        // Collect blob paths but delete the DB rows first inside a transaction;
-        // only unlink after commit so a failed delete cannot destroy files
-        // while their rows survive.
+        // Discover subtree and blobs inside the transaction, then delete DB rows
+        // before unlinking blobs so concurrent uploads cannot leave orphaned files.
         $blobs = [];
-        foreach ($this->files->findByFolderIds($folderIds) as $file) {
-            $full = $this->containedPath((string) $file['file_path']);
-            if ($full !== null && is_file($full)) {
-                $blobs[] = $full;
-            }
-        }
-
         Database::beginTransaction();
         try {
-            $this->folders->delete($id);
+            $nodes = $this->folders->findSubtreeNodes($id);
+            $folderIds = [];
+
+            // A system folder anywhere in the subtree blocks the whole delete;
+            // checking only the root would let a user-created parent take the
+            // system scaffold with it.
+            foreach ($nodes as $node) {
+                if ($node['is_system'] !== 0) {
+                    Database::rollback();
+                    return ['success' => false, 'error' => 'ไม่สามารถลบโฟลเดอร์ระบบได้', 'status' => 422];
+                }
+                $folderIds[] = $node['id'];
+            }
+
+            foreach ($this->files->findByFolderIds($folderIds) as $file) {
+                $full = $this->containedPath((string) $file['file_path']);
+                if ($full !== null && is_file($full)) {
+                    $blobs[] = $full;
+                }
+            }
+
+            $deleted = $this->folders->delete($id);
+            if ($deleted === 0) {
+                Database::rollback();
+                return ['success' => false, 'error' => 'ไม่พบโฟลเดอร์', 'status' => 404];
+            }
             Database::commit();
         } catch (\Throwable $e) {
             Database::rollback();
@@ -206,7 +217,7 @@ final class VaultService
         // Storage path derived from the integer folder id only (traversal-proof).
         $relativePath = self::UPLOAD_BASE . '/' . $folderId;
         $fullDir = dirname(__DIR__, 2) . '/public/' . str_replace('/', DIRECTORY_SEPARATOR, $relativePath);
-        if (!is_dir($fullDir) && !mkdir($fullDir, 0755, true)) {
+        if (!is_dir($fullDir) && !@mkdir($fullDir, 0755, true) && !is_dir($fullDir)) {
             return ['success' => false, 'error' => 'สร้างโฟลเดอร์จัดเก็บไม่สำเร็จ', 'status' => 500];
         }
 

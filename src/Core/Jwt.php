@@ -25,10 +25,12 @@ final class Jwt
     public static function issue(int $userId, array $claims = []): string
     {
         $cfg = self::config();
-        $now = time();
+        $nowMs = (int) floor(microtime(true) * 1000);
+        $now = intdiv($nowMs, 1000);
         $payload = array_merge([
             'iss' => $_ENV['APP_URL'] ?? 'hr_budget',
             'iat' => $now,
+            'iat_ms' => $nowMs,
             'exp' => $now + $cfg['jwt_ttl'],
             'sub' => (string) $userId,
             'jti' => bin2hex(random_bytes(16)),
@@ -64,7 +66,12 @@ final class Jwt
             }
             if (
                 isset($payload['sub'], $payload['iat'])
-                && self::isUserRevoked((int) $payload['sub'], (int) $payload['iat'])
+                && self::isUserRevoked(
+                    (int) $payload['sub'],
+                    (int) $payload['iat'],
+                    null,
+                    isset($payload['iat_ms']) ? (int) $payload['iat_ms'] : null,
+                )
             ) {
                 error_log('[jwt] token superseded by password change or deactivation');
                 return null;
@@ -123,33 +130,43 @@ final class Jwt
     }
 
     /**
-     * Revoke every token minted before $before for a user, so a password
-     * reset or deactivation cannot be outlived by an already-issued cookie.
+     * Revoke every token minted before $before (unix seconds, default now) for a
+     * user, so a password reset or deactivation cannot be outlived by an
+     * already-issued cookie. The cutoff is stored in milliseconds so a token
+     * issued right after the revocation is not caught by it.
      */
     public static function revokeUser(int $userId, int $before = 0, ?string $dir = null): void
     {
-        $cutoff = $before > 0 ? $before : time();
+        $cutoffMs = $before > 0 ? $before * 1000 : (int) floor(microtime(true) * 1000);
         $path = self::userRevokePath($userId, $dir);
-        @file_put_contents($path, (string) $cutoff, LOCK_EX);
+        $ok = @file_put_contents($path, (string) $cutoffMs, LOCK_EX);
+        if ($ok === false) {
+            throw new \RuntimeException('JWT revocation store is not writable: ' . dirname($path));
+        }
     }
 
     /**
-     * True when the user's tokens were invalidated at/after this token's
-     * issued-at. Markers are garbage-collected once their own TTL elapses.
+     * True when the user's tokens were invalidated at or after this token's
+     * issue time. A token without iat_ms falls back to the start of its iat
+     * second, which errs toward revoking. Markers are garbage-collected once
+     * their own TTL elapses.
      */
-    public static function isUserRevoked(int $userId, int $iat, ?string $dir = null): bool
+    public static function isUserRevoked(int $userId, int $iat, ?string $dir = null, ?int $iatMs = null): bool
     {
         $path = self::userRevokePath($userId, $dir);
         if (!is_file($path)) {
             return false;
         }
-        $cutoff = (int) @file_get_contents($path);
+        $cutoffMs = (int) @file_get_contents($path);
+        if ($cutoffMs > 0 && $cutoffMs < 100_000_000_000) {
+            $cutoffMs *= 1000;
+        }
         $ttl = (int) (self::config()['jwt_ttl'] ?? 86400);
-        if ($cutoff > 0 && time() >= $cutoff + $ttl + 300) {
+        if ($cutoffMs > 0 && time() >= intdiv($cutoffMs, 1000) + $ttl + 300) {
             @unlink($path);
             return false;
         }
-        return $iat <= $cutoff;
+        return ($iatMs ?? $iat * 1000) <= $cutoffMs;
     }
 
     public static function isRevoked(string $jti, ?string $dir = null): bool
