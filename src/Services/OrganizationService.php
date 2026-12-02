@@ -148,8 +148,6 @@ final class OrganizationService
             }
             $parent = $this->repo->findById($dto->parentId);
             if ($parent === null) {
-                // A nonexistent parent must be rejected, not silently
-                // rewritten into a level-0 root.
                 return false;
             }
             $updateData['parent_id'] = $dto->parentId;
@@ -213,16 +211,11 @@ final class OrganizationService
         return false;
     }
 
-    public function delete(string $role, int $id): bool
+    public function delete(string $role, int $id): void
     {
-        if ($role !== 'admin') {
-            return false;
+        if ($role !== 'admin' || !$this->repo->delete($id)) {
+            throw new \RuntimeException('ไม่พบหน่วยงาน');
         }
-
-        $deleted = $this->repo->delete($id);
-        if ($deleted) {
-            $this->resolver->clearCache();
-        }
-        return $deleted;
+        $this->resolver->clearCache();
     }
 }

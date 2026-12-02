@@ -420,6 +420,23 @@ final class VaultServiceTest extends TestCase
     }
 
     /** @test */
+    public function initialize_year_creates_one_root_per_category_under_a_unique_constraint(): void
+    {
+        $this->seedCategories();
+        $this->pdo->exec('CREATE UNIQUE INDEX uq_vault_system_root ON folders (fiscal_year, budget_category_id, CASE WHEN is_system = 1 AND parent_id IS NULL THEN 1 ELSE NULL END)');
+
+        try {
+            $this->service()->initializeYear(2569, 1, 'admin');
+            $this->pdo->exec("INSERT INTO folders (name, fiscal_year, budget_category_id, is_system, created_by) VALUES ('ซ้ำ', 2569, 2, 1, 1)");
+            $this->fail('expected unique constraint to reject a second root');
+        } catch (\PDOException) {
+            // expected
+        }
+
+        $this->assertCount(2, Database::query("SELECT id FROM folders WHERE fiscal_year = 2569 AND parent_id IS NULL"));
+    }
+
+    /** @test */
     public function initialize_year_is_idempotent(): void
     {
         $this->seedCategories();
@@ -505,5 +522,36 @@ final class VaultServiceTest extends TestCase
         $this->assertTrue($result['success']);
         $this->assertFileDoesNotExist($fullRoot);
         $this->assertFileDoesNotExist($fullChild);
+    }
+
+    /** @test */
+    public function delete_folder_removes_a_blob_written_after_the_snapshot(): void
+    {
+        $svc = $this->service();
+        $folder = $svc->createFolder(new CreateFolderDto(name: 'victim', fiscalYear: 2569), 1, 'admin');
+        $id = (int) $folder['folder']['id'];
+        $stored = 'late-' . bin2hex(random_bytes(4)) . '.pdf';
+        $full = null;
+
+        $relative = 'uploads/test-tmp/vault/' . $stored;
+        $this->pdo->sqliteCreateFunction('late_blob', function () use (&$full, $relative, $id): int {
+            $full = dirname(__DIR__, 3) . '/public/' . $relative;
+            if (!is_dir(dirname($full))) mkdir(dirname($full), 0755, true);
+            file_put_contents($full, 'late upload');
+            $this->tempPaths[] = $full;
+            Database::insert('files', [
+                'folder_id' => $id, 'request_id' => null, 'original_name' => 'late.pdf',
+                'stored_name' => basename($relative), 'file_path' => $relative,
+                'file_type' => 'pdf', 'file_size' => 100, 'uploaded_by' => 1,
+            ]);
+            return 0;
+        });
+        $this->pdo->exec('CREATE TRIGGER late_upload AFTER DELETE ON folders BEGIN SELECT late_blob(); END');
+
+        $result = $svc->deleteFolder($id, 'admin');
+
+        $this->assertTrue($result['success']);
+        $this->assertNotNull($full);
+        $this->assertFileDoesNotExist($full);
     }
 }

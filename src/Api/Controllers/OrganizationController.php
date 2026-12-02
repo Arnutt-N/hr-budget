@@ -93,17 +93,7 @@ final class OrganizationController
                 return;
             }
 
-            if ($this->service->findById((int) $id) === null) {
-                ApiResponse::notFound('ไม่พบหน่วยงาน');
-                return;
-            }
-
-            $ok = $this->service->update($user['role'] ?? 'viewer', (int) $id, $dto);
-            if (!$ok) {
-                ApiResponse::error('ไม่สามารถแก้ไขหน่วยงานได้', 422);
-                return;
-            }
-
+            $this->service->update($user['role'] ?? 'viewer', (int) $id, $dto);
             $item = $this->service->findById((int) $id);
             ApiResponse::ok($item);
         } catch (\Throwable $e) {
@@ -121,16 +111,7 @@ final class OrganizationController
         }
 
         try {
-            if ($this->service->findById((int) $id) === null) {
-                ApiResponse::notFound('ไม่พบหน่วยงาน');
-                return;
-            }
-
-            $ok = $this->service->delete($user['role'] ?? 'viewer', (int) $id);
-            if (!$ok) {
-                ApiResponse::error('ไม่สามารถลบหน่วยงานได้', 422);
-                return;
-            }
+            $this->service->delete($user['role'] ?? 'viewer', (int) $id);
             ApiResponse::noContent();
         } catch (\Throwable $e) {
             error_log("[OrganizationController::delete] {$e->getMessage()}");

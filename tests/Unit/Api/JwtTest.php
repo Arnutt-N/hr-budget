@@ -132,6 +132,31 @@ class JwtTest extends TestCase
         }
     }
 
+    /** @test */
+    public function gc_normalizes_millisecond_and_legacy_second_user_markers(): void
+    {
+        $dir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'jwt_gc_units_' . bin2hex(random_bytes(4));
+        mkdir($dir);
+        try {
+            $expiredMs = (time() - 100000) * 1000;
+            $liveMs = time() * 1000;
+            file_put_contents($dir . '/expired_ms.user', (string) $expiredMs);
+            file_put_contents($dir . '/live_ms.user', (string) $liveMs);
+            file_put_contents($dir . '/expired_seconds.user', (string) (time() - 100000));
+
+            Jwt::gcRevoked($dir);
+
+            $this->assertFileDoesNotExist($dir . '/expired_ms.user');
+            $this->assertFileDoesNotExist($dir . '/expired_seconds.user');
+            $this->assertFileExists($dir . '/live_ms.user');
+        } finally {
+            foreach (glob($dir . '/*') ?: [] as $file) {
+                @unlink($file);
+            }
+            @rmdir($dir);
+        }
+    }
+
     /**
      * Force the next Jwt::config() rebuild to pick up $_ENV['JWT_SECRET'],
      * expect the safety assertion to throw, then restore everything.

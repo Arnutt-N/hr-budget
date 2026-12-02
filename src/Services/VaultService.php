@@ -83,14 +83,20 @@ final class VaultService
                     continue;
                 }
 
-                $this->folders->create([
-                    'name' => $cat['name_th'],
-                    'fiscal_year' => $fiscalYear,
-                    'budget_category_id' => $categoryId,
-                    'is_system' => 1,
-                    'created_by' => $userId,
-                ]);
-                $created++;
+                try {
+                    $this->folders->create([
+                        'name' => $cat['name_th'],
+                        'fiscal_year' => $fiscalYear,
+                        'budget_category_id' => $categoryId,
+                        'is_system' => 1,
+                        'created_by' => $userId,
+                    ]);
+                    $created++;
+                } catch (\PDOException $e) {
+                    if ($this->folders->findRootByCategory($fiscalYear, $categoryId) === null) {
+                        throw $e;
+                    }
+                }
             }
             Database::commit();
         } catch (\Throwable $e) {
@@ -153,17 +159,11 @@ final class VaultService
             return ['success' => false, 'error' => 'ไม่พบโฟลเดอร์', 'status' => 404];
         }
 
-        // Discover subtree and blobs inside the transaction, then delete DB rows
-        // before unlinking blobs so concurrent uploads cannot leave orphaned files.
-        $blobs = [];
         Database::beginTransaction();
         try {
             $nodes = $this->folders->findSubtreeNodes($id);
             $folderIds = [];
 
-            // A system folder anywhere in the subtree blocks the whole delete;
-            // checking only the root would let a user-created parent take the
-            // system scaffold with it.
             foreach ($nodes as $node) {
                 if ($node['is_system'] !== 0) {
                     Database::rollback();
@@ -172,26 +172,22 @@ final class VaultService
                 $folderIds[] = $node['id'];
             }
 
-            foreach ($this->files->findByFolderIds($folderIds) as $file) {
-                $full = $this->containedPath((string) $file['file_path']);
-                if ($full !== null && is_file($full)) {
-                    $blobs[] = $full;
-                }
-            }
-
+            $blobs = $this->files->deleteByFolderIds($folderIds);
             $deleted = $this->folders->delete($id);
             if ($deleted === 0) {
                 Database::rollback();
                 return ['success' => false, 'error' => 'ไม่พบโฟลเดอร์', 'status' => 404];
             }
+            $blobs = [...$blobs, ...$this->files->findOrphanedPaths()];
             Database::commit();
         } catch (\Throwable $e) {
             Database::rollback();
             throw $e;
         }
 
-        foreach ($blobs as $full) {
-            if (is_file($full)) {
+        foreach ($blobs as $webPath) {
+            $full = FileService::containedPath($webPath);
+            if ($full !== null && is_file($full)) {
                 unlink($full);
             }
         }
@@ -236,7 +232,7 @@ final class VaultService
                 'file_type' => $dto->extension,
                 'file_size' => $dto->size,
                 // Detect from the MOVED file (the tmp file no longer exists post-move).
-                'mime_type' => $this->detectMimeType($destination, $dto->extension),
+                'mime_type' => FileService::detectMimeType($destination, $dto->extension),
                 'description' => $dto->description ?? null,
                 'uploaded_by' => $userId,
             ]);
@@ -272,7 +268,7 @@ final class VaultService
             return ['success' => false, 'error' => 'ลบไฟล์ไม่สำเร็จ', 'status' => 500];
         }
 
-        $full = $this->containedPath((string) $file['file_path']);
+        $full = FileService::containedPath((string) $file['file_path']);
         if ($full !== null && is_file($full)) {
             unlink($full);
         }
@@ -288,7 +284,7 @@ final class VaultService
             return null;
         }
 
-        $full = $this->containedPath((string) $file['file_path']);
+        $full = FileService::containedPath((string) $file['file_path']);
         if ($full === null || !is_file($full)) {
             return null;
         }
@@ -346,45 +342,4 @@ final class VaultService
         }, $nodes);
     }
 
-    /** Resolve a stored web path and ensure it stays under public/. */
-    private function containedPath(string $webPath): ?string
-    {
-        $osPath = str_replace('/', DIRECTORY_SEPARATOR, $webPath);
-        $real = realpath(dirname(__DIR__, 2) . '/public/' . $osPath);
-        $root = realpath(dirname(__DIR__, 2) . '/public');
-
-        if ($real === false || $root === false || !str_starts_with($real, $root . DIRECTORY_SEPARATOR)) {
-            return null;
-        }
-
-        return $real;
-    }
-
-    private function detectMimeType(string $path, string $extension): string
-    {
-        $finfo = finfo_open(FILEINFO_MIME_TYPE);
-        $detected = $finfo !== false ? finfo_file($finfo, $path) : false;
-        if ($finfo !== false) {
-            finfo_close($finfo);
-        }
-
-        if ($detected !== false && $detected !== 'application/octet-stream') {
-            return $detected;
-        }
-
-        $mimeMap = [
-            'pdf' => 'application/pdf',
-            'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'xls' => 'application/vnd.ms-excel',
-            'csv' => 'text/csv',
-            'doc' => 'application/msword',
-            'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-            'png' => 'image/png',
-            'jpg' => 'image/jpeg',
-            'jpeg' => 'image/jpeg',
-            'gif' => 'image/gif',
-        ];
-
-        return $mimeMap[$extension] ?? 'application/octet-stream';
-    }
 }

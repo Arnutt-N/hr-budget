@@ -157,10 +157,7 @@ final class Jwt
         if (!is_file($path)) {
             return false;
         }
-        $cutoffMs = (int) @file_get_contents($path);
-        if ($cutoffMs > 0 && $cutoffMs < 100_000_000_000) {
-            $cutoffMs *= 1000;
-        }
+        $cutoffMs = self::cutoffMs((int) @file_get_contents($path));
         $ttl = (int) (self::config()['jwt_ttl'] ?? 86400);
         if ($cutoffMs > 0 && time() >= intdiv($cutoffMs, 1000) + $ttl + 300) {
             @unlink($path);
@@ -223,11 +220,16 @@ final class Jwt
 
         $ttl = (int) (self::config()['jwt_ttl'] ?? 86400);
         foreach (glob($base . DIRECTORY_SEPARATOR . '*.user') ?: [] as $file) {
-            $cutoff = (int) @file_get_contents($file);
-            if ($cutoff > 0 && $now >= $cutoff + $ttl + 300) {
+            $cutoff = self::cutoffMs((int) @file_get_contents($file));
+            if ($cutoff > 0 && $now >= intdiv($cutoff, 1000) + $ttl + 300) {
                 @unlink($file);
             }
         }
+    }
+
+    private static function cutoffMs(int $cutoff): int
+    {
+        return $cutoff > 0 && $cutoff < 100_000_000_000 ? $cutoff * 1000 : $cutoff;
     }
 
     /**
