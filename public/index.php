@@ -26,8 +26,8 @@ $dotenv->safeLoad();
 
 // Define base URL for the application.
 // Derive the base path from the running script's directory so the app works
-// under ANY subdirectory (Laragon /hr_budget/public, Plesk /hr-budget, …) or at
-// the document root — never hardcode a single deployment path. Mirrors
+// under ANY subdirectory (Laragon /hr_budget/public, Plesk /hr-budget, ...) or at
+// the document root; never hardcode a single deployment path. Mirrors
 // View::baseUrl() so links built either way agree. HTTP_HOST is client-supplied,
 // so accept only a hostname / bracketed IPv6 with an optional port; anything
 // else falls back to localhost instead of poisoning redirects or cookie hosts.
@@ -64,13 +64,6 @@ $__needsSession = !str_contains($__requestPath, '/api/')
     || str_contains($__requestPath, '/auth/thaid/');
 if ($__needsSession) {
     \App\Core\Auth::init();
-}
-
-// Release the PHP session file lock for API requests that don't mutate
-// $_SESSION (everything except ThaID OAuth endpoints) so concurrent SPA
-// requests don't serialize behind each other.
-if ($__needsSession && str_contains($__requestPath, '/api/') && session_status() === PHP_SESSION_ACTIVE) {
-    session_write_close();
 }
 
 // Apply baseline security headers to non-API (HTML / SPA) responses.
