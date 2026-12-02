@@ -7,6 +7,7 @@ import ListEmptyState from '@/components/ListEmptyState.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import { useFiscalCodeReportYears, useFiscalCodeReports } from '@/queries/fiscalCodeReports'
+import { numberFormats } from '@/lib/chart'
 
 const yearsQuery = useFiscalCodeReportYears()
 const selectedYear = ref<number | undefined>(undefined)
@@ -32,8 +33,7 @@ const yearSelectOptions = computed(() =>
 
 const { sections } = useFiscalCodeReports(selectedYear)
 
-const countFmt = new Intl.NumberFormat('th-TH')
-const bahtFmt = new Intl.NumberFormat('th-TH', { style: 'currency', currency: 'THB' })
+const { baht: bahtFmt, count: countFmt } = numberFormats
 </script>
 
 <template>

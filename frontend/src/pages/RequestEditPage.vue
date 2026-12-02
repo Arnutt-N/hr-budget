@@ -6,7 +6,7 @@ import { useConfirm } from 'primevue/useconfirm'
 import Select from 'primevue/select'
 import { useRoute, useRouter } from 'vue-router'
 import { useBudgetRequest, useUpdateBudgetRequest } from '@/queries/useBudgetRequests'
-import { fiscalYearLabel, useFiscalYearList } from '@/queries/useFiscalYears'
+import { useFiscalYearList, useFiscalYearOptions } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
 import PageHeader from '@/components/PageHeader.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
@@ -21,6 +21,7 @@ const requestId = computed(() => Number(route.params.id))
 const requestQuery = useBudgetRequest(requestId)
 const updateMut = useUpdateBudgetRequest()
 const { data: fiscalYears } = useFiscalYearList()
+const fiscalYearOptions = useFiscalYearOptions()
 const { data: organizations } = useOrganizationList()
 
 const requestTitle = ref('')
@@ -149,19 +150,19 @@ async function handleSave() {
               class="w-full rounded bg-dark-card border border-dark-border text-dark-text px-3 py-2 text-sm focus:border-primary-500 focus:outline-none"
             />
           </FormField>
-          <FormField id="req-fiscal-year" label="ปีงบประมาณ">
+          <FormField id="req-fiscal-year" labelled-by label="ปีงบประมาณ">
             <Select
-              inputId="req-fiscal-year"
+              aria-labelledby="req-fiscal-year-label"
               v-model="fiscalYear"
-              :options="(fiscalYears ?? []).map((fy) => ({ label: fiscalYearLabel(fy), value: fy.year }))"
+              :options="fiscalYearOptions"
               optionLabel="label"
               optionValue="value"
               class="w-full"
             />
           </FormField>
-          <FormField id="req-org" label="หน่วยงาน">
+          <FormField id="req-org" labelled-by label="หน่วยงาน">
             <Select
-              inputId="req-org"
+              aria-labelledby="req-org-label"
               v-model="orgId"
               :options="[{ id: null, name_th: '-- เลือกหน่วยงาน --' }, ...(organizations ?? [])]"
               optionLabel="name_th"

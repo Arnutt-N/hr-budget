@@ -13,7 +13,8 @@ import {
 } from '@/api/vault'
 import { requireData, requireOk } from '@/composables/useApi'
 
-const VAULT_KEY = ['vault'] as const
+const FOLDERS_KEY = ['vault', 'folders'] as const
+const FILES_KEY = ['vault', 'files'] as const
 
 export function useVaultYears() {
   return useQuery({
@@ -59,7 +60,7 @@ export function useCreateFolder() {
       requireOk(res, 'สร้างโฟลเดอร์ไม่สำเร็จ')
       return res.data
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: VAULT_KEY }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: FOLDERS_KEY }),
   })
 }
 
@@ -70,7 +71,7 @@ export function useInitializeVaultYear() {
       const res = await initializeVaultYear(year)
       return requireData(res, 'สร้างโครงสร้างโฟลเดอร์ไม่สำเร็จ')
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: VAULT_KEY }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: FOLDERS_KEY }),
   })
 }
 
@@ -81,7 +82,7 @@ export function useDeleteFolder() {
       const res = await deleteFolder(id)
       requireOk(res, 'ลบโฟลเดอร์ไม่สำเร็จ')
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: VAULT_KEY }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: FOLDERS_KEY }),
   })
 }
 
@@ -92,7 +93,10 @@ export function useUploadVaultFile() {
       const res = await uploadVaultFile(vars.folderId, vars.file)
       return requireData(res, 'อัปโหลดไม่สำเร็จ')
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: VAULT_KEY }),
+    onSuccess: (_data, vars) => {
+      void qc.invalidateQueries({ queryKey: [...FILES_KEY, vars.folderId] })
+      void qc.invalidateQueries({ queryKey: FOLDERS_KEY })
+    },
   })
 }
 
@@ -103,6 +107,9 @@ export function useDeleteVaultFile() {
       const res = await deleteVaultFile(id)
       requireOk(res, 'ลบไฟล์ไม่สำเร็จ')
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: VAULT_KEY }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: FILES_KEY })
+      void qc.invalidateQueries({ queryKey: FOLDERS_KEY })
+    },
   })
 }

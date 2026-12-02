@@ -12,7 +12,7 @@ import {
   useDisbursementRecord,
   useExpenseStructure,
 } from '@/queries/useDisbursements'
-import { fiscalYearLabel, useFiscalYearList } from '@/queries/useFiscalYears'
+import { useFiscalYearList, useFiscalYearOptions } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
 import { useAuthStore } from '@/stores/auth'
 import { useDisbursementWizard } from '@/stores/disbursementWizard'
@@ -41,6 +41,7 @@ function reloadPage(): void {
 
 // ---- Reference data ----
 const { data: fiscalYears } = useFiscalYearList()
+const fiscalYearOptions = useFiscalYearOptions()
 const { data: organizations } = useOrganizationList()
 const { data: expenseTree } = useExpenseStructure()
 
@@ -338,10 +339,10 @@ const AMOUNT_FIELDS: { key: keyof Omit<SaveTrackingItem, 'expense_item_id'>; lab
       <section v-if="wizard.step === 1" class="space-y-4">
         <h2 class="text-lg font-semibold text-white">ขั้นที่ 1 – เลือกหน่วยงาน ปีงบ และเดือน</h2>
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <FormField id="wiz-org" label="หน่วยงาน">
+          <FormField id="wiz-org" labelled-by label="หน่วยงาน">
             <Select
               v-if="isAdmin"
-              inputId="wiz-org"
+              aria-labelledby="wiz-org-label"
               v-model="orgId"
               :options="[{ id: null, name_th: '-- เลือกหน่วยงาน --' }, ...(organizations ?? [])]"
               optionLabel="name_th"
@@ -352,19 +353,19 @@ const AMOUNT_FIELDS: { key: keyof Omit<SaveTrackingItem, 'expense_item_id'>; lab
               หน่วยงานของคุณ (กำหนดอัตโนมัติ)
             </p>
           </FormField>
-          <FormField id="wiz-fiscal-year" label="ปีงบประมาณ">
+          <FormField id="wiz-fiscal-year" labelled-by label="ปีงบประมาณ">
             <Select
-              inputId="wiz-fiscal-year"
+              aria-labelledby="wiz-fiscal-year-label"
               v-model="fiscalYear"
-              :options="(fiscalYears ?? []).map((fy) => ({ label: fiscalYearLabel(fy), value: fy.year }))"
+              :options="fiscalYearOptions"
               optionLabel="label"
               optionValue="value"
               class="w-full"
             />
           </FormField>
-          <FormField id="wiz-month" label="เดือน">
+          <FormField id="wiz-month" labelled-by label="เดือน">
             <Select
-              inputId="wiz-month"
+              aria-labelledby="wiz-month-label"
               v-model="recordMonth"
               :options="[{ label: '-- เลือกเดือน --', value: 0 }, ...MONTH_OPTIONS]"
               optionLabel="label"

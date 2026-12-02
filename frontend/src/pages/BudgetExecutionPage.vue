@@ -13,6 +13,7 @@ import { executionExportUrl } from '@/api/budgetExecution'
 import { useOrganizationList } from '@/queries/useOrganizations'
 import { useSelectedFiscalYear } from '@/queries/useFiscalYears'
 import type { ExecutionProject } from '@/types/budget-execution'
+import { numberFormats } from '@/lib/chart'
 
 const { current: currentFiscalYear, selected: selectedYear } = useSelectedFiscalYear()
 const selectedOrg = ref<number | null>(null)
@@ -34,8 +35,7 @@ const orgOptions = computed(() => [
   ...(orgQuery.data.value ?? []).map((o) => ({ label: o.name_th, value: o.id })),
 ])
 
-const baht = new Intl.NumberFormat('th-TH', { style: 'currency', currency: 'THB' })
-const num = new Intl.NumberFormat('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const { baht, bahtPlain: num } = numberFormats
 
 const stats = computed(() => reportQuery.data.value?.stats)
 const projects = computed<ExecutionProject[]>(() => reportQuery.data.value?.projects ?? [])

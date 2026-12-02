@@ -18,8 +18,8 @@ vi.mock('@/queries/useBudgetRequests', () => ({
   useSubmitBudgetRequest: () => ({ mutateAsync: submitMock, isPending: ref(false) }),
 }))
 vi.mock('@/queries/useFiscalYears', () => ({
-  fiscalYearLabel: (fy: { year: number }) => `ปีงบ ${fy.year}`,
   useFiscalYearList: () => ({ data: ref([{ id: 1, year: 2569, is_current: true }]) }),
+  useFiscalYearOptions: () => ref([{ label: 'ปีงบ 2569', value: 2569 }]),
 }))
 vi.mock('@/queries/useOrganizations', () => ({
   useOrganizationList: () => ({ data: ref([]) }),

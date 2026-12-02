@@ -2,21 +2,13 @@
 import { computed } from 'vue'
 import { Bar } from 'vue-chartjs'
 import { FileText, CheckCircle2, Percent, Inbox } from '@lucide/vue'
-import {
-  Chart as ChartJS,
-  CategoryScale,
-  LinearScale,
-  BarElement,
-  Tooltip,
-  Legend,
-} from 'chart.js'
+
 import type { ChartData, ChartOptions, TooltipItem } from 'chart.js'
 import StatCard from '@/components/StatCard.vue'
 import { usePrefersReducedMotion } from '@/composables/usePrefersReducedMotion'
+import { baht, bahtPlain, compact } from '@/lib/chart'
 import { formatApprovalRate } from '@/lib/approvalRate'
 import type { RequestApprovalReport } from '@/types/analytics'
-
-ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip, Legend)
 
 interface Props {
   report: RequestApprovalReport
@@ -26,9 +18,6 @@ const props = withDefaults(defineProps<Props>(), {
   title: 'คำขอ vs อนุมัติ ตามหน่วยงาน',
 })
 
-const baht = new Intl.NumberFormat('th-TH', { style: 'currency', currency: 'THB' })
-const bahtPlain = new Intl.NumberFormat('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-const compact = new Intl.NumberFormat('th-TH', { notation: 'compact', maximumFractionDigits: 1 })
 
 const reduced = usePrefersReducedMotion()
 
