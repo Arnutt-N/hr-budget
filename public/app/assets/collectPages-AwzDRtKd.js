@@ -1,0 +1,1 @@
+async function p(a,c,n,t=3){const e=[...a],s=[];for(let o=2;o<=c;o+=1)s.push(o);for(let o=0;o<s.length;o+=t){const l=await Promise.all(s.slice(o,o+t).map(n));for(const r of l)e.push(...r)}return e}export{p as c};

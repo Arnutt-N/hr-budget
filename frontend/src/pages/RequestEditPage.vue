@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue'
 import { useToast } from 'primevue/usetoast'
 const toast = useToast()
 import { useConfirm } from 'primevue/useconfirm'
+import Select from 'primevue/select'
 import { useRoute, useRouter } from 'vue-router'
 import { useBudgetRequest, useUpdateBudgetRequest } from '@/queries/useBudgetRequests'
 import { fiscalYearLabel, useFiscalYearList } from '@/queries/useFiscalYears'
@@ -149,27 +150,24 @@ async function handleSave() {
             />
           </FormField>
           <FormField id="req-fiscal-year" label="ปีงบประมาณ">
-            <select
-              id="req-fiscal-year"
-              v-model.number="fiscalYear"
-              class="w-full rounded bg-dark-card border border-dark-border text-dark-text px-3 py-2 text-sm focus:border-primary-500 focus:outline-none"
-            >
-              <option v-for="fy in fiscalYears ?? []" :key="fy.id" :value="fy.year">
-                {{ fiscalYearLabel(fy) }}
-              </option>
-            </select>
+            <Select
+              inputId="req-fiscal-year"
+              v-model="fiscalYear"
+              :options="(fiscalYears ?? []).map((fy) => ({ label: fiscalYearLabel(fy), value: fy.year }))"
+              optionLabel="label"
+              optionValue="value"
+              class="w-full"
+            />
           </FormField>
           <FormField id="req-org" label="หน่วยงาน">
-            <select
-              id="req-org"
+            <Select
+              inputId="req-org"
               v-model="orgId"
-              class="w-full rounded bg-dark-card border border-dark-border text-dark-text px-3 py-2 text-sm focus:border-primary-500 focus:outline-none"
-            >
-              <option :value="null">-- เลือกหน่วยงาน --</option>
-              <option v-for="org in organizations ?? []" :key="org.id" :value="org.id">
-                {{ org.name_th }}
-              </option>
-            </select>
+              :options="[{ id: null, name_th: '-- เลือกหน่วยงาน --' }, ...(organizations ?? [])]"
+              optionLabel="name_th"
+              optionValue="id"
+              class="w-full"
+            />
           </FormField>
         </div>
 

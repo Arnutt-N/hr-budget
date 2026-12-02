@@ -1,1 +1,0 @@
-import{f as t}from"./primevue-DneAq2Eq.js";function c(){const e=t();return function(r){e.require({header:"ยืนยันการลบ",acceptLabel:"ลบ",rejectLabel:"ยกเลิก",acceptClass:"p-button-danger",...r})}}export{c as u};

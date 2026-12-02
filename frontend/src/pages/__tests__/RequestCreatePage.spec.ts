@@ -35,7 +35,7 @@ describe('RequestCreatePage submit-once (double-submit regression)', () => {
   test('one user submit creates exactly one request', async () => {
     // Arrange
     const wrapper = mount(RequestCreatePage, {
-      global: { stubs: { 'router-link': true } },
+      global: { stubs: { 'router-link': true, Select: true } },
     })
     await wrapper.find('#req-title').setValue('คำขอทดสอบ')
     await wrapper.find('input[aria-label="แถว 1 ชื่อรายการ"]').setValue('ครุภัณฑ์')

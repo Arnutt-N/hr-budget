@@ -48,6 +48,11 @@ node_dir=$(cd "$(dirname "$node_bin")" && pwd)
 unset ComSpec
 system32=$(cygpath -w /c/Windows/System32 2>/dev/null || printf 'C:/Windows/System32')
 
+if git ls-files --error-unmatch frontend/.env.production >/dev/null 2>&1; then
+  echo "frontend/.env.production must never be tracked; remove it from git." >&2
+  exit 1
+fi
+
 # Fast check for UTF-8 replacement character (U+FFFD) mojibake in source trees.
 if command -v "$php_bin" >/dev/null 2>&1; then
   (cd "$root" && "$php_bin" -r '

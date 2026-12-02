@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
 import { useConfirm } from 'primevue/useconfirm'
+import Select from 'primevue/select'
 import {
   useCreateSession,
   useCreateRecord,
@@ -338,41 +339,38 @@ const AMOUNT_FIELDS: { key: keyof Omit<SaveTrackingItem, 'expense_item_id'>; lab
         <h2 class="text-lg font-semibold text-white">ขั้นที่ 1 – เลือกหน่วยงาน ปีงบ และเดือน</h2>
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <FormField id="wiz-org" label="หน่วยงาน">
-            <select
+            <Select
               v-if="isAdmin"
-              id="wiz-org"
+              inputId="wiz-org"
               v-model="orgId"
-              class="w-full rounded bg-dark-card border border-dark-border text-dark-text px-3 py-2 text-sm focus:border-primary-500 focus:outline-none"
-            >
-              <option :value="null">-- เลือกหน่วยงาน --</option>
-              <option v-for="org in organizations ?? []" :key="org.id" :value="org.id">
-                {{ org.name_th }}
-              </option>
-            </select>
+              :options="[{ id: null, name_th: '-- เลือกหน่วยงาน --' }, ...(organizations ?? [])]"
+              optionLabel="name_th"
+              optionValue="id"
+              class="w-full"
+            />
             <p v-else class="rounded bg-dark-bg px-3 py-2 text-sm text-dark-muted">
               หน่วยงานของคุณ (กำหนดอัตโนมัติ)
             </p>
           </FormField>
           <FormField id="wiz-fiscal-year" label="ปีงบประมาณ">
-            <select
-              id="wiz-fiscal-year"
-              v-model.number="fiscalYear"
-              class="w-full rounded bg-dark-card border border-dark-border text-dark-text px-3 py-2 text-sm focus:border-primary-500 focus:outline-none"
-            >
-              <option v-for="fy in fiscalYears ?? []" :key="fy.id" :value="fy.year">
-                {{ fiscalYearLabel(fy) }}
-              </option>
-            </select>
+            <Select
+              inputId="wiz-fiscal-year"
+              v-model="fiscalYear"
+              :options="(fiscalYears ?? []).map((fy) => ({ label: fiscalYearLabel(fy), value: fy.year }))"
+              optionLabel="label"
+              optionValue="value"
+              class="w-full"
+            />
           </FormField>
           <FormField id="wiz-month" label="เดือน">
-            <select
-              id="wiz-month"
-              v-model.number="recordMonth"
-              class="w-full rounded bg-dark-card border border-dark-border text-dark-text px-3 py-2 text-sm focus:border-primary-500 focus:outline-none"
-            >
-              <option :value="0">-- เลือกเดือน --</option>
-              <option v-for="m in MONTH_OPTIONS" :key="m.value" :value="m.value">{{ m.label }}</option>
-            </select>
+            <Select
+              inputId="wiz-month"
+              v-model="recordMonth"
+              :options="[{ label: '-- เลือกเดือน --', value: 0 }, ...MONTH_OPTIONS]"
+              optionLabel="label"
+              optionValue="value"
+              class="w-full"
+            />
           </FormField>
         </div>
         <div class="flex justify-end gap-3 border-t border-dark-border pt-4">

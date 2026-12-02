@@ -53,15 +53,16 @@ if ($__debug) {
 // Apply CORS middleware for /api/* requests (must run BEFORE Auth::init
 // because Auth starts a session and sends Set-Cookie which complicates preflight).
 $__requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?? '';
-if (str_contains($__requestPath, '/api/')) {
+$__isApiRequest = str_contains($__requestPath, '/api/') || str_ends_with(rtrim($__requestPath, '/'), '/api');
+if ($__isApiRequest) {
     \App\Api\Middleware\CorsMiddleware::apply();
 }
 
 // Initialize authentication. Stateless API calls need no PHP session: skipping
 // init avoids a disk session lock and a PHPSESSID round trip on every request.
-// ThaID OAuth keeps session state between its two legs.
-$__needsSession = !str_contains($__requestPath, '/api/')
-    || str_contains($__requestPath, '/auth/thaid/');
+// ThaID OAuth login/callback/flash keep session state, while /status stays stateless.
+$__needsSession = !$__isApiRequest
+    || (str_contains($__requestPath, '/auth/thaid/') && !str_ends_with(rtrim($__requestPath, '/'), '/auth/thaid/status'));
 if ($__needsSession) {
     \App\Core\Auth::init();
 }
@@ -69,7 +70,7 @@ if ($__needsSession) {
 // Apply baseline security headers to non-API (HTML / SPA) responses.
 // API responses are owned by CorsMiddleware (applied above) and stay
 // header-clean here so CORS/preflight behavior is unchanged.
-if (!str_contains($__requestPath, '/api/')) {
+if (!$__isApiRequest) {
     \App\Core\SecurityHeaders::applyBaseline();
 }
 

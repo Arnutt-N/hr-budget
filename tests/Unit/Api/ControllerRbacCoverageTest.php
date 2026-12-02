@@ -118,15 +118,23 @@ final class ControllerRbacCoverageTest extends TestCase
 
     private function methodCallsResolverCan(string $methodSource): bool
     {
-        $tokens = token_get_all("<?php\n" . $methodSource);
+        $tokens = array_values(array_filter(
+            token_get_all("<?php\n" . $methodSource),
+            static fn ($token): bool => !is_array($token) || !in_array($token[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)
+        ));
         $count = count($tokens);
-        for ($i = 0; $i < $count - 2; $i++) {
+        for ($i = 0; $i < $count - 4; $i++) {
             $t0 = $tokens[$i];
             $t1 = $tokens[$i + 1];
             $t2 = $tokens[$i + 2];
-            if (is_array($t0) && $t0[0] === T_OBJECT_OPERATOR
-                && is_array($t1) && $t1[0] === T_STRING && $t1[1] === 'can'
-                && $t2 === '('
+            $t3 = $tokens[$i + 3];
+            $t4 = $tokens[$i + 4];
+            if (is_array($t0) && $t0[0] === T_VARIABLE && $t0[1] === '$this'
+                && is_array($t1) && $t1[0] === T_OBJECT_OPERATOR
+                && is_array($t2) && $t2[0] === T_STRING && in_array($t2[1], ['resolver', 'scopeResolver'], true)
+                && is_array($t3) && $t3[0] === T_OBJECT_OPERATOR
+                && is_array($t4) && $t4[0] === T_STRING && $t4[1] === 'can'
+                && ($tokens[$i + 5] ?? null) === '('
             ) {
                 return true;
             }

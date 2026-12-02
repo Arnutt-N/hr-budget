@@ -341,7 +341,7 @@ supported surface.
 
 - **No migration framework.** Files in `database/migrations/` are hand-written SQL applied via
   the runners in that directory (`run_migrations.bat` / `run_migrations.sh`, shell out to
-  `mysql` CLI). Range currently `001`–`093`.
+  `mysql` CLI). Range currently `001`–`098`.
 - **Number collisions exist:** `022_*` (two files), `023_*` (two files), `024_*` (two files).
   Several numbers are skipped (`005`, `006`, `020`, `030`, `039`, `042–049`, `055–059`).
   **Check the directory before adding a new one, don't just increment the highest existing number.**
@@ -396,7 +396,7 @@ project-level agent/command/skill overrides, defaults apply.
 
 **ชั้นที่ 2, ล็อกที่ระบบ:** `.env`, `.env.*`, `credentials*`, keys ทั้งหมดอยู่ใน
 `.gitignore` แล้ว (ตรวจด้วย `git check-ignore`); `config/database.php` อ่าน `$_ENV`
-อย่างเดียวจึง track ได้; ห้ามฝัง secret ในโค้ด, รับผ่าน env เสมอ; creds ใน repo
+อย่างเดียวและถูก ignore ไว้; ห้ามฝัง secret ในโค้ด, รับผ่าน env เสมอ; creds ใน repo
 (`admin@moj.go.th`, `test@hr.local` ฯลฯ) เป็น fixture สำหรับ dev/test เท่านั้น
 ห้ามใช้ซ้ำ production
 

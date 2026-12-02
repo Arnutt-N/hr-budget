@@ -87,6 +87,27 @@ final class FrontControllerSessionTest extends TestCase
         $this->assertTrue($result['body']['success'] ?? false);
     }
 
+    public function test_thaid_status_skips_session_init(): void
+    {
+        $indexPath = dirname(__DIR__, 3) . '/public/index.php';
+        $dispatch = $this->runPhpSnippet(sprintf(
+            '$_SERVER["REQUEST_URI"] = "/api/v1/auth/thaid/status";
+            $_SERVER["REQUEST_METHOD"] = "GET";
+            ob_start();
+            register_shutdown_function(function () {
+                $body = ob_get_clean();
+                echo json_encode(["status" => session_status(), "body" => json_decode((string) $body, true)]);
+            });
+            require %s;',
+            var_export($indexPath, true)
+        ));
+
+        $result = json_decode($dispatch, true);
+        $this->assertIsArray($result, 'Front controller output: ' . $dispatch);
+        $this->assertSame(PHP_SESSION_NONE, $result['status']);
+        $this->assertTrue($result['body']['success'] ?? false);
+    }
+
     public function test_thaid_callback_error_persists_flash_error_across_requests(): void
     {
         $sessionId = $this->runPhpSnippet(

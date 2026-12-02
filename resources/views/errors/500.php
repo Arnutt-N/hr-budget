@@ -22,8 +22,8 @@
         
         <?php if (!empty($exception) && ($_ENV['APP_DEBUG'] ?? false) === 'true'): ?>
         <div class="text-left bg-slate-900 p-4 rounded-lg mb-8 overflow-auto max-h-60 border border-slate-700">
-            <p class="text-red-400 font-mono text-sm font-bold mb-2"><?= get_class($exception) ?>: <?= $exception->getMessage() ?></p>
-            <pre class="text-xs text-slate-500 font-mono"><?= $exception->getTraceAsString() ?></pre>
+            <p class="text-red-400 font-mono text-sm font-bold mb-2"><?= \App\Core\View::e(get_class($exception)) ?>: <?= \App\Core\View::e($exception->getMessage()) ?></p>
+            <pre class="text-xs text-slate-500 font-mono"><?= \App\Core\View::e($exception->getTraceAsString()) ?></pre>
         </div>
         <?php endif; ?>
 
