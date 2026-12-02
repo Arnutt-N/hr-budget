@@ -67,7 +67,6 @@ final class RateLimiter
         }
     }
 
-    /** Delete counter files whose window has already expired. */
     public static function gc(?string $dir = null): void
     {
         $base = $dir ?? (sys_get_temp_dir() . DIRECTORY_SEPARATOR . self::DEFAULT_DIR);

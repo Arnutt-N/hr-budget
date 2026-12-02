@@ -49,22 +49,24 @@ const isCurrent = (path: string): boolean => route.path.replace(/\/$/, '') === p
 const { data: myPermissions } = useMyPermissions()
 // Delegated RBAC: role.manage / user.manage holders (e.g. org_admin) see the
 // management section without the legacy global admin role.
+const isSuperAdmin = computed(
+  () => auth.user?.role === 'admin' || myPermissions.value?.is_super_admin === true,
+)
 const canManage = computed(
   () =>
-    auth.user?.role === 'admin' ||
-    myPermissions.value?.is_super_admin === true ||
+    isSuperAdmin.value ||
     (myPermissions.value?.permissions.includes('role.manage') ?? false) ||
     (myPermissions.value?.permissions.includes('user.manage') ?? false),
 )
 const canManageUsers = computed(
-  () => auth.user?.role === 'admin' || (myPermissions.value?.permissions.includes('user.manage') ?? false),
+  () => isSuperAdmin.value || (myPermissions.value?.permissions.includes('user.manage') ?? false),
 )
 const canManageRoles = computed(
-  () => auth.user?.role === 'admin' || (myPermissions.value?.permissions.includes('role.manage') ?? false),
+  () => isSuperAdmin.value || (myPermissions.value?.permissions.includes('role.manage') ?? false),
 )
 
-// User hydration happens in the router guard (auth.bootstrap) — by the time
-// this layout renders, auth.user is already resolved.
+// User hydration happens in the router guard (auth.bootstrap), so auth.user
+// is already resolved by the time this layout renders.
 
 const sidebarOpen = ref(false) // mobile drawer
 useEscapeClose(sidebarOpen, () => (sidebarOpen.value = false))
@@ -96,7 +98,7 @@ onBeforeUnmount(() => sidebarEl.value?.removeEventListener('keydown', onDrawerKe
 
 const pageTitle = computed(() => (route.meta.title as string | undefined) ?? 'HR Budget')
 
-// DB-defined current fiscal year (is_current) — one source for every page.
+// DB-defined current fiscal year (is_current), one source for every page.
 const currentFiscalYear = useCurrentFiscalYear()
 
 const userInitial = computed(() => (auth.user?.name ?? 'U').charAt(0).toUpperCase())
@@ -182,7 +184,7 @@ async function onLogout(): Promise<void> {
             จัดการ
           </div>
 
-          <template v-if="auth.user?.role === 'admin'">
+          <template v-if="isSuperAdmin">
           <RouterLink to="/fiscal-years" class="nav-link" :aria-current="isCurrent('/fiscal-years') ? 'page' : undefined" @click="sidebarOpen = false">
             <Calendar aria-hidden="true" class="h-5 w-5" />
             <span class="ml-3">ปีงบประมาณ</span>
@@ -208,7 +210,7 @@ async function onLogout(): Promise<void> {
             <span class="ml-3">ประเภทรายจ่าย</span>
           </RouterLink>
 
-          <!-- Phase 9 — อัตรากำลังและงบบุคลากร -->
+          <!-- Phase 9: อัตรากำลังและงบบุคลากร -->
           <RouterLink to="/positions" class="nav-link" :aria-current="isCurrent('/positions') ? 'page' : undefined" @click="sidebarOpen = false">
             <UserRound aria-hidden="true" class="h-5 w-5" />
             <span class="ml-3">อัตรากำลัง</span>

@@ -134,7 +134,6 @@ final class BudgetExecutionController
             $rowNum++;
         }
 
-        // Apply formats/borders once to the whole range instead of per row.
         $lastRow = $rowNum - 1;
         if ($lastRow >= 2) {
             $sheet->getStyle("D2:K{$lastRow}")->getNumberFormat()->setFormatCode('#,##0.00');

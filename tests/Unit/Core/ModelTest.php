@@ -17,9 +17,10 @@ final class ModelTest extends TestCase
     {
         $this->pdo = new PDO('sqlite::memory:');
         $this->pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $this->pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
         Database::setInstance($this->pdo);
-        $this->pdo->exec('CREATE TABLE widgets (id INTEGER PRIMARY KEY, name TEXT)');
-        $this->pdo->exec("INSERT INTO widgets (id, name) VALUES (1, 'one')");
+        $this->pdo->exec('CREATE TABLE probe_items (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)');
+        $this->pdo->exec("INSERT INTO probe_items (name) VALUES ('alpha'), ('beta')");
     }
 
     protected function tearDown(): void
@@ -27,29 +28,26 @@ final class ModelTest extends TestCase
         Database::resetInstance();
     }
 
-    private function model(): Model
+    public function test_all_with_default_columns_returns_all_rows(): void
     {
-        return new class extends Model {
-            protected $table = 'widgets';
-        };
+        $rows = ProbeItemModel::all();
+
+        $this->assertCount(2, $rows);
+        $this->assertSame('alpha', $rows[0]['name']);
+        $this->assertSame('beta', $rows[1]['name']);
     }
 
-    public function test_all_returns_requested_columns(): void
+    public function test_all_allows_explicit_column_list_and_rejects_unsafe_names(): void
     {
-        $rows = $this->model()::all(['id', 'name']);
-
-        $this->assertCount(1, $rows);
-        $this->assertSame(1, (int) $rows[0]['id']);
-        $this->assertSame('one', $rows[0]['name']);
-    }
-
-    public function test_all_rejects_expression_columns_before_hitting_sql(): void
-    {
-        $this->pdo->exec('DROP TABLE widgets');
+        $rows = ProbeItemModel::all(['name']);
+        $this->assertSame([['name' => 'alpha'], ['name' => 'beta']], $rows);
 
         $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('Invalid column name: 1+1 AS injected');
-
-        $this->model()::all(['id', '1+1 AS injected']);
+        ProbeItemModel::all(['id; DROP TABLE probe_items']);
     }
+}
+
+final class ProbeItemModel extends Model
+{
+    protected $table = 'probe_items';
 }
