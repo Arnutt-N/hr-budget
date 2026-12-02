@@ -97,4 +97,20 @@ final class RoleServiceTest extends RbacSqliteTestCase
         $this->assertSame('forbidden_permissions', $service->update($actor, $orgAdminId, new UpdateRoleDto(nameTh: 'X'))['error']);
         $this->assertSame('forbidden_permissions', $service->delete($actor, $orgAdminId)['error']);
     }
+
+    public function test_delete_refuses_a_role_that_still_has_grants(): void
+    {
+        $admin = $this->makeAdmin();
+        $org = $this->makeOrg(null, 0);
+        $member = $this->makeUser('viewer');
+        $this->grant($member['id'], 'budget_editor', 'organization', $org);
+        $roleId = $this->roleId('budget_editor');
+
+        $blocked = (new RoleService())->delete($admin, $roleId);
+        $this->assertSame('role_in_use', $blocked['error']);
+
+        $this->pdo->exec('DELETE FROM user_access_grants');
+        $this->assertTrue((new RoleService())->delete($admin, $roleId)['ok']);
+        $this->assertSame('not_found', (new RoleService())->delete($admin, $roleId)['error']);
+    }
 }

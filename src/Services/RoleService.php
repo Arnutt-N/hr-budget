@@ -174,11 +174,16 @@ final class RoleService
             }
         }
 
-        $deleted = $this->roles->delete($id);
-        if ($deleted) {
-            $this->resolver->clearCache();
+        if ($this->roles->countGrants($id) > 0) {
+            return ['ok' => false, 'error' => 'role_in_use'];
         }
-        return ['ok' => $deleted];
+
+        $deleted = $this->roles->delete($id);
+        if (!$deleted) {
+            return ['ok' => false, 'error' => 'not_found'];
+        }
+        $this->resolver->clearCache();
+        return ['ok' => true];
     }
 
     /** @return array<int,array> the fixed permission catalogue */

@@ -101,7 +101,13 @@ final class RoleController
             ApiResponse::forbidden('ไม่มีสิทธิ์จัดการบทบาท');
             return;
         }
-        $result = $this->service->delete($user, (int) $id);
+        try {
+            $result = $this->service->delete($user, (int) $id);
+        } catch (\Throwable $e) {
+            error_log('[RoleController::delete] ' . $e->getMessage());
+            ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);
+            return;
+        }
         if (!$result['ok']) {
             $this->mapError($result['error'] ?? '');
             return;
@@ -118,6 +124,9 @@ final class RoleController
             case 'forbidden':
             case 'forbidden_permissions':
                 ApiResponse::forbidden('ไม่มีสิทธิ์จัดการสิทธิ์นอกเหนือจากที่ตนถือ');
+                return;
+            case 'role_in_use':
+                ApiResponse::error('บทบาทนี้ยังมีผู้ใช้ที่ถูกมอบสิทธิ์อยู่ ต้องถอนสิทธิ์ก่อนลบ', 409);
                 return;
             case 'duplicate_code':
                 ApiResponse::error('มีรหัสบทบาทนี้อยู่แล้ว', 422);

@@ -8,11 +8,12 @@ use App\Core\Database;
 
 class UserRepository
 {
+    private const SAFE_COLUMNS = 'id, email, name, role, is_active, department, created_at, updated_at, last_login_at';
+
     public function findAll(int $limit = 100, int $offset = 0): array
     {
         return Database::query(
-            "SELECT id, email, name, role, is_active, department, created_at, updated_at, last_login_at
-             FROM users ORDER BY id LIMIT ? OFFSET ?",
+            "SELECT " . self::SAFE_COLUMNS . " FROM users ORDER BY id LIMIT ? OFFSET ?",
             [$limit, $offset]
         );
     }
@@ -23,31 +24,19 @@ class UserRepository
         return (int) ($result[0]['total'] ?? 0);
     }
 
-    public function findAllNonAdmin(int $limit = 100, int $offset = 0): array
-    {
-        return Database::query(
-            "SELECT id, email, name, role, is_active, department, created_at, updated_at, last_login_at
-             FROM users WHERE role != 'admin' ORDER BY id LIMIT ? OFFSET ?",
-            [$limit, $offset]
-        );
-    }
-
-    public function countNonAdmin(): int
-    {
-        $result = Database::query("SELECT COUNT(*) as total FROM users WHERE role != 'admin'");
-        return (int) ($result[0]['total'] ?? 0);
-    }
-
     /**
-     * List non-admin users within the given organization subtree (plus the actor).
-     * Users holding grants outside $orgIds are excluded so one org_admin cannot
-     * view or tamper with multi-org / global users.
+     * Non-admin users the actor can manage. $orgIds is the actor's user.manage
+     * organization subtree, or null for an all-organization reach. A user is
+     * listed only when every active grant sits inside $orgIds and no active grant
+     * carries a system role or a permission outside $actorPerms, so the list
+     * never shows a user that show/update/delete would then refuse.
      *
-     * @param array<int,int> $orgIds
+     * @param array<int,int>|null $orgIds
+     * @param array<int,string> $actorPerms
      */
-    public function findAllForScope(array $orgIds, int $actorId, int $limit = 100, int $offset = 0): array
+    public function findManageable(?array $orgIds, int $actorId, array $actorPerms, int $limit = 100, int $offset = 0): array
     {
-        [$whereSql, $params] = $this->scopeWhere($orgIds, $actorId);
+        [$whereSql, $params] = $this->manageableWhere($orgIds, $actorId, $actorPerms);
         $params[] = $limit;
         $params[] = $offset;
         return Database::query(
@@ -59,20 +48,48 @@ class UserRepository
         );
     }
 
-    /** @param array<int,int> $orgIds */
-    public function countForScope(array $orgIds, int $actorId): int
+    /**
+     * @param array<int,int>|null $orgIds
+     * @param array<int,string> $actorPerms
+     */
+    public function countManageable(?array $orgIds, int $actorId, array $actorPerms): int
     {
-        [$whereSql, $params] = $this->scopeWhere($orgIds, $actorId);
+        [$whereSql, $params] = $this->manageableWhere($orgIds, $actorId, $actorPerms);
         $result = Database::query("SELECT COUNT(*) as total FROM users u WHERE {$whereSql}", $params);
         return (int) ($result[0]['total'] ?? 0);
     }
 
     /**
-     * @param array<int,int> $orgIds
-     * @return array{0:string,1:array<int,int>}
+     * @param array<int,int>|null $orgIds
+     * @param array<int,string> $actorPerms
+     * @return array{0:string,1:array<int,int|string>}
      */
-    private function scopeWhere(array $orgIds, int $actorId): array
+    private function manageableWhere(?array $orgIds, int $actorId, array $actorPerms): array
     {
+        $actorPerms = array_values(array_unique($actorPerms));
+        $permPlaceholders = $actorPerms === [] ? null : implode(',', array_fill(0, count($actorPerms), '?'));
+        $outsidePerm = $permPlaceholders === null ? 'p4.code IS NOT NULL' : "p4.code NOT IN ({$permPlaceholders})";
+
+        $guards = "NOT EXISTS (
+                    SELECT 1 FROM user_access_grants g3
+                    JOIN roles r3 ON r3.id = g3.role_id AND r3.is_active = 1
+                    WHERE g3.user_id = u.id AND g3.is_active = 1 AND r3.is_system = 1
+                )
+                AND NOT EXISTS (
+                    SELECT 1 FROM user_access_grants g4
+                    JOIN roles r4 ON r4.id = g4.role_id AND r4.is_active = 1
+                    JOIN role_permissions rp4 ON rp4.role_id = r4.id
+                    JOIN permissions p4 ON p4.id = rp4.permission_id
+                    WHERE g4.user_id = u.id AND g4.is_active = 1 AND {$outsidePerm}
+                )";
+
+        if ($orgIds === null) {
+            return [
+                "u.role != 'admin' AND (u.id = ? OR ({$guards}))",
+                array_merge([$actorId], $actorPerms),
+            ];
+        }
+
         $orgIds = array_values(array_unique(array_map('intval', $orgIds)));
         if ($orgIds === []) {
             return ["u.role != 'admin' AND u.id = ?", [$actorId]];
@@ -84,30 +101,31 @@ class UserRepository
             OR (
                 EXISTS (
                     SELECT 1 FROM user_access_grants g
-                    WHERE g.user_id = u.id AND g.scope_type = 'organization' AND g.scope_ref_id IN ({$placeholders})
+                    JOIN roles r ON r.id = g.role_id AND r.is_active = 1
+                    WHERE g.user_id = u.id AND g.is_active = 1
+                      AND g.scope_type = 'organization' AND g.scope_ref_id IN ({$placeholders})
                 )
                 AND NOT EXISTS (
                     SELECT 1 FROM user_access_grants g2
-                    WHERE g2.user_id = u.id AND (g2.scope_type != 'organization' OR g2.scope_ref_id IS NULL OR g2.scope_ref_id NOT IN ({$placeholders}))
+                    JOIN roles r2 ON r2.id = g2.role_id AND r2.is_active = 1
+                    WHERE g2.user_id = u.id AND g2.is_active = 1
+                      AND (g2.scope_type != 'organization' OR g2.scope_ref_id IS NULL OR g2.scope_ref_id NOT IN ({$placeholders}))
                 )
+                AND {$guards}
             )
         )";
-        return [$sql, array_merge([$actorId], $orgIds, $orgIds)];
+        return [$sql, array_merge([$actorId], $orgIds, $orgIds, $actorPerms)];
     }
 
     public function findById(int $id): ?array
     {
-        $row = Database::queryOne("SELECT * FROM users WHERE id = ?", [$id]);
-        if ($row !== null) {
-            unset($row['password']);
-        }
-        return $row;
+        return Database::queryOne("SELECT " . self::SAFE_COLUMNS . " FROM users WHERE id = ?", [$id]);
     }
 
     public function findByEmail(string $email): ?array
     {
         return Database::queryOne(
-            "SELECT id, email, name, role, is_active, department, created_at, updated_at, last_login_at FROM users WHERE email = ?",
+            "SELECT " . self::SAFE_COLUMNS . " FROM users WHERE email = ?",
             [$email]
         );
     }

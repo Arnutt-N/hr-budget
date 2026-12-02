@@ -178,7 +178,7 @@ function onDelete(role: Role): void {
   // Custom header/copy overrides the shared delete-confirm defaults via spread
   confirmDelete({
     header: 'ยืนยันลบบทบาท',
-    message: `ลบบทบาท "${role.name_th}" อย่างถาวร? ผู้ใช้ที่ถูกมอบบทบาทนี้จะถูกถอนสิทธิ์`,
+    message: `ลบบทบาท "${role.name_th}" อย่างถาวร? ต้องถอนสิทธิ์ผู้ใช้ที่ถูกมอบบทบาทนี้ออกก่อน`,
     accept: async () => {
       try {
         await deleteMutation.mutateAsync(role.id)

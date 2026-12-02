@@ -37,7 +37,8 @@ abstract class RbacSqliteTestCase extends TestCase
             "CREATE TABLE organizations (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 code TEXT, name_th TEXT, org_type TEXT,
-                parent_id INTEGER, level INTEGER DEFAULT 0, is_active INTEGER DEFAULT 1
+                parent_id INTEGER, level INTEGER DEFAULT 0, is_active INTEGER DEFAULT 1,
+                sort_order INTEGER DEFAULT 0, abbreviation TEXT, region TEXT
              );
              CREATE TABLE users (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -74,9 +74,9 @@ final class BudgetRequestService
     /**
      * Create a new budget request with items (atomic).
      */
-    public function create(int $userId, CreateBudgetRequestDto $dto): ?int
+    public function create(int $userId, CreateBudgetRequestDto $dto, string $role = 'staff'): ?int
     {
-        if (!$this->canWriteOrg($userId, 'staff', $dto->orgId)) {
+        if (!$this->canWriteOrg($userId, $role, $dto->orgId)) {
             return null;
         }
 

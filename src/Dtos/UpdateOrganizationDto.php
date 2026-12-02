@@ -16,6 +16,7 @@ final class UpdateOrganizationDto
         public readonly ?string $region = null,
         public readonly ?int $parentId = null,
         public readonly ?bool $isActive = null,
+        public readonly bool $hasParentId = false,
     ) {}
 
     /** @return array<string,string> */
@@ -57,6 +58,7 @@ final class UpdateOrganizationDto
             region: $raw['region'] ?? null,
             parentId: array_key_exists('parent_id', $raw) ? ($raw['parent_id'] !== null ? (int) $raw['parent_id'] : null) : null,
             isActive: array_key_exists('is_active', $raw) ? (bool) $raw['is_active'] : null,
+            hasParentId: array_key_exists('parent_id', $raw),
         );
     }
 }

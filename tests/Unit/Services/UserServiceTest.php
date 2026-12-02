@@ -335,4 +335,77 @@ final class UserServiceTest extends RbacSqliteTestCase
         $this->assertSame('anchor_role_unavailable', $res['error']);
         $this->assertNull(Database::queryOne("SELECT id FROM users WHERE email = 'orphan@example.com'"));
     }
+
+    public function test_user_with_only_an_inactive_grant_is_not_listed_or_manageable(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $actor = $this->orgAdminActor($org);
+        $stale = $this->makeUser('viewer');
+        Database::insert('user_access_grants', [
+            'user_id' => $stale['id'], 'role_id' => $this->roleId('viewer'),
+            'scope_type' => 'organization', 'scope_ref_id' => $org, 'is_active' => 0,
+        ]);
+
+        $ids = array_map('intval', array_column($this->service()->list($actor)['data'], 'id'));
+        $this->assertNotContains($stale['id'], $ids);
+        $this->assertNull($this->service()->findByIdForActor($actor, $stale['id']));
+    }
+
+    public function test_inactive_grant_in_another_org_does_not_hide_an_active_member(): void
+    {
+        $orgA = $this->makeOrg(null, 0);
+        $orgB = $this->makeOrg(null, 0);
+        $actor = $this->orgAdminActor($orgA);
+        $member = $this->makeUser('viewer');
+        $this->grant($member['id'], 'viewer', 'organization', $orgA);
+        Database::insert('user_access_grants', [
+            'user_id' => $member['id'], 'role_id' => $this->roleId('viewer'),
+            'scope_type' => 'organization', 'scope_ref_id' => $orgB, 'is_active' => 0,
+        ]);
+
+        $page = $this->service()->list($actor);
+        $this->assertContains($member['id'], array_map('intval', array_column($page['data'], 'id')));
+        $this->assertNotNull($this->service()->findByIdForActor($actor, $member['id']));
+    }
+
+    public function test_unmanageable_privileged_colleague_is_absent_from_list_and_total(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $actor = $this->orgAdminActor($org);
+        $colleague = $this->makeUser('editor');
+        $this->grant($colleague['id'], 'org_admin', 'organization', $org);
+        $this->grant($colleague['id'], 'super_admin', 'organization', $org);
+
+        $page = $this->service()->list($actor);
+
+        $this->assertNotContains($colleague['id'], array_map('intval', array_column($page['data'], 'id')));
+        $this->assertSame(1, $page['meta']['total']);
+        $this->assertNull($this->service()->findByIdForActor($actor, $colleague['id']));
+    }
+
+    public function test_viewer_org_admin_can_edit_an_editor_without_changing_the_role(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $actor = $this->makeUser('viewer');
+        $this->grant($actor['id'], 'org_admin', 'organization', $org);
+        $editor = $this->makeUser('editor');
+        $this->grant($editor['id'], 'viewer', 'organization', $org);
+
+        $res = $this->service()->update($actor, $editor['id'], new UpdateUserDto(name: 'Renamed', role: 'editor'));
+
+        $this->assertTrue($res['ok']);
+        $this->assertSame('Renamed', Database::queryOne('SELECT name FROM users WHERE id = ?', [$editor['id']])['name']);
+    }
+
+    public function test_find_by_id_returns_only_safe_columns(): void
+    {
+        $user = $this->makeUser('viewer');
+
+        $row = $this->service()->findById($user['id']);
+
+        $this->assertSame(
+            ['id', 'email', 'name', 'role', 'is_active', 'department', 'created_at', 'updated_at', 'last_login_at'],
+            array_values(array_filter(array_keys($row), 'is_string'))
+        );
+    }
 }

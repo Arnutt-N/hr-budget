@@ -172,6 +172,33 @@ final class AccessScopeResolver
         return array_map(static fn ($r) => (int) $r['id'], $rows);
     }
 
+    /**
+     * Reach of a non-super user for one permission only: grants whose role does
+     * not carry $permission never widen it (a read-only 'all' grant must not let
+     * an org admin manage every organization).
+     *
+     * @return array{hasAll:bool,orgIds:array<int,int>,anchorOrgId:?int}
+     */
+    public function resolveForPermission(int $userId, string $permission): array
+    {
+        $hasAll = false;
+        $rootOrgIds = [];
+        foreach ($this->grants->findActiveByUserWithPermission($userId, $permission) as $grant) {
+            if (($grant['scope_type'] ?? '') === 'all') {
+                $hasAll = true;
+            } elseif (($grant['scope_type'] ?? '') === 'organization' && $grant['scope_ref_id'] !== null) {
+                $rootOrgIds[] = (int) $grant['scope_ref_id'];
+            }
+        }
+        $rootOrgIds = array_values(array_unique($rootOrgIds));
+
+        return [
+            'hasAll' => $hasAll,
+            'orgIds' => $hasAll ? [] : $this->expandDescendants($rootOrgIds),
+            'anchorOrgId' => $rootOrgIds[0] ?? null,
+        ];
+    }
+
     /** True if the user holds the given permission (super admin always true). */
     public function can(array $user, string $permission): bool
     {

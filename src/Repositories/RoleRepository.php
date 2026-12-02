@@ -80,6 +80,12 @@ class RoleRepository
         return Database::update('roles', $clean, 'id = ?', [$id]) > 0;
     }
 
+    public function countGrants(int $roleId): int
+    {
+        $row = Database::queryOne('SELECT COUNT(*) AS total FROM user_access_grants WHERE role_id = ?', [$roleId]);
+        return (int) ($row['total'] ?? 0);
+    }
+
     public function delete(int $id): bool
     {
         return Database::delete('roles', 'id = ? AND is_system = 0', [$id]) > 0;

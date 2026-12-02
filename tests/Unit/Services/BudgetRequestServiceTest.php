@@ -353,4 +353,16 @@ class BudgetRequestServiceTest extends TestCase
         $this->assertFalse($service->delete(5, 'staff', 1));
         $this->assertSame([], Database::query('SELECT * FROM activity_logs'));
     }
+
+    /** @test */
+    public function create_lets_an_admin_place_a_request_in_any_organization(): void
+    {
+        [$service] = $this->makeService();
+        $dto = new CreateBudgetRequestDto('Test', 2569, 77, [
+            new BudgetRequestItemDto('Item A', '1', '10'),
+        ]);
+
+        $this->assertNull($service->create(5, $dto));
+        $this->assertSame(1, $service->create(5, $dto, 'admin'));
+    }
 }

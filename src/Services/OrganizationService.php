@@ -34,6 +34,33 @@ final class OrganizationService
         ];
     }
 
+    /**
+     * Organizations visible to a non-admin: their granted subtree only.
+     *
+     * @param array<string,mixed> $actor
+     * @return array{data: array[], meta: array}
+     */
+    public function listForActor(array $actor, int $page = 1, int $perPage = 100): array
+    {
+        $scope = $this->resolver->resolve($actor);
+        if ($scope['isSuperAdmin'] || $scope['hasAll']) {
+            return $this->list($page, $perPage);
+        }
+
+        $total = count($scope['orgIds']);
+        $data = $this->repo->findByIds($scope['orgIds'], $perPage, ($page - 1) * $perPage);
+
+        return [
+            'data' => $data,
+            'meta' => [
+                'total' => $total,
+                'page' => $page,
+                'per_page' => $perPage,
+                'total_pages' => $perPage > 0 ? (int) ceil($total / $perPage) : 0,
+            ],
+        ];
+    }
+
     public function findById(int $id): ?array
     {
         return $this->repo->findById($id);
@@ -112,7 +139,10 @@ final class OrganizationService
         if ($dto->region !== null) {
             $updateData['region'] = $dto->region;
         }
-        if ($dto->parentId !== null) {
+        if ($dto->hasParentId && $dto->parentId === null) {
+            $updateData['parent_id'] = null;
+            $updateData['level'] = 0;
+        } elseif ($dto->parentId !== null) {
             if ($dto->parentId === $id || $this->wouldCreateCycle($id, $dto->parentId)) {
                 return false;
             }
@@ -135,16 +165,14 @@ final class OrganizationService
 
         Database::beginTransaction();
         try {
-            $ok = $this->repo->update($id, $updateData);
-            if ($ok && isset($updateData['level'])) {
+            $this->repo->update($id, $updateData);
+            if (isset($updateData['level'])) {
                 $visited = [$id => true];
                 $this->syncChildrenLevels($id, (int) $updateData['level'], $visited);
             }
             Database::commit();
-            if ($ok) {
-                $this->resolver->clearCache();
-            }
-            return $ok;
+            $this->resolver->clearCache();
+            return true;
         } catch (\Throwable $e) {
             Database::rollback();
             throw $e;
