@@ -105,6 +105,26 @@ class AccessScopeResolverTest extends RbacSqliteTestCase
     }
 
     /** @test */
+    public function resolve_for_permission_reuses_one_result_until_the_cache_is_cleared(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $user = $this->makeUser('editor');
+        $this->grant($user['id'], 'org_admin', 'organization', $org);
+
+        $first = $this->resolver->resolveForPermission($user['id'], 'user.manage');
+        $this->assertSame([$org], $first['orgIds']);
+
+        $this->pdo->exec('DROP TABLE organizations');
+
+        $second = $this->resolver->resolveForPermission($user['id'], 'user.manage');
+        $this->assertSame($first, $second);
+
+        $this->resolver->clearCache();
+        $this->expectException(\PDOException::class);
+        $this->resolver->resolveForPermission($user['id'], 'user.manage');
+    }
+
+    /** @test */
     public function separate_resolver_instances_share_cache_and_key_by_role_and_invalidate_on_grant_change(): void
     {
         $org = $this->makeOrg(null, 0);

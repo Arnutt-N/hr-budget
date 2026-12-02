@@ -19,6 +19,8 @@ final class UserService
         private readonly AccessScopeResolver $resolver = new AccessScopeResolver(),
         private readonly AccessGrantRepository $grants = new AccessGrantRepository(),
         private readonly RoleRepository $roles = new RoleRepository(),
+        private readonly UserVisibility $visibility = new UserVisibility(),
+        private readonly ?string $jwtDir = null,
     ) {}
 
     /**
@@ -42,12 +44,11 @@ final class UserService
         $offset = ($page - 1) * $perPage;
         $scope = $this->resolver->resolve($actor);
         $actorId = (int) ($actor['id'] ?? 0);
-
         if ($scope['isSuperAdmin']) {
             $total = $this->repo->count();
             $data = $this->repo->findAll($perPage, $offset);
         } else {
-            $manageScope = $this->resolver->resolveForPermission($actorId, 'user.manage');
+            $manageScope = $this->visibility->resolveManageScope($actor);
             $orgIds = $manageScope['hasAll'] ? null : $manageScope['orgIds'];
             $total = $this->repo->countManageable($orgIds, $actorId, $scope['permissions']);
             $data = $this->repo->findManageable($orgIds, $actorId, $scope['permissions'], $perPage, $offset);
@@ -74,8 +75,7 @@ final class UserService
         if ($target === null) {
             return null;
         }
-        $scope = $this->resolver->resolve($actor);
-        if (!$this->canManageTarget($scope, $actor, $target)) {
+        if (!$this->visibility->canManage($actor, $id)) {
             return null;
         }
         return $target;
@@ -102,9 +102,7 @@ final class UserService
         }
 
         $actorId = (int) ($actor['id'] ?? 0);
-        $manageScope = $scope['isSuperAdmin']
-            ? ['hasAll' => true, 'orgIds' => [], 'anchorOrgId' => null]
-            : $this->resolver->resolveForPermission($actorId, 'user.manage');
+        $manageScope = $this->visibility->resolveManageScope($actor);
 
         $needsOrgAnchor = !$scope['isSuperAdmin'] && !$manageScope['hasAll'];
         if ($needsOrgAnchor && ($manageScope['orgIds'] === [] || $manageScope['anchorOrgId'] === null)) {
@@ -170,12 +168,12 @@ final class UserService
         }
 
         $scope = $this->resolver->resolve($actor);
-        $actorId = (int) ($actor['id'] ?? 0);
 
-        if (!$this->canManageTarget($scope, $actor, $existing)) {
+        if (!$this->visibility->canManage($actor, $id)) {
             return ['ok' => false, 'error' => 'forbidden'];
         }
 
+        $actorId = (int) ($actor['id'] ?? 0);
         $roleChanged = $dto->role !== null && $dto->role !== ($existing['role'] ?? '');
         if ($roleChanged && !$this->canAssignLegacyRole($scope, $actor, $dto->role)) {
             return ['ok' => false, 'error' => 'forbidden_admin_role'];
@@ -207,15 +205,17 @@ final class UserService
         }
 
         $deactivated = $dto->isActive === false;
-        if ($dto->password !== null || $deactivated || $roleChanged) {
-            if (!$this->revokeSessions($id)) {
-                return ['ok' => false, 'error' => 'revoke_failed'];
-            }
+        $needsRevocation = $dto->password !== null || $deactivated || $roleChanged;
+        try {
+            $ok = $this->repo->update($id, $updateData);
+        } catch (\PDOException) {
+            return ['ok' => false, 'error' => 'update_conflict'];
         }
-
-        $ok = $this->repo->update($id, $updateData);
         if (!$ok) {
             return ['ok' => false, 'error' => 'update_failed'];
+        }
+        if ($needsRevocation && !$this->revokeSessions($id)) {
+            return ['ok' => false, 'error' => 'revoke_failed'];
         }
 
         return ['ok' => true];
@@ -241,17 +241,20 @@ final class UserService
             return ['ok' => false, 'error' => 'not_found'];
         }
 
-        $scope = $this->resolver->resolve($actor);
-        if (!$this->canManageTarget($scope, $actor, $existing)) {
+        if (!$this->visibility->canManage($actor, $targetId)) {
             return ['ok' => false, 'error' => 'forbidden'];
         }
 
+        try {
+            $deleted = $this->repo->delete($targetId);
+        } catch (\PDOException) {
+            return ['ok' => false, 'error' => 'delete_conflict'];
+        }
+        if (!$deleted) {
+            return ['ok' => false, 'error' => 'delete_failed'];
+        }
         if (!$this->revokeSessions($targetId)) {
             return ['ok' => false, 'error' => 'revoke_failed'];
-        }
-
-        if (!$this->repo->delete($targetId)) {
-            return ['ok' => false, 'error' => 'delete_failed'];
         }
 
         $this->resolver->clearCache();
@@ -277,65 +280,11 @@ final class UserService
         return true;
     }
 
-    /**
-     * @param array<string,mixed> $actorScope
-     * @param array<string,mixed> $actor
-     * @param array<string,mixed> $target
-     */
-    private function canManageTarget(array $actorScope, array $actor, array $target): bool
-    {
-        if ($actorScope['isSuperAdmin']) {
-            return true;
-        }
-        if (($target['role'] ?? '') === 'admin') {
-            return false;
-        }
-
-        $actorId = (int) ($actor['id'] ?? 0);
-        $targetId = (int) ($target['id'] ?? 0);
-        if ($targetId === $actorId) {
-            return true;
-        }
-
-        $targetGrants = array_values(array_filter(
-            $this->grants->findByUser($targetId),
-            static fn (array $g): bool => (int) ($g['is_active'] ?? 0) === 1 && (int) ($g['role_is_active'] ?? 0) === 1
-        ));
-        foreach ($targetGrants as $grant) {
-            if ((int) ($grant['role_is_system'] ?? 0) === 1) {
-                return false;
-            }
-        }
-
-        $targetScope = $this->resolver->resolve($target);
-        if (array_diff($targetScope['permissions'], $actorScope['permissions']) !== []) {
-            return false;
-        }
-
-        $manageScope = $this->resolver->resolveForPermission($actorId, 'user.manage');
-        if ($manageScope['hasAll']) {
-            return true;
-        }
-        if ($manageScope['orgIds'] === [] || $targetGrants === []) {
-            return false;
-        }
-
-        foreach ($targetGrants as $grant) {
-            if (($grant['scope_type'] ?? '') !== 'organization') {
-                return false;
-            }
-            if (!in_array((int) ($grant['scope_ref_id'] ?? 0), $manageScope['orgIds'], true)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /** Revoke before the write so an unwritable store never leaves a live session behind. */
+    /** Revoke after a successful write so a failed write never logs out the target. */
     private function revokeSessions(int $userId): bool
     {
         try {
-            Jwt::revokeUser($userId);
+            Jwt::revokeUser($userId, 0, $this->jwtDir);
             return true;
         } catch (\Throwable $e) {
             error_log("[UserService::revokeSessions] {$e->getMessage()}");

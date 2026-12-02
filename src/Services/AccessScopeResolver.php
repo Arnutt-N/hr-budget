@@ -25,6 +25,9 @@ final class AccessScopeResolver
     /** @var array<string,array<string,mixed>> */
     private array $cache = [];
 
+    /** @var array<string,array{hasAll:bool,orgIds:array<int,int>,anchorOrgId:?int}> */
+    private array $permissionCache = [];
+
     public function __construct(
         private readonly AccessGrantRepository $grants = new AccessGrantRepository(),
     ) {}
@@ -34,6 +37,7 @@ final class AccessScopeResolver
     {
         self::$sharedCache = [];
         $this->cache = [];
+        $this->permissionCache = [];
     }
 
     /**
@@ -181,6 +185,11 @@ final class AccessScopeResolver
      */
     public function resolveForPermission(int $userId, string $permission): array
     {
+        $key = Database::connectionGeneration() . ':' . $userId . ':' . $permission;
+        if (isset($this->permissionCache[$key])) {
+            return $this->permissionCache[$key];
+        }
+
         $hasAll = false;
         $rootOrgIds = [];
         foreach ($this->grants->findActiveByUserWithPermission($userId, $permission) as $grant) {
@@ -192,7 +201,7 @@ final class AccessScopeResolver
         }
         $rootOrgIds = array_values(array_unique($rootOrgIds));
 
-        return [
+        return $this->permissionCache[$key] = [
             'hasAll' => $hasAll,
             'orgIds' => $hasAll ? [] : $this->expandDescendants($rootOrgIds),
             'anchorOrgId' => $rootOrgIds[0] ?? null,

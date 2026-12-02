@@ -56,42 +56,23 @@ class Model
         return $builder->where($column, $value);
     }
     
-    public static function create(array $data)
+    public static function create(array $data): int
     {
-        $table = static::getTableName();
-        $validData = [];
-
-        $instance = new static();
-        if (!empty($instance->fillable)) {
-             foreach ($data as $key => $val) {
-                 if (in_array($key, $instance->fillable)) {
-                     $validData[$key] = $val;
-                 }
-             }
-        } else {
-            $validData = $data;
-        }
-
-        if (empty($validData)) {
-            return false;
-        }
-
-        return Database::insert($table, $validData);
+        $validData = self::filterFillable($data);
+        return $validData === [] ? 0 : Database::insert(static::getTableName(), $validData);
     }
-    
-    public static function update($id, array $data)
+
+    public static function update($id, array $data): int
     {
-        $table = static::getTableName();
-        $instance = new static();
-        if (!empty($instance->fillable)) {
-            $validData = array_intersect_key($data, array_flip($instance->fillable));
-        } else {
-            $validData = $data;
-        }
-        if ($validData === []) {
-            return 0;
-        }
-        return Database::update($table, $validData, 'id = ?', [$id]);
+        $validData = self::filterFillable($data);
+        return $validData === [] ? 0 : Database::update(static::getTableName(), $validData, 'id = ?', [$id]);
+    }
+
+    /** @param array<string,mixed> $data @return array<string,mixed> */
+    protected static function filterFillable(array $data): array
+    {
+        $fillable = (new static())->fillable;
+        return $fillable === [] ? $data : array_intersect_key($data, array_flip($fillable));
     }
     
     public static function destroy($id)

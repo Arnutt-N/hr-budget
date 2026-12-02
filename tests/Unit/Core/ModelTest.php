@@ -52,6 +52,15 @@ final class ModelTest extends TestCase
         $this->assertCount(2, $rows);
     }
 
+    public function test_empty_create_and_update_are_zero_without_a_write(): void
+    {
+        $this->assertSame(0, ProbeFillableModel::create(['secret' => 'ignored']));
+        $this->assertSame(0, ProbeFillableModel::create([]));
+        $this->assertSame(0, ProbeFillableModel::update(1, ['secret' => 'ignored']));
+        $this->assertSame(0, ProbeFillableModel::update(1, []));
+        $this->assertCount(2, ProbeItemModel::all());
+    }
+
     public function test_update_filters_by_fillable_and_binds_booleans_via_typed_execute(): void
     {
         $this->pdo->exec('CREATE TABLE probe_fillable (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, is_active INTEGER NOT NULL DEFAULT 1, secret TEXT NOT NULL DEFAULT "keep")');

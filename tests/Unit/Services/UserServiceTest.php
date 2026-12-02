@@ -12,9 +12,27 @@ use App\Services\UserService;
 
 final class UserServiceTest extends RbacSqliteTestCase
 {
+    private string $jwtDir;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->jwtDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'jwt_user_service_' . bin2hex(random_bytes(4));
+        mkdir($this->jwtDir);
+    }
+
+    protected function tearDown(): void
+    {
+        foreach (glob($this->jwtDir . DIRECTORY_SEPARATOR . '*') ?: [] as $file) {
+            @unlink($file);
+        }
+        @rmdir($this->jwtDir);
+        parent::tearDown();
+    }
+
     private function service(): UserService
     {
-        return new UserService();
+        return new UserService(jwtDir: $this->jwtDir);
     }
 
     /** @return array{id:int,role:string} */
@@ -100,7 +118,7 @@ final class UserServiceTest extends RbacSqliteTestCase
 
         $result = $this->service()->delete($admin, $userId);
         $this->assertTrue($result['ok']);
-        $this->assertTrue(Jwt::isUserRevoked($userId, 0));
+        $this->assertTrue(Jwt::isUserRevoked($userId, 0, $this->jwtDir));
     }
 
     public function test_find_by_id_excludes_password(): void
@@ -151,13 +169,13 @@ final class UserServiceTest extends RbacSqliteTestCase
         }
 
         $this->assertTrue($this->service()->update($admin, $u1, new UpdateUserDto(password: 'newpass'))['ok']);
-        $this->assertTrue(Jwt::isUserRevoked($u1, 0));
+        $this->assertTrue(Jwt::isUserRevoked($u1, 0, $this->jwtDir));
 
         $this->assertTrue($this->service()->update($admin, $u2, new UpdateUserDto(isActive: false))['ok']);
-        $this->assertTrue(Jwt::isUserRevoked($u2, 0));
+        $this->assertTrue(Jwt::isUserRevoked($u2, 0, $this->jwtDir));
 
         $this->assertTrue($this->service()->update($admin, $u3, new UpdateUserDto(role: 'viewer'))['ok']);
-        $this->assertTrue(Jwt::isUserRevoked($u3, 0));
+        $this->assertTrue(Jwt::isUserRevoked($u3, 0, $this->jwtDir));
     }
 
     public function test_org_admin_cannot_self_elevate_to_admin_or_create_admin(): void
@@ -165,7 +183,6 @@ final class UserServiceTest extends RbacSqliteTestCase
         $org = $this->makeOrg(null, 0);
         $actor = $this->orgAdminActor($org);
 
-        // Probe Case 1: self-elevate to admin blocked
         $elevate = $this->service()->update($actor, $actor['id'], new UpdateUserDto(role: 'admin'));
         $this->assertFalse($elevate['ok']);
         $this->assertSame('forbidden_admin_role', $elevate['error']);
@@ -183,7 +200,6 @@ final class UserServiceTest extends RbacSqliteTestCase
         $org = $this->makeOrg(null, 0);
         $actor = $this->orgAdminActor($org);
 
-        // Probe Case 2: UserListPage submits role='editor' on self-edit
         $selfEdit = $this->service()->update($actor, $actor['id'], new UpdateUserDto(name: 'Updated Name', role: 'editor', isActive: true));
         $this->assertTrue($selfEdit['ok']);
 
@@ -214,7 +230,6 @@ final class UserServiceTest extends RbacSqliteTestCase
 
         $unscopedUser = $this->makeUser('viewer');
 
-        // Probe Case 3: delete global admin blocked
         $delSuper = $this->service()->delete($actor, $superAdmin['id']);
         $this->assertFalse($delSuper['ok']);
         $this->assertSame('forbidden', $delSuper['error']);
@@ -422,7 +437,7 @@ final class UserServiceTest extends RbacSqliteTestCase
         $this->assertFalse($result['ok']);
         $this->assertSame('delete_conflict', $result['error']);
         $this->assertNotNull(Database::queryOne('SELECT id FROM users WHERE id = ?', [$target['id']]));
-        $this->assertFalse(Jwt::isUserRevoked($target['id'], 0));
+        $this->assertFalse(Jwt::isUserRevoked($target['id'], 0, $this->jwtDir));
     }
 
     public function test_failed_update_keeps_the_session(): void
@@ -434,7 +449,7 @@ final class UserServiceTest extends RbacSqliteTestCase
         $result = $this->service()->update($admin, $target['id'], new UpdateUserDto(password: 'newpass'));
 
         $this->assertFalse($result['ok']);
-        $this->assertSame('update_failed', $result['error']);
-        $this->assertFalse(Jwt::isUserRevoked($target['id'], 0));
+        $this->assertSame('update_conflict', $result['error']);
+        $this->assertFalse(Jwt::isUserRevoked($target['id'], 0, $this->jwtDir));
     }
 }

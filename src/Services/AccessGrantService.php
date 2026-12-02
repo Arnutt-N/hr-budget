@@ -3,9 +3,9 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Core\Database;
 use App\Dtos\AssignGrantDto;
 use App\Repositories\AccessGrantRepository;
+use App\Repositories\OrganizationRepository;
 use App\Repositories\RoleRepository;
 use App\Repositories\UserRepository;
 
@@ -20,6 +20,8 @@ final class AccessGrantService
         private readonly RoleRepository $roles = new RoleRepository(),
         private readonly AccessScopeResolver $resolver = new AccessScopeResolver(),
         private readonly UserRepository $users = new UserRepository(),
+        private readonly OrganizationRepository $organizations = new OrganizationRepository(),
+        private readonly UserVisibility $visibility = new UserVisibility(),
     ) {}
 
     /**
@@ -34,7 +36,7 @@ final class AccessGrantService
             return $targetGrants;
         }
 
-        $manage = $this->resolver->resolveForPermission((int) ($actor['id'] ?? 0), 'user.manage');
+        $manage = $this->visibility->resolveManageScope($actor);
         if ($manage['hasAll']) {
             return $targetGrants;
         }
@@ -62,9 +64,7 @@ final class AccessGrantService
 
         $actorScope = $this->resolver->resolve($actor);
         $isSuper = $actorScope['isSuperAdmin'];
-        $manage = $isSuper
-            ? ['hasAll' => true, 'orgIds' => []]
-            : $this->resolver->resolveForPermission((int) ($actor['id'] ?? 0), 'user.manage');
+        $manage = $this->visibility->resolveManageScope($actor);
 
         $target = $this->users->findById($targetUserId);
         if ($target === null) {
@@ -92,7 +92,7 @@ final class AccessGrantService
                 return ['ok' => false, 'error' => 'forbidden_out_of_scope'];
             }
         }
-        if (!$isSuper && !$this->canGrantTo($target, $manage)) {
+        if (!$isSuper && !$this->visibility->canManage($actor, $targetUserId, false)) {
             return ['ok' => false, 'error' => 'forbidden_target'];
         }
         // category/region grants are super-admin-only until Phase 3 wiring.
@@ -101,7 +101,7 @@ final class AccessGrantService
         }
 
         if ($dto->scopeType === 'organization'
-            && Database::queryOne('SELECT id FROM organizations WHERE id = ?', [(int) $dto->scopeRefId]) === null) {
+            && $this->organizations->findById((int) $dto->scopeRefId) === null) {
             return ['ok' => false, 'error' => 'org_not_found'];
         }
         foreach ($this->grants->findByUser($targetUserId) as $existing) {
@@ -143,9 +143,7 @@ final class AccessGrantService
 
         $actorScope = $this->resolver->resolve($actor);
         $isSuper = $actorScope['isSuperAdmin'];
-        $manage = $isSuper
-            ? ['hasAll' => true, 'orgIds' => []]
-            : $this->resolver->resolveForPermission((int) ($actor['id'] ?? 0), 'user.manage');
+        $manage = $this->visibility->resolveManageScope($actor);
 
         // Non-super actors cannot revoke their own grants (self-lockout of an
         // admin path is a super-admin action).
@@ -169,6 +167,9 @@ final class AccessGrantService
             if (!$manage['hasAll'] && ($grant['scope_type'] !== 'organization'
                 || !in_array((int) $grant['scope_ref_id'], $manage['orgIds'], true))) {
                 return ['ok' => false, 'error' => 'forbidden_out_of_scope'];
+            }
+            if (!$this->visibility->canManage($actor, (int) ($grant['user_id'] ?? 0))) {
+                return ['ok' => false, 'error' => 'forbidden_target'];
             }
         }
 
@@ -195,28 +196,4 @@ final class AccessGrantService
             || array_diff($rolePerms, $actorPerms) !== [];
     }
 
-    /**
-     * A non-super actor may extend only users that are not legacy admins and
-     * whose active grants all stay inside the actor's user.manage subtree, so a
-     * grant can never move a user out of reach of the admin that manages them.
-     *
-     * @param array<string,mixed> $target
-     * @param array{hasAll:bool,orgIds:array<int,int>} $manage
-     */
-    private function canGrantTo(array $target, array $manage): bool
-    {
-        if (($target['role'] ?? '') === 'admin') {
-            return false;
-        }
-        if ($manage['hasAll']) {
-            return true;
-        }
-        foreach ($this->grants->findActiveByUser((int) $target['id']) as $grant) {
-            if (($grant['scope_type'] ?? '') !== 'organization'
-                || !in_array((int) ($grant['scope_ref_id'] ?? 0), $manage['orgIds'], true)) {
-                return false;
-            }
-        }
-        return true;
-    }
 }

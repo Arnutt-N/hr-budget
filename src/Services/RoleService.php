@@ -177,8 +177,11 @@ final class RoleService
         if ($this->roles->countGrants($id) > 0) {
             return ['ok' => false, 'error' => 'role_in_use'];
         }
-
-        $deleted = $this->roles->delete($id);
+        try {
+            $deleted = $this->roles->delete($id);
+        } catch (\PDOException) {
+            return ['ok' => false, 'error' => 'role_in_use'];
+        }
         if (!$deleted) {
             return ['ok' => false, 'error' => 'not_found'];
         }

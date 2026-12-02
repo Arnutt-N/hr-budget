@@ -98,6 +98,25 @@ final class RoleServiceTest extends RbacSqliteTestCase
         $this->assertSame('forbidden_permissions', $service->delete($actor, $orgAdminId)['error']);
     }
 
+    public function test_delete_maps_a_grant_inserted_after_the_check_to_role_in_use(): void
+    {
+        $admin = $this->makeAdmin();
+        $roleId = Database::insert('roles', [
+            'code' => 'racing_role',
+            'name_th' => 'บทบาททดสอบ',
+            'is_system' => 0,
+            'is_active' => 1,
+        ]);
+        $this->pdo->exec('PRAGMA foreign_keys = ON');
+        $this->pdo->exec("CREATE TRIGGER add_grant_before_role_delete BEFORE DELETE ON roles BEGIN INSERT INTO user_access_grants (user_id, role_id, scope_type, scope_ref_id, is_active) VALUES (999, OLD.id, 'organization', 1, 1); END");
+
+        $result = (new RoleService())->delete($admin, $roleId);
+
+        $this->assertFalse($result['ok']);
+        $this->assertSame('role_in_use', $result['error']);
+        $this->assertNotNull(Database::queryOne('SELECT id FROM roles WHERE id = ?', [$roleId]));
+    }
+
     public function test_delete_refuses_a_role_that_still_has_grants(): void
     {
         $admin = $this->makeAdmin();

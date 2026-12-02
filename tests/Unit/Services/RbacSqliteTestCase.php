@@ -65,7 +65,8 @@ abstract class RbacSqliteTestCase extends TestCase
                 user_id INTEGER, role_id INTEGER,
                 scope_type TEXT DEFAULT 'organization', scope_ref_id INTEGER,
                 is_active INTEGER DEFAULT 1, created_by INTEGER,
-                UNIQUE(user_id, role_id, scope_type, scope_ref_id)
+                UNIQUE(user_id, role_id, scope_type, scope_ref_id),
+                FOREIGN KEY (role_id) REFERENCES roles(id) ON DELETE RESTRICT
              );"
         );
     }
