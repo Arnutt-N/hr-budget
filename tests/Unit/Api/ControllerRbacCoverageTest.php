@@ -10,18 +10,19 @@ use ReflectionMethod;
 
 /**
  * Enforces RBAC coverage across all src/Api/Controllers/* public actions:
- * every public controller method must either call ->can() directly or appear
- * in an explicit, categorized allowlist (so new endpoints cannot silently skip RBAC).
+ * every public controller method must either call ->can() in executable code
+ * or appear in an explicit, categorized allowlist.
  */
 final class ControllerRbacCoverageTest extends TestCase
 {
     /** @var array<string,list<string>> */
     private const ALLOWLIST = [
-        // Public / auth / self-service endpoints
+        // Public / auth / self-service / intentional authenticated-read endpoints
         'AuthController' => ['login', 'logout', 'me'],
         'ThaIdController' => ['status', 'flash', 'login', 'callback'],
         'MeController' => ['permissions'],
         'NotificationController' => ['list', 'unreadCount', 'markRead', 'markAllRead'],
+        'FiscalYearController' => ['list'],
 
         // Service-enforced RBAC / org-scope endpoints
         'AnalyticsController' => ['comparison', 'forecast', 'requestVsApproved'],
@@ -32,7 +33,6 @@ final class ControllerRbacCoverageTest extends TestCase
         'DisbursementRecordController' => ['create', 'show', 'update', 'expenseStructure'],
         'DisbursementSessionController' => ['list', 'create', 'show', 'delete', 'activities'],
         'FileController' => ['upload', 'list', 'download', 'delete'],
-        'FiscalYearController' => ['list', 'create', 'show', 'update', 'delete', 'setCurrent'],
 
         // Pending U9 RBAC sweep (blocked on Issue #103 owner sign-off)
         'FiscalCodeReportController' => ['years', 'byExpenseCategory', 'byActivity', 'byParentRollup', 'byAgency'],
@@ -42,6 +42,7 @@ final class ControllerRbacCoverageTest extends TestCase
         'BudgetCategoryController' => ['list', 'tree', 'create', 'show', 'update', 'delete', 'listItems', 'createItem', 'updateItem', 'deleteItem', 'restoreItem'],
         'BudgetTargetController' => ['list', 'create', 'show', 'update', 'delete'],
         'DivisionController' => ['list', 'create', 'show', 'update', 'delete'],
+        'FiscalYearController__pending' => ['create', 'show', 'update', 'delete', 'setCurrent'],
         'OrganizationController' => ['list', 'create', 'show', 'update', 'delete'],
         'PersonnelAllowanceController' => ['list', 'create', 'update', 'delete'],
         'PersonnelAssignmentController' => ['list', 'create', 'update', 'delete'],
@@ -70,7 +71,10 @@ final class ControllerRbacCoverageTest extends TestCase
             $class = 'App\\Api\\Controllers\\' . $short;
             $rc = new ReflectionClass($class);
             $lines = file($file) ?: [];
-            $allowed = self::ALLOWLIST[$short] ?? [];
+            $allowed = array_merge(
+                self::ALLOWLIST[$short] ?? [],
+                self::ALLOWLIST[$short . '__pending'] ?? [],
+            );
 
             foreach ($rc->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
                 if ($method->getDeclaringClass()->getName() !== $class || $method->isConstructor()) {
@@ -85,7 +89,7 @@ final class ControllerRbacCoverageTest extends TestCase
                     $method->getEndLine() - $method->getStartLine() + 1
                 ));
 
-                $hasCan = str_contains($body, '->can(');
+                $hasCan = $this->methodCallsResolverCan($body);
                 if ($hasCan) {
                     if (in_array($name, $allowed, true)) {
                         $staleAllowlist[] = "{$short}::{$name}";
@@ -99,7 +103,8 @@ final class ControllerRbacCoverageTest extends TestCase
             }
         }
 
-        foreach (self::ALLOWLIST as $short => $methods) {
+        foreach (self::ALLOWLIST as $key => $methods) {
+            $short = str_ends_with($key, '__pending') ? substr($key, 0, -strlen('__pending')) : $key;
             foreach ($methods as $m) {
                 if (!in_array($m, $seenActions[$short] ?? [], true)) {
                     $staleAllowlist[] = "{$short}::{$m}";
@@ -109,5 +114,23 @@ final class ControllerRbacCoverageTest extends TestCase
 
         $this->assertSame([], $uncovered, 'New controller actions must call AccessScopeResolver::can() or be explicitly allowlisted.');
         $this->assertSame([], $staleAllowlist, 'Remove obsolete entries from ControllerRbacCoverageTest::ALLOWLIST.');
+    }
+
+    private function methodCallsResolverCan(string $methodSource): bool
+    {
+        $tokens = token_get_all("<?php\n" . $methodSource);
+        $count = count($tokens);
+        for ($i = 0; $i < $count - 2; $i++) {
+            $t0 = $tokens[$i];
+            $t1 = $tokens[$i + 1];
+            $t2 = $tokens[$i + 2];
+            if (is_array($t0) && $t0[0] === T_OBJECT_OPERATOR
+                && is_array($t1) && $t1[0] === T_STRING && $t1[1] === 'can'
+                && $t2 === '('
+            ) {
+                return true;
+            }
+        }
+        return false;
     }
 }

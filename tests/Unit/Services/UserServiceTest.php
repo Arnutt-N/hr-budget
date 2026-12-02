@@ -248,4 +248,91 @@ final class UserServiceTest extends RbacSqliteTestCase
         $this->assertTrue($this->service()->update($actor, $inSubtree['id'], new UpdateUserDto(name: 'Sub Updated'))['ok']);
         $this->assertTrue($this->service()->delete($actor, $createdId)['ok']);
     }
+
+    public function test_org_admin_cannot_takeover_or_delete_privileged_colleague_in_own_subtree(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $actor = $this->orgAdminActor($org);
+
+        // Colleague in the same org holding super_admin (is_system=1) via access grant
+        $superViaGrant = $this->makeUser('editor');
+        $this->grant($superViaGrant['id'], 'super_admin', 'organization', $org);
+
+        // Colleague in the same org holding a role with role.manage (actor lacks role.manage)
+        $roleMgrId = Database::insert('roles', [
+            'code' => 'sub_role_mgr',
+            'name_th' => 'Role Manager',
+            'is_system' => 0,
+            'is_active' => 1,
+        ]);
+        $roleManagePid = (int) Database::queryOne("SELECT id FROM permissions WHERE code = 'role.manage'")['id'];
+        Database::insert('role_permissions', ['role_id' => $roleMgrId, 'permission_id' => $roleManagePid]);
+        $higherColleague = $this->makeUser('editor');
+        $this->grant($higherColleague['id'], 'sub_role_mgr', 'organization', $org);
+
+        foreach ([$superViaGrant, $higherColleague] as $target) {
+            $this->assertNull($this->service()->findByIdForActor($actor, $target['id']));
+            $upd = $this->service()->update($actor, $target['id'], new UpdateUserDto(password: 'pwned123'));
+            $this->assertFalse($upd['ok']);
+            $this->assertSame('forbidden', $upd['error']);
+            $del = $this->service()->delete($actor, $target['id']);
+            $this->assertFalse($del['ok']);
+            $this->assertSame('forbidden', $del['error']);
+        }
+    }
+
+    public function test_viewer_org_admin_cannot_create_or_promote_editor_and_all_viewer_grant_does_not_widen_scope(): void
+    {
+        $orgA = $this->makeOrg(null, 0);
+        $orgB = $this->makeOrg(null, 0);
+
+        $actor = $this->makeUser('viewer');
+        $this->grant($actor['id'], 'org_admin', 'organization', $orgA);
+        // Separate read-only grant with scope_type='all' must not expand user.manage to orgB.
+        $this->grant($actor['id'], 'viewer', 'all', null);
+
+        $otherUser = $this->makeUser('viewer');
+        $this->grant($otherUser['id'], 'viewer', 'organization', $orgB);
+
+        // Viewer org_admin cannot mint an editor account (Vault ROLES_MUTATE escalation)
+        $createEditor = $this->service()->create($actor, new CreateUserDto('ed@example.com', 'secret123', 'Ed', role: 'editor'));
+        $this->assertFalse($createEditor['ok']);
+        $this->assertSame('forbidden_admin_role', $createEditor['error']);
+
+        // Cannot manage user in orgB despite having viewer(all)
+        $this->assertNull($this->service()->findByIdForActor($actor, $otherUser['id']));
+        $this->assertFalse($this->service()->delete($actor, $otherUser['id'])['ok']);
+        $listedIds = array_map(static fn (array $u): int => (int) $u['id'], $this->service()->list($actor)['data']);
+        $this->assertNotContains($otherUser['id'], $listedIds);
+    }
+
+    public function test_non_super_all_scope_user_manage_has_accurate_pagination_total(): void
+    {
+        $this->makeAdmin();
+        $this->makeAdmin();
+        $actor = $this->makeUser('editor');
+        $this->grant($actor['id'], 'org_admin', 'all', null);
+        $u1 = $this->makeUser('viewer');
+
+        $page = $this->service()->list($actor, 1, 1);
+        $this->assertSame(2, $page['meta']['total']);
+        $this->assertSame(2, $page['meta']['total_pages']);
+        $this->assertCount(1, $page['data']);
+        $this->assertNotSame('admin', $page['data'][0]['role']);
+        $page2 = $this->service()->list($actor, 2, 1);
+        $this->assertCount(1, $page2['data']);
+        $this->assertSame($u1['id'], (int) $page2['data'][0]['id']);
+    }
+
+    public function test_org_admin_create_rolls_back_when_viewer_anchor_role_unavailable(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $actor = $this->orgAdminActor($org);
+        $this->pdo->exec("UPDATE roles SET is_active = 0 WHERE code = 'viewer'");
+
+        $res = $this->service()->create($actor, new CreateUserDto('orphan@example.com', 'secret123', 'Orphan'));
+        $this->assertFalse($res['ok']);
+        $this->assertSame('anchor_role_unavailable', $res['error']);
+        $this->assertNull(Database::queryOne("SELECT id FROM users WHERE email = 'orphan@example.com'"));
+    }
 }

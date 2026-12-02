@@ -13,6 +13,7 @@ final class OrganizationService
 {
     public function __construct(
         private readonly OrganizationRepository $repo = new OrganizationRepository(),
+        private readonly AccessScopeResolver $resolver = new AccessScopeResolver(),
     ) {}
 
     /** @return array{data: array[], meta: array} */
@@ -64,7 +65,7 @@ final class OrganizationService
             $level = (int) $parent['level'] + 1;
         }
 
-        return $this->repo->insert([
+        $id = $this->repo->insert([
             'code' => $dto->code,
             'name_th' => $dto->nameTh,
             'abbreviation' => $dto->abbreviation,
@@ -74,6 +75,8 @@ final class OrganizationService
             'level' => $level,
             'is_active' => 1,
         ]);
+        $this->resolver->clearCache();
+        return $id;
     }
 
     public function update(string $role, int $id, UpdateOrganizationDto $dto): bool
@@ -138,6 +141,9 @@ final class OrganizationService
                 $this->syncChildrenLevels($id, (int) $updateData['level'], $visited);
             }
             Database::commit();
+            if ($ok) {
+                $this->resolver->clearCache();
+            }
             return $ok;
         } catch (\Throwable $e) {
             Database::rollback();
@@ -185,6 +191,10 @@ final class OrganizationService
             return false;
         }
 
-        return $this->repo->delete($id);
+        $deleted = $this->repo->delete($id);
+        if ($deleted) {
+            $this->resolver->clearCache();
+        }
+        return $deleted;
     }
 }

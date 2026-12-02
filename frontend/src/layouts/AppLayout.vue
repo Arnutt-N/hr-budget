@@ -188,7 +188,7 @@ async function onLogout(): Promise<void> {
           <span class="ml-3">คลังเอกสาร</span>
         </RouterLink>
 
-        <!-- Management Section (admin only) -->
+        <!-- Management Section -->
         <div v-if="canManage" class="mt-4 border-t border-dark-border pt-4">
           <div class="mb-2 px-3 text-xs font-semibold uppercase tracking-wider text-dark-muted">
             จัดการ
@@ -320,7 +320,7 @@ async function onLogout(): Promise<void> {
           >
             <Menu aria-hidden="true" class="h-6 w-6" />
           </button>
-          <!-- Chrome, not a semantic heading — the page content owns the h1/h2 -->
+          <!-- Chrome, not a semantic heading; the page content owns the h1/h2 -->
           <div class="hidden text-lg font-semibold text-white sm:block">{{ pageTitle }}</div>
         </div>
 

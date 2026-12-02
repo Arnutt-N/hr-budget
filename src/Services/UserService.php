@@ -43,18 +43,18 @@ final class UserService
         $scope = $this->resolver->resolve($actor);
         $actorId = (int) ($actor['id'] ?? 0);
 
-        if ($scope['isSuperAdmin'] || $scope['hasAll']) {
+        if ($scope['isSuperAdmin']) {
             $total = $this->repo->count();
             $data = $this->repo->findAll($perPage, $offset);
-            if (!$scope['isSuperAdmin']) {
-                $data = array_values(array_filter(
-                    $data,
-                    static fn (array $u): bool => ($u['role'] ?? '') !== 'admin'
-                ));
-            }
         } else {
-            $total = $this->repo->countForScope($scope['orgIds'], $actorId);
-            $data = $this->repo->findAllForScope($scope['orgIds'], $actorId, $perPage, $offset);
+            $manageScope = $this->resolveUserManageScope($actorId);
+            if ($manageScope['hasAll']) {
+                $total = $this->repo->countNonAdmin();
+                $data = $this->repo->findAllNonAdmin($perPage, $offset);
+            } else {
+                $total = $this->repo->countForScope($manageScope['orgIds'], $actorId);
+                $data = $this->repo->findAllForScope($manageScope['orgIds'], $actorId, $perPage, $offset);
+            }
         }
 
         return [
@@ -79,7 +79,7 @@ final class UserService
             return null;
         }
         $scope = $this->resolver->resolve($actor);
-        if (!$this->canManageTarget($scope, (int) ($actor['id'] ?? 0), $target)) {
+        if (!$this->canManageTarget($scope, $actor, $target)) {
             return null;
         }
         return $target;
@@ -101,13 +101,17 @@ final class UserService
         }
 
         $scope = $this->resolver->resolve($actor);
-        if (!$scope['isSuperAdmin'] && $dto->role === 'admin') {
+        if (!$this->canAssignLegacyRole($scope, $actor, $dto->role)) {
             return ['ok' => false, 'error' => 'forbidden_admin_role'];
         }
 
         $actorId = (int) ($actor['id'] ?? 0);
-        $needsOrgAnchor = !$scope['isSuperAdmin'] && !$scope['hasAll'];
-        if ($needsOrgAnchor && $scope['orgIds'] === []) {
+        $manageScope = $scope['isSuperAdmin']
+            ? ['hasAll' => true, 'orgIds' => [], 'anchorOrgId' => null]
+            : $this->resolveUserManageScope($actorId);
+
+        $needsOrgAnchor = !$scope['isSuperAdmin'] && !$manageScope['hasAll'];
+        if ($needsOrgAnchor && ($manageScope['orgIds'] === [] || $manageScope['anchorOrgId'] === null)) {
             return ['ok' => false, 'error' => 'forbidden_no_org_scope'];
         }
 
@@ -128,20 +132,24 @@ final class UserService
 
             if ($needsOrgAnchor) {
                 $viewerRole = $this->roles->findByCode('viewer');
-                $anchorOrgId = $this->resolveActorRootOrgId($actorId, $scope['orgIds']);
-                if ($viewerRole !== null && $anchorOrgId !== null) {
-                    $this->grants->insert([
-                        'user_id' => $id,
-                        'role_id' => (int) $viewerRole['id'],
-                        'scope_type' => 'organization',
-                        'scope_ref_id' => $anchorOrgId,
-                        'is_active' => 1,
-                        'created_by' => $actorId,
-                    ]);
+                if ($viewerRole === null || (int) ($viewerRole['is_active'] ?? 0) !== 1) {
+                    Database::rollback();
+                    return ['ok' => false, 'error' => 'anchor_role_unavailable'];
                 }
+                $this->grants->insert([
+                    'user_id' => $id,
+                    'role_id' => (int) $viewerRole['id'],
+                    'scope_type' => 'organization',
+                    'scope_ref_id' => $manageScope['anchorOrgId'],
+                    'is_active' => 1,
+                    'created_by' => $actorId,
+                ]);
             }
 
             Database::commit();
+            if ($needsOrgAnchor) {
+                $this->resolver->clearCache();
+            }
             return ['ok' => true, 'id' => $id];
         } catch (\Throwable $e) {
             Database::rollback();
@@ -168,11 +176,11 @@ final class UserService
         $scope = $this->resolver->resolve($actor);
         $actorId = (int) ($actor['id'] ?? 0);
 
-        if (!$this->canManageTarget($scope, $actorId, $existing)) {
+        if (!$this->canManageTarget($scope, $actor, $existing)) {
             return ['ok' => false, 'error' => 'forbidden'];
         }
 
-        if (!$scope['isSuperAdmin'] && $dto->role === 'admin') {
+        if ($dto->role !== null && !$this->canAssignLegacyRole($scope, $actor, $dto->role)) {
             return ['ok' => false, 'error' => 'forbidden_admin_role'];
         }
 
@@ -236,7 +244,7 @@ final class UserService
         }
 
         $scope = $this->resolver->resolve($actor);
-        if (!$this->canManageTarget($scope, $actorId, $existing)) {
+        if (!$this->canManageTarget($scope, $actor, $existing)) {
             return ['ok' => false, 'error' => 'forbidden'];
         }
 
@@ -245,14 +253,35 @@ final class UserService
         }
 
         Jwt::revokeUser($targetId);
+        $this->resolver->clearCache();
         return ['ok' => true];
     }
 
     /**
      * @param array<string,mixed> $actorScope
+     * @param array<string,mixed> $actor
+     */
+    private function canAssignLegacyRole(array $actorScope, array $actor, string $targetRole): bool
+    {
+        if ($actorScope['isSuperAdmin']) {
+            return true;
+        }
+        if ($targetRole === 'admin') {
+            return false;
+        }
+        // A legacy viewer cannot create or promote an editor who can mutate Vault files.
+        if (($actor['role'] ?? 'viewer') === 'viewer' && $targetRole === 'editor') {
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * @param array<string,mixed> $actorScope
+     * @param array<string,mixed> $actor
      * @param array<string,mixed> $target
      */
-    private function canManageTarget(array $actorScope, int $actorId, array $target): bool
+    private function canManageTarget(array $actorScope, array $actor, array $target): bool
     {
         if ($actorScope['isSuperAdmin']) {
             return true;
@@ -260,19 +289,31 @@ final class UserService
         if (($target['role'] ?? '') === 'admin') {
             return false;
         }
+
+        $actorId = (int) ($actor['id'] ?? 0);
         $targetId = (int) ($target['id'] ?? 0);
         if ($targetId === $actorId) {
             return true;
         }
-        if ($actorScope['hasAll']) {
-            return true;
+
+        $targetGrants = $this->grants->findByUser($targetId);
+        foreach ($targetGrants as $grant) {
+            $role = $this->roles->findById((int) ($grant['role_id'] ?? 0));
+            if ($role !== null && (int) ($role['is_system'] ?? 0) === 1) {
+                return false;
+            }
         }
-        if ($actorScope['orgIds'] === []) {
+
+        $targetScope = $this->resolver->resolve($target);
+        if (array_diff($targetScope['permissions'], $actorScope['permissions']) !== []) {
             return false;
         }
 
-        $targetGrants = $this->grants->findByUser($targetId);
-        if ($targetGrants === []) {
+        $manageScope = $this->resolveUserManageScope($actorId);
+        if ($manageScope['hasAll']) {
+            return true;
+        }
+        if ($manageScope['orgIds'] === [] || $targetGrants === []) {
             return false;
         }
 
@@ -280,21 +321,46 @@ final class UserService
             if (($grant['scope_type'] ?? '') !== 'organization') {
                 return false;
             }
-            if (!in_array((int) ($grant['scope_ref_id'] ?? 0), $actorScope['orgIds'], true)) {
+            if (!in_array((int) ($grant['scope_ref_id'] ?? 0), $manageScope['orgIds'], true)) {
                 return false;
             }
         }
         return true;
     }
 
-    /** @param array<int,int> $orgIds */
-    private function resolveActorRootOrgId(int $actorId, array $orgIds): ?int
+    /**
+     * Compute the actor's reach strictly from active grants whose role carries
+     * `user.manage`, so a separate read-only `scope_type='all'` grant cannot
+     * widen user management across all organizations.
+     *
+     * @return array{hasAll:bool,orgIds:array<int,int>,anchorOrgId:?int}
+     */
+    private function resolveUserManageScope(int $actorId): array
     {
+        $hasAll = false;
+        $rootOrgIds = [];
+        $permCache = [];
+
         foreach ($this->grants->findActiveByUser($actorId) as $grant) {
-            if (($grant['scope_type'] ?? '') === 'organization' && $grant['scope_ref_id'] !== null) {
-                return (int) $grant['scope_ref_id'];
+            $roleId = (int) ($grant['role_id'] ?? 0);
+            if (!isset($permCache[$roleId])) {
+                $permCache[$roleId] = $this->roles->getPermissionCodes($roleId);
+            }
+            if (!in_array('user.manage', $permCache[$roleId], true)) {
+                continue;
+            }
+            if (($grant['scope_type'] ?? '') === 'all') {
+                $hasAll = true;
+            } elseif (($grant['scope_type'] ?? '') === 'organization' && $grant['scope_ref_id'] !== null) {
+                $rootOrgIds[] = (int) $grant['scope_ref_id'];
             }
         }
-        return $orgIds[0] ?? null;
+
+        $rootOrgIds = array_values(array_unique($rootOrgIds));
+        return [
+            'hasAll' => $hasAll,
+            'orgIds' => $hasAll ? [] : $this->resolver->expandDescendants($rootOrgIds),
+            'anchorOrgId' => $rootOrgIds[0] ?? null,
+        ];
     }
 }

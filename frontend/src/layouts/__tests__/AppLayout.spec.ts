@@ -1,8 +1,16 @@
 // @vitest-environment happy-dom
-import { describe, expect, test, vi } from 'vitest'
+import { describe, expect, test, vi, beforeEach } from 'vitest'
 import { ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import AppLayout from '../AppLayout.vue'
+
+let mockUser = { id: 1, role: 'admin', name: 'Super Admin' }
+let mockPerms = {
+  is_super_admin: true,
+  has_all: true,
+  permissions: ['*'],
+  org_ids: [] as number[],
+}
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ replace: vi.fn() }),
@@ -15,19 +23,16 @@ vi.mock('vue-router', () => ({
 
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
-    user: { id: 10, role: 'editor', name: 'Delegated Super' },
+    get user() {
+      return mockUser
+    },
     logout: vi.fn(),
   }),
 }))
 
 vi.mock('@/queries/usePermissions', () => ({
   useMyPermissions: () => ({
-    data: ref({
-      is_super_admin: true,
-      has_all: true,
-      permissions: ['*'],
-      org_ids: [],
-    }),
+    data: ref(mockPerms),
   }),
 }))
 
@@ -36,7 +41,12 @@ vi.mock('@/queries/useFiscalYears', () => ({
 }))
 
 describe('AppLayout RBAC sidebar gating', () => {
-  test('shows admin, users, and roles links when is_super_admin is true even if legacy role is not admin', () => {
+  beforeEach(() => {
+    mockUser = { id: 1, role: 'admin', name: 'Super Admin' }
+    mockPerms = { is_super_admin: true, has_all: true, permissions: ['*'], org_ids: [] }
+  })
+
+  test('shows admin, users, and roles links for super_admin', () => {
     const wrapper = mount(AppLayout, {
       global: {
         stubs: {
@@ -52,5 +62,26 @@ describe('AppLayout RBAC sidebar gating', () => {
     expect(hrefs).toContain('/fiscal-years')
     expect(hrefs).toContain('/users')
     expect(hrefs).toContain('/roles')
+  })
+
+  test('shows only delegated user management for org_admin without admin links', () => {
+    mockUser = { id: 2, role: 'editor', name: 'Org Admin' }
+    mockPerms = { is_super_admin: false, has_all: false, permissions: ['user.manage'], org_ids: [10] }
+
+    const wrapper = mount(AppLayout, {
+      global: {
+        stubs: {
+          Toast: true,
+          ConfirmDialog: true,
+          NotificationBell: true,
+          'router-view': true,
+        },
+      },
+    })
+
+    const hrefs = wrapper.findAll('a').map((a) => a.attributes('href'))
+    expect(hrefs).toContain('/users')
+    expect(hrefs).not.toContain('/fiscal-years')
+    expect(hrefs).not.toContain('/roles')
   })
 })

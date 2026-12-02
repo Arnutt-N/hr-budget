@@ -87,6 +87,41 @@ final class FrontControllerSessionTest extends TestCase
         $this->assertTrue($result['body']['success'] ?? false);
     }
 
+    public function test_thaid_callback_error_persists_flash_error_across_requests(): void
+    {
+        $sessionId = $this->runPhpSnippet(
+            'ini_set("session.use_strict_mode", "1"); session_start(); $id = session_id(); session_write_close(); echo $id;'
+        );
+        $this->assertNotSame('', $sessionId);
+
+        $indexPath = dirname(__DIR__, 3) . '/public/index.php';
+        $dispatch = $this->runPhpSnippet(sprintf(
+            '$_SERVER["REQUEST_URI"] = "/api/v1/auth/thaid/callback?error=access_denied";
+            $_SERVER["REQUEST_METHOD"] = "GET";
+            $_COOKIE[session_name()] = %s;
+            ob_start();
+            register_shutdown_function(function () {
+                ob_end_clean();
+                echo json_encode(["status" => session_status(), "flash" => $_SESSION["flash_error"] ?? null]);
+            });
+            require %s;',
+            var_export($sessionId, true),
+            var_export($indexPath, true)
+        ));
+
+        $result = json_decode($dispatch, true);
+        $this->assertIsArray($result);
+        $this->assertSame(PHP_SESSION_ACTIVE, $result['status']);
+        $this->assertNotEmpty($result['flash']);
+
+        $after = $this->runPhpSnippet(sprintf(
+            'ini_set("session.use_strict_mode", "1"); $_COOKIE[session_name()] = %s; session_start(); echo json_encode(["flash" => $_SESSION["flash_error"] ?? null]); session_write_close();',
+            var_export($sessionId, true)
+        ));
+        $afterData = json_decode($after, true);
+        $this->assertSame($result['flash'], $afterData['flash'] ?? null);
+    }
+
     private function runPhpSnippet(string $code): string
     {
         $descriptors = [

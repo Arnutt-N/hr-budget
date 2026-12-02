@@ -23,6 +23,21 @@ class UserRepository
         return (int) ($result[0]['total'] ?? 0);
     }
 
+    public function findAllNonAdmin(int $limit = 100, int $offset = 0): array
+    {
+        return Database::query(
+            "SELECT id, email, name, role, is_active, department, created_at, updated_at, last_login_at
+             FROM users WHERE role != 'admin' ORDER BY id LIMIT ? OFFSET ?",
+            [$limit, $offset]
+        );
+    }
+
+    public function countNonAdmin(): int
+    {
+        $result = Database::query("SELECT COUNT(*) as total FROM users WHERE role != 'admin'");
+        return (int) ($result[0]['total'] ?? 0);
+    }
+
     /**
      * List non-admin users within the given organization subtree (plus the actor).
      * Users holding grants outside $orgIds are excluded so one org_admin cannot
@@ -73,7 +88,7 @@ class UserRepository
                 )
                 AND NOT EXISTS (
                     SELECT 1 FROM user_access_grants g2
-                    WHERE g2.user_id = u.id AND (g2.scope_type != 'organization' OR g2.scope_ref_id NOT IN ({$placeholders}))
+                    WHERE g2.user_id = u.id AND (g2.scope_type != 'organization' OR g2.scope_ref_id IS NULL OR g2.scope_ref_id NOT IN ({$placeholders}))
                 )
             )
         )";

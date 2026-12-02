@@ -73,6 +73,7 @@ export function useDeletePositionAllowance() {
 export function useVacancyRecruitmentList() {
   return useQuery({
     queryKey: ['vacancy-recruitment'],
+    staleTime: 5 * 60 * 1000,
     queryFn: async () => {
       const res = await fetchVacancyRecruitment()
       return requireData(res, 'โหลดข้อมูลไม่สำเร็จ')
@@ -107,6 +108,7 @@ export function useDeleteVacancyRecruitment() {
 export function usePersonnelBudgetPolicies() {
   return useQuery({
     queryKey: ['personnel-budget-policies'],
+    staleTime: 5 * 60 * 1000,
     queryFn: async () => {
       const res = await fetchPersonnelBudgetPolicies()
       return requireData(res, 'โหลดข้อมูลไม่สำเร็จ')

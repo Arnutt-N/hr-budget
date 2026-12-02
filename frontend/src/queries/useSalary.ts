@@ -17,6 +17,7 @@ import { requireData, requireOk } from '@/composables/useApi'
 export function useSalaryScaleList() {
   return useQuery({
     queryKey: ['salary-scales'],
+    staleTime: 5 * 60 * 1000,
     queryFn: async () => {
       const res = await fetchSalaryScales()
       return requireData(res, 'โหลดข้อมูลไม่สำเร็จ')
@@ -50,6 +51,7 @@ export function useDeleteSalaryScale() {
 export function useSalaryRaiseRounds() {
   return useQuery({
     queryKey: ['salary-raise-rounds'],
+    staleTime: 5 * 60 * 1000,
     queryFn: async () => {
       const res = await fetchSalaryRaiseRounds()
       return requireData(res, 'โหลดข้อมูลไม่สำเร็จ')

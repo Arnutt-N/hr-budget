@@ -209,7 +209,7 @@ minutes. Verification runs locally instead. Do not assume a PR was gated by CI.
 ### Local verification gate (what actually runs today)
 
 - **`composer verify`** (repo root), PHPStan + PHPUnit Unit suite (`@analyse` then `@test:unit`).
-- **`npm run verify`** (`frontend/`), `typecheck` (`vue-tsc --noEmit`) + `build` (`vue-tsc -b && vite build`).
+- **`npm run verify`** (`frontend/`), `typecheck` (`vue-tsc --noEmit`) + `test:unit` (`vitest run`) + `build` (`vue-tsc -b && vite build`).
 - **git `pre-push` hook is tracked** at `.githooks/pre-push` (enable per clone with
   `git config core.hooksPath .githooks`), blocks a push when either the local ref or the
   destination ref is `refs/heads/main`. For other pushes it runs `composer audit`, `composer verify`,
@@ -371,7 +371,7 @@ Start every new work item on a new branch. Never commit or push directly to `mai
 | --- | --- |
 | Work committed and pushed directly to `main`, skipping PR review. | GitHub branch protection on `main` requires a PR and applies to admins. The tracked `.githooks/pre-push` hook (enable via `git config core.hooksPath .githooks`) also exits 1 when the local or remote ref is `refs/heads/main`, though `--no-verify` can bypass it. |
 | A repository allow-list silently drops a field a service writes (the `current_level` submit bug). | `tests/Unit/Repositories/BudgetRequestRepositoryTest.php` writes every field the service sends and fails if one is dropped. Stub repos that override the write method bypass the allow-list, so they cannot catch this. |
-| A controller relies on `AuthMiddleware::require()` alone and skips `AccessScopeResolver::can()` (8 of 36 controllers enforce `->can()` directly; several delegate scope to services while others await the U9 sweep). | `AccessScopeResolver` covers RBAC routes and `BudgetRequestController` / `AnalyticsController` scope in services; remaining legacy admin-only controllers are queued for the U9 sweep with a reflection test. |
+| A controller relies on `AuthMiddleware::require()` alone and skips `AccessScopeResolver::can()` (5 of 36 controllers enforce `->can()` directly; 3 more use `AccessScopeResolver` directly, while service-scoped and legacy controllers are tracked in `ControllerRbacCoverageTest`). | `tests/Unit/Api/ControllerRbacCoverageTest.php` fails on any new controller action lacking `->can()` outside the explicit allowlist; remaining U9 sweep awaits Issue #103. |
 | A service writes in several statements with no `Database::beginTransaction()`, so a mid-way failure leaves the tree half-migrated. | `BudgetCategoryServiceTest` covers the category level sync. Other multi-statement writers are not yet covered. |
 | Soft-delete rows (`is_active = 0`) still surface in `findAll()` / `getTree()`. | `BudgetCategorySoftDeleteTest` and `tests/Unit/Services/FiscalCodeReportServiceTest.php::test_reports_skip_inactive_rows` fail when a report or repository drops the `is_active = 1` filter. Queries must still filter `is_active = 1` or the UI shows deleted rows. |
 | MySQL `DECIMAL` values arrive as JSON strings and render as zero after a numeric cast. | `frontend/src/api/__tests__/fiscalCodeReports.spec.ts` covers finite numeric strings and rejects non-finite allocations. Reuse `finiteNumber()` at new report boundaries. |

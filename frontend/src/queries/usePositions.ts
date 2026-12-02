@@ -18,18 +18,21 @@ const QUERY_KEY = ['positions'] as const
 export function usePositionList(filters: Ref<PositionFilters>) {
   return useQuery({
     queryKey: computed(() => [...QUERY_KEY, filters.value]),
+    staleTime: 5 * 60 * 1000,
     queryFn: async () => {
       const first = await fetchPositions(filters.value)
-      if (!first.success || !first.data) throw new Error(first.error ?? 'โหลดข้อมูลไม่สำเร็จ')
-      // Fetch every page — the server caps per_page at 100, so a single fetch
+      const firstRows = requireData(first, 'โหลดข้อมูลไม่สำเร็จ')
+      // Fetch every page: the server caps per_page at 100, so a single fetch
       // would silently hide positions past the 100th from the table and selects.
       const totalPages = Number(first.meta?.total_pages ?? 1)
-      if (!(totalPages > 1)) return first.data
+      if (!(totalPages > 1)) return firstRows
       const rest = await Promise.all(
         Array.from({ length: totalPages - 1 }, (_, i) => fetchPositions(filters.value, i + 2)),
       )
-      if (rest.some((r) => !r.success || !r.data)) throw new Error('โหลดข้อมูลไม่สำเร็จ')
-      return [...first.data, ...rest.flatMap((r) => r.data ?? [])]
+      return [
+        ...firstRows,
+        ...rest.flatMap((r) => requireData(r, 'โหลดข้อมูลไม่สำเร็จ')),
+      ]
     },
   })
 }
@@ -73,6 +76,7 @@ export function usePositionVersions(id: Ref<number | null>) {
   return useQuery({
     queryKey: computed(() => ['position-versions', id.value]),
     enabled: computed(() => id.value !== null),
+    staleTime: 5 * 60 * 1000,
     queryFn: async () => {
       const res = await fetchPositionVersions(id.value!)
       return requireData(res, 'โหลดข้อมูลไม่สำเร็จ')

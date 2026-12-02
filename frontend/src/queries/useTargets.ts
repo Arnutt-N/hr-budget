@@ -8,6 +8,7 @@ const QUERY_KEY = ['targets'] as const
 export function useTargetList() {
   return useQuery({
     queryKey: QUERY_KEY,
+    staleTime: 5 * 60 * 1000,
     queryFn: async () => {
       const res = await fetchTargets()
       return requireData(res, 'โหลดข้อมูลไม่สำเร็จ')

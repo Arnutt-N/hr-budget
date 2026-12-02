@@ -56,9 +56,8 @@ class Model
     public static function create(array $data)
     {
         $table = static::getTableName();
-        $validData = []; // Should filter by fillable
-        
-        // Very basic fillable check if available
+        $validData = [];
+
         $instance = new static();
         if (!empty($instance->fillable)) {
              foreach ($data as $key => $val) {

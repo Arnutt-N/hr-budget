@@ -135,7 +135,11 @@ final class FolderRepository
             $queue = [$rootId];
             while ($queue !== []) {
                 $current = array_shift($queue);
-                foreach ($this->findChildren($current) as $child) {
+                $children = Database::query(
+                    "SELECT id, is_system FROM folders WHERE parent_id = ?",
+                    [$current]
+                );
+                foreach ($children as $child) {
                     $cid = (int) $child['id'];
                     if (isset($seen[$cid])) {
                         continue;

@@ -50,7 +50,7 @@ system32=$(cygpath -w /c/Windows/System32 2>/dev/null || printf 'C:/Windows/Syst
 
 # Fast check for UTF-8 replacement character (U+FFFD) mojibake in source trees.
 if command -v "$php_bin" >/dev/null 2>&1; then
-  "$php_bin" -r '
+  (cd "$root" && "$php_bin" -r '
     $dirs = ["src", "frontend/src", "tests"];
     $bad = [];
     foreach ($dirs as $d) {
@@ -70,7 +70,7 @@ if command -v "$php_bin" >/dev/null 2>&1; then
       fwrite(STDERR, "UTF-8 replacement char (U+FFFD) detected in:\n" . implode("\n", $bad) . "\n");
       exit(1);
     }
-  ' || exit 1
+  ') || exit 1
 fi
 
 (cd "$root" && composer_cmd audit --no-interaction < /dev/null) || exit 1
