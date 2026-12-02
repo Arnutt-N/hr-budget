@@ -9,7 +9,6 @@ export function useDeleteConfirm() {
   }): void {
     confirm.require({
       header: 'ยืนยันการลบ',
-      icon: 'pi pi-exclamation-triangle',
       acceptLabel: 'ลบ',
       rejectLabel: 'ยกเลิก',
       acceptClass: 'p-button-danger',

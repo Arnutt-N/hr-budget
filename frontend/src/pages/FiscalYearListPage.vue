@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Plus } from '@lucide/vue'
 import { ref, computed } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
@@ -123,7 +124,7 @@ function confirmSetCurrent(fy: FiscalYear): void {
   confirm.require({
     message: `ตั้งปีงบประมาณ ${fy.year} เป็นปีปัจจุบัน?`,
     header: 'ยืนยันการตั้งปีปัจจุบัน',
-    icon: 'pi pi-calendar',
+    icon: 'confirm-calendar',
     acceptLabel: 'ยืนยัน',
     rejectLabel: 'ยกเลิก',
     accept: async () => {
@@ -148,7 +149,7 @@ function statusOf(fy: FiscalYear): { label: string; severity: string } {
 <template>
   <div>
     <PageHeader title="ปีงบประมาณ">
-      <Button label="เพิ่มปีงบประมาณ" icon="pi pi-plus" @click="openCreate" />
+      <Button label="เพิ่มปีงบประมาณ" @click="openCreate" ><template #icon><Plus aria-hidden="true" class="h-4 w-4 shrink-0" /></template></Button>
     </PageHeader>
 
     <QueryErrorState v-if="isError" :error="error" />

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { Plus, Pencil, Trash2 } from '@lucide/vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { z } from 'zod'
@@ -158,7 +159,6 @@ function confirmToggle(role: Role): void {
       ? `ปิดการใช้งานบทบาท "${role.name_th}"? ผู้ใช้ที่มีบทบาทนี้จะหมดสิทธิ์ที่ผูกไว้`
       : `เปิดการใช้งานบทบาท "${role.name_th}"?`,
     header: turningOff ? 'ยืนยันปิดบทบาท' : 'ยืนยันเปิดบทบาท',
-    icon: 'pi pi-exclamation-triangle',
     acceptLabel: turningOff ? 'ปิดใช้งาน' : 'เปิดใช้งาน',
     rejectLabel: 'ยกเลิก',
     acceptClass: turningOff ? 'p-button-danger' : '',
@@ -198,7 +198,9 @@ function onDelete(role: Role): void {
       title="บทบาทและสิทธิ์"
       subtitle="สร้าง/แก้บทบาท กำหนดชุดสิทธิ์ และเปิด/ปิดการใช้งาน"
     >
-      <Button label="เพิ่มบทบาท" icon="pi pi-plus" @click="openCreate" />
+      <Button label="เพิ่มบทบาท" @click="openCreate">
+        <template #icon><Plus aria-hidden="true" class="h-4 w-4 shrink-0" /></template>
+      </Button>
     </PageHeader>
 
     <QueryErrorState v-if="isError" :error="error" />
@@ -256,9 +258,10 @@ function onDelete(role: Role): void {
               :label="data.is_system ? 'ดู' : 'แก้ไข'"
               size="small"
               text
-              icon="pi pi-pencil"
               @click="openEdit(data)"
-            />
+            >
+              <template #icon><Pencil aria-hidden="true" class="h-4 w-4 shrink-0" /></template>
+            </Button>
             <Button
               :label="data.is_active ? 'ปิด' : 'เปิด'"
               size="small"
@@ -274,9 +277,10 @@ function onDelete(role: Role): void {
               size="small"
               text
               severity="danger"
-              icon="pi pi-trash"
               @click="onDelete(data)"
-            />
+            >
+              <template #icon><Trash2 aria-hidden="true" class="h-4 w-4 shrink-0" /></template>
+            </Button>
           </div>
         </template>
       </Column>

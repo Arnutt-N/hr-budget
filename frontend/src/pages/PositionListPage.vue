@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Plus } from '@lucide/vue'
 import { ref, computed } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
@@ -351,7 +352,7 @@ function confirmDeleteAllowance(allowanceId: number): void {
 <template>
   <div>
     <PageHeader title="อัตรากำลัง">
-      <Button label="เพิ่มอัตรากำลัง" icon="pi pi-plus" @click="openCreate" />
+      <Button label="เพิ่มอัตรากำลัง" @click="openCreate" ><template #icon><Plus aria-hidden="true" class="h-4 w-4 shrink-0" /></template></Button>
     </PageHeader>
 
     <div class="mb-4 flex flex-wrap gap-2">
@@ -676,10 +677,9 @@ function confirmDeleteAllowance(allowanceId: number): void {
         <div class="mt-3 flex justify-end">
           <Button
             label="เพิ่มเวอร์ชัน"
-            icon="pi pi-plus"
             :loading="createVersionMutation.isPending.value"
             @click="onAddVersion"
-          />
+          ><template #icon><Plus aria-hidden="true" class="h-4 w-4 shrink-0" /></template></Button>
         </div>
       </div>
     </Dialog>
@@ -743,10 +743,9 @@ function confirmDeleteAllowance(allowanceId: number): void {
         <div class="mt-3 flex justify-end">
           <Button
             label="เพิ่มสิทธิ์"
-            icon="pi pi-plus"
             :loading="createAllowanceMutation.isPending.value"
             @click="onAddAllowance"
-          />
+          ><template #icon><Plus aria-hidden="true" class="h-4 w-4 shrink-0" /></template></Button>
         </div>
       </div>
     </Dialog>

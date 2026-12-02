@@ -6,10 +6,10 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const apiTarget = env.VITE_API_URL || 'http://hr_budget.test'
 
-  // Deploy build is gated ONLY behind an explicit VITE_BASE env var — NOT on
+  // Deploy build is gated ONLY behind an explicit VITE_BASE env var, NOT on
   // `mode === 'production'` (CI's `npm run build` IS production mode and must
   // keep base '/' + outDir 'dist' so the CI frontend/e2e jobs stay green).
-  // Do NOT add a committed frontend/.env.production — it would flip every
+  // Do NOT add a committed frontend/.env.production; it would flip every
   // plain `npm run build` into a deploy build and break that invariant.
   //   - Default build (no VITE_BASE):   base '/'       → dist
   //   - Deploy build  (VITE_BASE set):  base VITE_BASE → ../public/app
@@ -66,6 +66,7 @@ export default defineConfig(({ mode }) => {
         output: {
           manualChunks(id) {
             if (!id.includes('node_modules')) return
+            if (id.includes('node_modules/primevue') || id.includes('node_modules/@primeuix')) return 'primevue'
             if (id.includes('node_modules/chart.js') || id.includes('node_modules/vue-chartjs')) return 'charts'
             if (
               id.includes('node_modules/vue/') ||

@@ -1,1 +1,0 @@
-import{h as r}from"./index-D1n-ShGx.js";function o(){const e=r();return function(n){e.require({header:"ยืนยันการลบ",icon:"pi pi-exclamation-triangle",acceptLabel:"ลบ",rejectLabel:"ยกเลิก",acceptClass:"p-button-danger",...n})}}export{o as u};

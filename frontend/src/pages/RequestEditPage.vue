@@ -94,7 +94,6 @@ function cancelEdit(): void {
   confirm.require({
     header: 'ยกเลิกการแก้ไข?',
     message: 'การเปลี่ยนแปลงที่ยังไม่บันทึกจะหายไป ยืนยันการยกเลิกหรือไม่',
-    icon: 'pi pi-exclamation-triangle',
     acceptLabel: 'ยกเลิกการแก้ไข',
     rejectLabel: 'ทำต่อ',
     accept: back,

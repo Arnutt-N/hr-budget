@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Plus } from '@lucide/vue'
 import { ref, computed } from 'vue'
 import { useToast } from 'primevue/usetoast'
 import DataTable from 'primevue/datatable'
@@ -96,7 +97,7 @@ function confirmDelete(id: number): void {
       title="ไปช่วยราชการ"
       subtitle="งบยังอยู่ต้นสังกัดเสมอ – ตารางนี้ใช้รายงานเท่านั้น"
     >
-      <Button label="เพิ่มการไปช่วย" icon="pi pi-plus" @click="openCreate" />
+      <Button label="เพิ่มการไปช่วย" @click="openCreate" ><template #icon><Plus aria-hidden="true" class="h-4 w-4 shrink-0" /></template></Button>
     </PageHeader>
 
     <QueryErrorState v-if="isError" :error="error" />

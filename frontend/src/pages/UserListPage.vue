@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { Plus, Shield } from '@lucide/vue'
 import { useRouter } from 'vue-router'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
@@ -139,7 +140,9 @@ function roleSeverity(r: string): string {
 <template>
   <div>
     <PageHeader title="จัดการผู้ใช้">
-      <Button label="เพิ่มผู้ใช้" icon="pi pi-plus" @click="openCreate" />
+      <Button label="เพิ่มผู้ใช้" @click="openCreate">
+        <template #icon><Plus aria-hidden="true" class="h-4 w-4 shrink-0" /></template>
+      </Button>
     </PageHeader>
 
     <QueryErrorState v-if="isError" :error="error" />
@@ -184,9 +187,10 @@ function roleSeverity(r: string): string {
               label="สิทธิ์"
               size="small"
               text
-              icon="pi pi-shield"
               @click="router.push(`/users/${data.id}/access-grants`)"
-            />
+            >
+              <template #icon><Shield aria-hidden="true" class="h-4 w-4 shrink-0" /></template>
+            </Button>
             <Button label="แก้ไข" size="small" text @click="openEdit(data)" />
             <Button label="ลบ" size="small" text severity="danger" @click="onDelete(data)" />
           </div>

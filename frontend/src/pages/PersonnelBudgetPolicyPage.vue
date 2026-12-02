@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Plus } from '@lucide/vue'
 import { ref, computed } from 'vue'
 import { useToast } from 'primevue/usetoast'
 import DataTable from 'primevue/datatable'
@@ -98,7 +99,7 @@ async function onSave(): Promise<void> {
       title="นโยบายการคำนวณงบบุคลากร"
       subtitle="เกณฑ์รายปีงบ – หนึ่งแถวต่อปี (ตัวคำนวณใช้แถวนี้ตัดสินวิธีคิด)"
     >
-      <Button label="สร้างนโยบาย" icon="pi pi-plus" @click="openCreate" />
+      <Button label="สร้างนโยบาย" @click="openCreate" ><template #icon><Plus aria-hidden="true" class="h-4 w-4 shrink-0" /></template></Button>
     </PageHeader>
 
     <QueryErrorState v-if="isError" :error="error" />

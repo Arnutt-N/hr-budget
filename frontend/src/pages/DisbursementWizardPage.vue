@@ -281,7 +281,6 @@ function cancel(): void {
   confirm.require({
     header: 'ยกเลิกการบันทึก?',
     message: 'ข้อมูลที่กรอกไว้จะหายไป ยืนยันการยกเลิกหรือไม่',
-    icon: 'pi pi-exclamation-triangle',
     acceptLabel: 'ยกเลิกการบันทึก',
     rejectLabel: 'ทำต่อ',
     accept: discard,

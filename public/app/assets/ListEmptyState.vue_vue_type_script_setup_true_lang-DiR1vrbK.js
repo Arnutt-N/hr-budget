@@ -1,0 +1,1 @@
+import{R as s,c as a,d as n,F as o,e as r,t as c,h as m}from"./vue-vendor-Ng8QOJt-.js";const p={class:"py-4 text-center text-dark-muted"},_=s({__name:"ListEmptyState",props:{message:{}},setup(e){return(t,l)=>(a(),n(o,null,[r("p",p,c(e.message),1),m(t.$slots,"default")],64))}});export{_};

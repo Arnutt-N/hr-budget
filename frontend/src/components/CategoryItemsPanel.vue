@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Plus } from '@lucide/vue'
 import { ref, computed } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
@@ -123,7 +124,7 @@ async function restore(item: BudgetCategoryItem): Promise<void> {
   <div class="px-4 py-3">
     <div class="mb-3 flex items-center justify-between">
       <h3 class="text-sm font-semibold text-dark-text">รายการในหมวด</h3>
-      <Button label="เพิ่มรายการ" icon="pi pi-plus" size="small" @click="openCreate" />
+      <Button label="เพิ่มรายการ" size="small" @click="openCreate" ><template #icon><Plus aria-hidden="true" class="h-4 w-4 shrink-0" /></template></Button>
     </div>
 
     <Message v-if="isError" severity="error" :closable="false">

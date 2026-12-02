@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Plus } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useConfirm } from 'primevue/useconfirm'
@@ -106,7 +107,6 @@ function confirmRevoke(g: AccessGrant): void {
   confirm.require({
     message: `ถอนบทบาท "${g.role_name_th}" (${scopeTypeLabel(g.scope_type)}) ออกจากผู้ใช้นี้?`,
     header: 'ยืนยันถอนสิทธิ์',
-    icon: 'pi pi-exclamation-triangle',
     acceptLabel: 'ถอนสิทธิ์',
     rejectLabel: 'ยกเลิก',
     acceptClass: 'p-button-danger',
@@ -130,7 +130,7 @@ function confirmRevoke(g: AccessGrant): void {
         <router-link to="/users" class="self-center text-sm text-dark-muted hover:text-dark-text">
           &larr; กลับ
         </router-link>
-        <Button label="มอบบทบาท/สิทธิ์" icon="pi pi-plus" @click="openCreate" />
+        <Button label="มอบบทบาท/สิทธิ์" @click="openCreate" ><template #icon><Plus aria-hidden="true" class="h-4 w-4 shrink-0" /></template></Button>
       </div>
     </PageHeader>
 

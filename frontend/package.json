@@ -19,7 +19,6 @@
     "chart.js": "^4.5.1",
     "dayjs": "^1.11.21",
     "pinia": "^2.3.0",
-    "primeicons": "^7.0.0",
     "primevue": "^4.5.5",
     "tailwindcss-primeui": "^0.6.1",
     "vee-validate": "^4.15.1",
