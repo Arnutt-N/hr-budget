@@ -4,14 +4,13 @@ import { useRoute } from 'vue-router'
 import {
   useBudgetRequest,
   useSubmitBudgetRequest,
-  useApproveBudgetRequest,
-  useRejectBudgetRequest,
 } from '@/queries/useBudgetRequests'
 import { useAuthStore } from '@/stores/auth'
 import StatusBadge from '@/components/StatusBadge.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import FileUploader from '@/components/FileUploader.vue'
+import ApprovalChainPanel from '@/components/ApprovalChainPanel.vue'
 import { formatBaht } from '@/lib/format'
 
 const route = useRoute()
@@ -23,7 +22,7 @@ const submitMut = useSubmitBudgetRequest()
 const isPending = computed(() => submitMut.isPending.value)
 const errorMsg = ref('')
 
-// Template scope can't reference the `window` global — expose reload as a binding.
+// Template scope cannot reference the `window` global, so expose reload as a binding.
 function reloadPage(): void {
   window.location.reload()
 }
@@ -131,6 +130,9 @@ async function handleSubmit() {
         </div>
       </div>
 
+      <!-- Multi-step approval chain -->
+      <ApprovalChainPanel :request-id="req.id" />
+
       <!-- Items -->
       <div v-if="req.items && req.items.length > 0" class="mb-6 rounded-lg bg-dark-card border border-dark-border p-6 shadow">
         <h3 class="mb-3 text-sm font-semibold text-dark-muted">รายการงบประมาณ</h3>
@@ -170,7 +172,7 @@ async function handleSubmit() {
             <div>
               <p class="text-sm">
                 <span class="font-medium text-white">{{ log.user_name || 'ผู้ใช้' }}</span>
-                <span class="mx-1 text-dark-muted">—</span>
+                <span class="mx-1 text-dark-muted">·</span>
                 <span class="text-dark-muted">{{ actionLabels[log.action] || log.action }}</span>
               </p>
               <p v-if="log.note" class="text-sm text-dark-muted">{{ log.note }}</p>
@@ -180,7 +182,7 @@ async function handleSubmit() {
         </div>
       </div>
 
-      <!-- File attachments — viewers granted read access still see the list;
+      <!-- File attachments: viewers granted read access still see the list;
             only the upload affordance is gated (backend: owner or admin). -->
       <div class="mb-6 rounded-lg bg-dark-card border border-dark-border p-6 shadow">
         <FileUploader :request-id="req.id" :disabled="!(isOwner || isAdmin)" />

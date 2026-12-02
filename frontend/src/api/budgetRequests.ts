@@ -59,23 +59,3 @@ export async function submitRequest(
 ): Promise<ApiResponse<BudgetRequest>> {
   return apiFetch<BudgetRequest>(`/requests/${id}/submit`, { method: 'POST' })
 }
-
-export async function approveRequest(
-  id: number,
-  note?: string,
-): Promise<ApiResponse<BudgetRequest>> {
-  return apiFetch<BudgetRequest>(`/requests/${id}/approve`, {
-    method: 'POST',
-    body: JSON.stringify({ note }),
-  })
-}
-
-export async function rejectRequest(
-  id: number,
-  note: string,
-): Promise<ApiResponse<BudgetRequest>> {
-  return apiFetch<BudgetRequest>(`/requests/${id}/reject`, {
-    method: 'POST',
-    body: JSON.stringify({ note }),
-  })
-}

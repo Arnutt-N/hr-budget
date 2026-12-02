@@ -7,8 +7,6 @@ import {
   updateRequest,
   deleteRequest,
   submitRequest,
-  approveRequest,
-  rejectRequest,
 } from '@/api/budgetRequests'
 import type {
   CreateBudgetRequest,
@@ -103,29 +101,5 @@ export function useSubmitBudgetRequest() {
       return res.data
     },
     onSuccess: (_data, id) => invalidateAfterRequestAction(qc, id),
-  })
-}
-
-export function useApproveBudgetRequest() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async (vars: { id: number; note?: string }) => {
-      const res = await approveRequest(vars.id, vars.note)
-      if (!res.success || !res.data) throw new Error(res.error ?? 'ไม่สามารถอนุมัติได้')
-      return res.data
-    },
-    onSuccess: (_data, vars) => invalidateAfterRequestAction(qc, vars.id),
-  })
-}
-
-export function useRejectBudgetRequest() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async (vars: { id: number; note: string }) => {
-      const res = await rejectRequest(vars.id, vars.note)
-      if (!res.success || !res.data) throw new Error(res.error ?? 'ไม่สามารถปฏิเสธได้')
-      return res.data
-    },
-    onSuccess: (_data, vars) => invalidateAfterRequestAction(qc, vars.id),
   })
 }
