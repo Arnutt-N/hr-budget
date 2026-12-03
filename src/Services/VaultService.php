@@ -197,11 +197,13 @@ final class VaultService
             if ($dir === null || !is_dir($dir)) {
                 continue;
             }
-            if (!$this->files->folderExists($folderId)) {
-                foreach (glob($dir . DIRECTORY_SEPARATOR . '*') ?: [] as $file) {
-                    if (is_file($file)) {
-                        unlink($file);
-                    }
+            if ($this->files->folderExists($folderId)) {
+                continue;
+            }
+            foreach (glob($dir . DIRECTORY_SEPARATOR . '*') ?: [] as $file) {
+                $webPath = self::UPLOAD_BASE . '/' . $folderId . '/' . basename($file);
+                if (is_file($file) && !$this->files->pathExists($webPath)) {
+                    unlink($file);
                 }
             }
         }

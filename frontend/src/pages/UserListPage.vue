@@ -129,6 +129,7 @@ function onDelete(user: User): void {
     accept: async () => {
       try {
         await deleteMutation.mutateAsync(user.id)
+        page.value = 1
         toast.add({ severity: 'success', summary: 'ลบผู้ใช้สำเร็จ', life: 3000 })
       } catch (e: unknown) {
         const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
@@ -172,17 +173,17 @@ function roleSeverity(r: string): string {
         <ListEmptyState message="ยังไม่มีข้อมูลผู้ใช้" />
       </template>
 
-      <Column field="email" header="อีเมล" sortable>
+      <Column field="email" header="อีเมล">
         <template #body="{ data }">
           <span class="text-sm">{{ data.email }}</span>
         </template>
       </Column>
-      <Column field="name" header="ชื่อ" sortable>
+      <Column field="name" header="ชื่อ">
         <template #body="{ data }">
           <span class="font-medium">{{ data.name }}</span>
         </template>
       </Column>
-      <Column field="role" header="บทบาท" sortable>
+      <Column field="role" header="บทบาท">
         <template #body="{ data }">
           <Tag :value="data.role" :severity="roleSeverity(data.role)" />
         </template>

@@ -544,7 +544,7 @@ final class VaultServiceTest extends TestCase
     }
 
     /** @test */
-    public function delete_folder_removes_a_blob_written_after_the_snapshot(): void
+    public function delete_folder_keeps_a_blob_whose_row_survives_the_folder_delete(): void
     {
         $svc = $this->service();
         $folder = $svc->createFolder(new CreateFolderDto(name: 'victim', fiscalYear: 2569), 1, 'admin');
@@ -559,7 +559,7 @@ final class VaultServiceTest extends TestCase
             file_put_contents($full, 'late upload');
             $this->tempPaths[] = $full;
             Database::insert('files', [
-                'folder_id' => $id, 'request_id' => null, 'original_name' => 'late.pdf',
+                'folder_id' => null, 'request_id' => null, 'original_name' => 'late.pdf',
                 'stored_name' => basename($relative), 'file_path' => $relative,
                 'file_type' => 'pdf', 'file_size' => 100, 'uploaded_by' => 1,
             ]);
@@ -571,6 +571,6 @@ final class VaultServiceTest extends TestCase
 
         $this->assertTrue($result['success']);
         $this->assertNotNull($full);
-        $this->assertFileDoesNotExist($full);
+        $this->assertFileExists($full, 'a row that survived the delete must keep its blob');
     }
 }

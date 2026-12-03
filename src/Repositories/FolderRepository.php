@@ -303,9 +303,8 @@ final class FolderRepository
         $systemRootKey = null;
         if (($data['is_system'] ?? 0) === 1
             && ($data['parent_id'] ?? null) === null
-            && ($data['budget_category_id'] ?? null) !== null
             && !empty($data['fiscal_year'])) {
-            $systemRootKey = (int) $data['fiscal_year'] . ':' . (int) $data['budget_category_id'];
+            $systemRootKey = (int) $data['fiscal_year'] . ':' . (int) ($data['budget_category_id'] ?? 0);
         }
 
         return Database::insert('folders', [

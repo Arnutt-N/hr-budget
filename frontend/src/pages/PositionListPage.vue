@@ -43,16 +43,20 @@ const toast = useToast()
 
 const filters = ref<PositionFilters>({})
 const searchText = ref('')
+const page = ref(1)
+const perPage = 10
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 watch(searchText, (value) => {
   clearTimeout(searchTimer)
   searchTimer = setTimeout(() => {
     filters.value = { ...filters.value, q: value }
+    page.value = 1
   }, 300)
 })
+watch(filters, () => {
+  page.value = 1
+}, { deep: true })
 onBeforeUnmount(() => clearTimeout(searchTimer))
-const page = ref(1)
-const perPage = 10
 const { data: positionPage, isLoading, isError, error } = usePositionPage(filters, page, perPage)
 const positions = computed(() => positionPage.value?.rows ?? [])
 const totalPositions = computed(() => positionPage.value?.total ?? 0)
@@ -186,6 +190,7 @@ function confirmDelete(p: Position): void {
     accept: async () => {
       try {
         await deleteMutation.mutateAsync(p.id)
+        page.value = 1
         toast.add({ severity: 'success', summary: 'ลบอัตรากำลังสำเร็จ', life: 3000 })
       } catch (e: unknown) {
         const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
@@ -415,7 +420,7 @@ function confirmDeleteAllowance(allowanceId: number): void {
         <ListEmptyState message="ยังไม่มีข้อมูลอัตรากำลัง" />
       </template>
 
-      <Column field="pay_no" header="เลขถือจ่าย" sortable />
+      <Column field="pay_no" header="เลขถือจ่าย" />
       <Column field="pos_no" header="เลขที่ตำแหน่ง">
         <template #body="{ data }">{{ data.pos_no ?? '—' }}</template>
       </Column>
@@ -428,7 +433,7 @@ function confirmDeleteAllowance(allowanceId: number): void {
       <Column field="level_code" header="ระดับ">
         <template #body="{ data }">{{ data.level_code ?? '—' }}</template>
       </Column>
-      <Column header="เงินเดือน" sortable field="base_salary">
+      <Column header="เงินเดือน" field="base_salary">
         <template #body="{ data }">
           <span v-if="data.base_salary !== null">
             {{ Number(data.base_salary).toLocaleString('th-TH') }}

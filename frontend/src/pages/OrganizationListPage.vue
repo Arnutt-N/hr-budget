@@ -117,6 +117,7 @@ function onDelete(org: Organization): void {
     accept: async () => {
       try {
         await deleteMutation.mutateAsync(org.id)
+        page.value = 1
         toast.add({ severity: 'success', summary: 'ลบหน่วยงานสำเร็จ', life: 3000 })
       } catch (e: unknown) {
         const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
@@ -152,18 +153,18 @@ function onDelete(org: Organization): void {
         <ListEmptyState message="ยังไม่มีข้อมูลหน่วยงาน" />
       </template>
 
-      <Column field="code" header="รหัส" sortable>
+      <Column field="code" header="รหัส">
         <template #body="{ data }">
           <span class="font-mono text-sm">{{ data.code }}</span>
         </template>
       </Column>
-      <Column field="name_th" header="ชื่อหน่วยงาน" sortable>
+      <Column field="name_th" header="ชื่อหน่วยงาน">
         <template #body="{ data }">
           <span class="font-medium">{{ data.name_th }}</span>
           <span v-if="data.abbreviation" class="ml-1 text-sm text-dark-muted">({{ data.abbreviation }})</span>
         </template>
       </Column>
-      <Column field="org_type" header="ประเภท" sortable>
+      <Column field="org_type" header="ประเภท">
         <template #body="{ data }">
           {{ data.org_type ? (ORG_TYPE_LABELS[data.org_type] ?? data.org_type) : '-' }}
         </template>
