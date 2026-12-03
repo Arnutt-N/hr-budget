@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Core\Database;
 use App\Dtos\CreateRoleDto;
 use App\Dtos\UpdateRoleDto;
 use App\Repositories\PermissionRepository;
@@ -10,23 +11,19 @@ use App\Repositories\RoleRepository;
 
 /**
  * Business logic for managing RBAC roles and their permission sets.
- * Authorization (role.manage) is enforced by the controller via AccessScopeResolver.
  */
 final class RoleService
 {
     public function __construct(
         private readonly RoleRepository $roles = new RoleRepository(),
         private readonly PermissionRepository $permissions = new PermissionRepository(),
+        private readonly AccessScopeResolver $resolver = new AccessScopeResolver(),
     ) {}
 
     /** @return array<int,array> roles enriched with their permission codes */
     public function list(): array
     {
-        $rows = $this->roles->findAll(true);
-        foreach ($rows as &$r) {
-            $r['permissions'] = $this->roles->getPermissionCodes((int) $r['id']);
-        }
-        return $rows;
+        return $this->roles->findAllWithPermissions(true);
     }
 
     public function findById(int $id): ?array
@@ -39,43 +36,82 @@ final class RoleService
         return $role;
     }
 
-    /** @return int|null new role id, or null if the code already exists */
-    public function create(CreateRoleDto $dto): ?int
+    /**
+     * @param array<string,mixed> $actor
+     * @return array{ok:bool,id?:int,error?:string}
+     */
+    public function create(array $actor, CreateRoleDto $dto): array
     {
+        if (!$this->resolver->can($actor, 'role.manage')) {
+            return ['ok' => false, 'error' => 'forbidden'];
+        }
+
+        $actorScope = $this->resolver->resolve($actor);
+        if (!$actorScope['isSuperAdmin'] && $dto->permissions !== null) {
+            if (array_diff($dto->permissions, $actorScope['permissions']) !== []) {
+                return ['ok' => false, 'error' => 'forbidden_permissions'];
+            }
+        }
+
         if ($this->roles->findByCode($dto->code) !== null) {
-            return null;
+            return ['ok' => false, 'error' => 'duplicate_code'];
         }
-        $id = $this->roles->insert([
-            'code' => $dto->code,
-            'name_th' => $dto->nameTh,
-            'name_en' => $dto->nameEn,
-            'description' => $dto->description,
-            'is_system' => 0,
-            'is_active' => 1,
-        ]);
-        if ($dto->permissions !== null) {
-            $this->roles->setPermissions($id, $this->permissions->idsForCodes($dto->permissions));
+
+        Database::beginTransaction();
+        try {
+            $id = $this->roles->insert([
+                'code' => $dto->code,
+                'name_th' => $dto->nameTh,
+                'name_en' => $dto->nameEn,
+                'description' => $dto->description,
+                'is_system' => 0,
+                'is_active' => 1,
+            ]);
+            if ($dto->permissions !== null) {
+                $this->roles->setPermissions($id, $this->permissions->idsForCodes($dto->permissions));
+            }
+            Database::commit();
+            $this->resolver->clearCache();
+            return ['ok' => true, 'id' => $id];
+        } catch (\Throwable $e) {
+            Database::rollback();
+            error_log("[RoleService::create] {$e->getMessage()}");
+            return ['ok' => false, 'error' => 'transaction_failed'];
         }
-        return $id;
     }
 
     /**
+     * @param array<string,mixed> $actor
      * @return array{ok:bool,error?:string}
      */
-    public function update(int $id, UpdateRoleDto $dto): array
+    public function update(array $actor, int $id, UpdateRoleDto $dto): array
     {
+        if (!$this->resolver->can($actor, 'role.manage')) {
+            return ['ok' => false, 'error' => 'forbidden'];
+        }
+
         $role = $this->roles->findById($id);
         if ($role === null) {
             return ['ok' => false, 'error' => 'not_found'];
         }
         $isSystem = (int) $role['is_system'] === 1;
 
-        // System roles (e.g. super_admin) cannot be disabled or have perms rewritten.
         if ($isSystem && $dto->isActive === false) {
             return ['ok' => false, 'error' => 'cannot_disable_system_role'];
         }
         if ($isSystem && $dto->permissions !== null) {
             return ['ok' => false, 'error' => 'cannot_modify_system_role_permissions'];
+        }
+
+        $actorScope = $this->resolver->resolve($actor);
+        if (!$actorScope['isSuperAdmin']) {
+            $existingPerms = $this->roles->getPermissionCodes($id);
+            if (array_diff($existingPerms, $actorScope['permissions']) !== []) {
+                return ['ok' => false, 'error' => 'forbidden_permissions'];
+            }
+            if ($dto->permissions !== null && array_diff($dto->permissions, $actorScope['permissions']) !== []) {
+                return ['ok' => false, 'error' => 'forbidden_permissions'];
+            }
         }
 
         $data = [];
@@ -94,18 +130,34 @@ final class RoleService
         if ($dto->sortOrder !== null) {
             $data['sort_order'] = $dto->sortOrder;
         }
-        if ($data !== []) {
-            $this->roles->update($id, $data);
+        Database::beginTransaction();
+        try {
+            if ($data !== []) {
+                $this->roles->update($id, $data);
+            }
+            if ($dto->permissions !== null) {
+                $this->roles->setPermissions($id, $this->permissions->idsForCodes($dto->permissions));
+            }
+            Database::commit();
+        } catch (\Throwable $e) {
+            Database::rollback();
+            error_log("[RoleService::update] {$e->getMessage()}");
+            return ['ok' => false, 'error' => 'transaction_failed'];
         }
-        if ($dto->permissions !== null) {
-            $this->roles->setPermissions($id, $this->permissions->idsForCodes($dto->permissions));
-        }
+        $this->resolver->clearCache();
         return ['ok' => true];
     }
 
-    /** @return array{ok:bool,error?:string} */
-    public function delete(int $id): array
+    /**
+     * @param array<string,mixed> $actor
+     * @return array{ok:bool,error?:string}
+     */
+    public function delete(array $actor, int $id): array
     {
+        if (!$this->resolver->can($actor, 'role.manage')) {
+            return ['ok' => false, 'error' => 'forbidden'];
+        }
+
         $role = $this->roles->findById($id);
         if ($role === null) {
             return ['ok' => false, 'error' => 'not_found'];
@@ -113,7 +165,28 @@ final class RoleService
         if ((int) $role['is_system'] === 1) {
             return ['ok' => false, 'error' => 'cannot_delete_system_role'];
         }
-        return ['ok' => $this->roles->delete($id)];
+
+        $actorScope = $this->resolver->resolve($actor);
+        if (!$actorScope['isSuperAdmin']) {
+            $existingPerms = $this->roles->getPermissionCodes($id);
+            if (array_diff($existingPerms, $actorScope['permissions']) !== []) {
+                return ['ok' => false, 'error' => 'forbidden_permissions'];
+            }
+        }
+
+        if ($this->roles->countGrants($id) > 0) {
+            return ['ok' => false, 'error' => 'role_in_use'];
+        }
+        try {
+            $deleted = $this->roles->delete($id);
+        } catch (\PDOException) {
+            return ['ok' => false, 'error' => 'role_in_use'];
+        }
+        if (!$deleted) {
+            return ['ok' => false, 'error' => 'not_found'];
+        }
+        $this->resolver->clearCache();
+        return ['ok' => true];
     }
 
     /** @return array<int,array> the fixed permission catalogue */

@@ -46,7 +46,7 @@ final class BudgetRequestController
                 return;
             }
 
-            $id = $this->service->create((int) $user['id'], $dto);
+            $id = $this->service->create((int) $user['id'], $dto, (string) ($user['role'] ?? 'staff'));
             if ($id === null) {
                 ApiResponse::error('ไม่สามารถสร้างคำขอได้', 500);
                 return;

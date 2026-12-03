@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Plus } from '@lucide/vue'
 import { ref, computed } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
@@ -109,7 +110,7 @@ function onDelete(cat: BudgetCategory): void {
 <template>
   <div>
     <PageHeader title="ประเภทรายจ่าย">
-      <Button label="เพิ่มหมวด" icon="pi pi-plus" @click="openCreate" />
+      <Button label="เพิ่มหมวด" @click="openCreate" ><template #icon><Plus aria-hidden="true" class="h-4 w-4 shrink-0" /></template></Button>
     </PageHeader>
 
     <QueryErrorState v-if="isError" :error="error" />

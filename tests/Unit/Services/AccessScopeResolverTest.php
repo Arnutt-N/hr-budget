@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services;
 
+use App\Dtos\AssignGrantDto;
+use App\Services\AccessGrantService;
 use App\Services\AccessScopeResolver;
 
 /**
@@ -100,5 +102,77 @@ class AccessScopeResolverTest extends RbacSqliteTestCase
         $this->assertStringContainsString('organization_id IN (', $filter['sql']);
         $this->assertContains($a, $filter['params']);
         $this->assertContains($b, $filter['params']);
+    }
+
+    /** @test */
+    public function resolve_for_permission_reuses_one_result_until_the_cache_is_cleared(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $user = $this->makeUser('editor');
+        $this->grant($user['id'], 'org_admin', 'organization', $org);
+
+        $first = $this->resolver->resolveForPermission($user['id'], 'user.manage');
+        $this->assertSame([$org], $first['orgIds']);
+
+        $this->pdo->exec('DROP TABLE organizations');
+
+        $second = $this->resolver->resolveForPermission($user['id'], 'user.manage');
+        $this->assertSame($first, $second);
+
+        $this->resolver->clearCache();
+        $this->expectException(\PDOException::class);
+        $this->resolver->resolveForPermission($user['id'], 'user.manage');
+    }
+
+    /** @test */
+    public function resolve_for_permission_is_invalidated_across_resolver_instances(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $user = $this->makeUser('editor');
+        $this->grant($user['id'], 'org_admin', 'organization', $org);
+
+        $first = new AccessScopeResolver();
+        $second = new AccessScopeResolver();
+        $before = $first->resolveForPermission($user['id'], 'user.manage');
+        $this->assertSame([$org], $before['orgIds']);
+
+        $stmt = $this->pdo->prepare('DELETE FROM user_access_grants WHERE user_id = ?');
+        $stmt->execute([$user['id']]);
+        $second->clearCache();
+
+        $after = $first->resolveForPermission($user['id'], 'user.manage');
+        $this->assertSame([], $after['orgIds']);
+    }
+
+    /** @test */
+    public function separate_resolver_instances_share_cache_and_key_by_role_and_invalidate_on_grant_change(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $user = $this->makeUser('editor');
+        $this->grant($user['id'], 'viewer', 'organization', $org);
+
+        $firstResolver = new AccessScopeResolver();
+        $secondResolver = new AccessScopeResolver();
+
+        $scope1 = $firstResolver->resolve($user);
+        $this->assertContains('budget.view', $scope1['permissions']);
+        $this->assertNotContains('budget.edit', $scope1['permissions']);
+
+        // Role change in the same user array must not hit the prior role's cache entry.
+        $promoted = ['id' => $user['id'], 'role' => 'admin'];
+        $this->assertTrue($secondResolver->resolve($promoted)['isSuperAdmin']);
+
+        // Granting an extra role via AccessGrantService invalidates the shared cache.
+        $admin = $this->makeAdmin();
+        $grantService = new AccessGrantService();
+        $assigned = $grantService->assign($admin, $user['id'], new AssignGrantDto(
+            $this->roleId('budget_editor'),
+            'organization',
+            $org,
+        ));
+        $this->assertTrue($assigned['ok']);
+
+        $afterGrant = (new AccessScopeResolver())->resolve($user);
+        $this->assertContains('budget.edit', $afterGrant['permissions']);
     }
 }

@@ -155,7 +155,7 @@ final class DisbursementService
     {
         $filters = $query->toFilters();
 
-        // Phase 10: scope reads to the viewer's own org ∪ granted subtree
+        // Scope reads to the viewer's own org ∪ granted subtree
         // (additive). null = no restriction (admin / 'all'); [] = deny-all.
         $readable = $this->readableOrgIds($role, $user);
         if ($readable !== null) {

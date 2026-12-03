@@ -36,6 +36,7 @@ final class VaultServiceTest extends TestCase
                 description TEXT,
                 is_system INTEGER DEFAULT 0,
                 created_by INTEGER NOT NULL,
+                system_root_key TEXT,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP,
                 updated_at TEXT DEFAULT CURRENT_TIMESTAMP
             )
@@ -288,7 +289,7 @@ final class VaultServiceTest extends TestCase
             'stored_name' => $stored, 'file_path' => 'uploads/test-tmp/vault/' . $stored,
             'file_type' => 'pdf', 'file_size' => 100, 'uploaded_by' => 1,
         ]);
-        // Drop the table so the DB delete throws after the blob list is built.
+        // Rename the table so the DB delete throws after the blob list is built.
         $this->pdo->exec('ALTER TABLE folders RENAME TO folders_hidden');
 
         try {
@@ -420,6 +421,23 @@ final class VaultServiceTest extends TestCase
     }
 
     /** @test */
+    public function initialize_year_creates_one_root_per_category_under_a_unique_constraint(): void
+    {
+        $this->seedCategories();
+        $this->pdo->exec('CREATE UNIQUE INDEX uq_vault_system_root ON folders (system_root_key)');
+
+        try {
+            $this->service()->initializeYear(2569, 1, 'admin');
+            $this->pdo->exec("INSERT INTO folders (name, fiscal_year, budget_category_id, is_system, created_by, system_root_key) VALUES ('ซ้ำ', 2569, 2, 1, 1, '2569:2')");
+            $this->fail('expected unique constraint to reject a second root');
+        } catch (\PDOException) {
+            // expected
+        }
+
+        $this->assertCount(2, Database::query("SELECT id FROM folders WHERE fiscal_year = 2569 AND parent_id IS NULL"));
+    }
+
+    /** @test */
     public function initialize_year_is_idempotent(): void
     {
         $this->seedCategories();
@@ -477,5 +495,82 @@ final class VaultServiceTest extends TestCase
 
         $this->assertTrue($result['success']);
         $this->assertSame(1, $result['created']); // only the active level-1 row
+    }
+
+    /** @test */
+    public function delete_folder_removes_nested_blobs_via_batch_subtree_lookup(): void
+    {
+        $svc = $this->service();
+        $root = $svc->createFolder(new CreateFolderDto(name: 'parent', fiscalYear: 2569), 1, 'admin');
+        $rootId = (int) $root['folder']['id'];
+        $child = $svc->createFolder(new CreateFolderDto(name: 'child', parentId: $rootId), 1, 'admin');
+        $childId = (int) $child['folder']['id'];
+
+        $storedRoot = 'root-' . bin2hex(random_bytes(4)) . '.pdf';
+        $storedChild = 'child-' . bin2hex(random_bytes(4)) . '.pdf';
+        $fullRoot = $this->makeDiskFile('uploads/test-tmp/vault/' . $storedRoot);
+        $fullChild = $this->makeDiskFile('uploads/test-tmp/vault/' . $storedChild);
+        $this->makeFile($rootId, $storedRoot);
+        $this->makeFile($childId, $storedChild);
+
+        $roots = $svc->listFolders(2569, null);
+        $this->assertCount(1, $roots);
+        $this->assertSame(1, (int) $roots[0]['subfolder_count']);
+        $this->assertSame(1, (int) $roots[0]['file_count']);
+
+        $result = $svc->deleteFolder($rootId, 'admin');
+
+        $this->assertTrue($result['success']);
+        $this->assertFileDoesNotExist($fullRoot);
+        $this->assertFileDoesNotExist($fullChild);
+    }
+
+    /** @test */
+    public function delete_folder_does_not_unlink_a_blob_outside_its_subtree(): void
+    {
+        $svc = $this->service();
+        $keep = $svc->createFolder(new CreateFolderDto(name: 'keep', fiscalYear: 2569), 1, 'admin');
+        $keepId = (int) $keep['folder']['id'];
+        $remove = $svc->createFolder(new CreateFolderDto(name: 'remove', fiscalYear: 2569), 1, 'admin');
+        $removeId = (int) $remove['folder']['id'];
+        $stored = 'keep-' . bin2hex(random_bytes(4)) . '.pdf';
+        $full = $this->makeDiskFile('uploads/test-tmp/vault/' . $stored);
+        $this->makeFile($keepId, $stored);
+
+        $result = $svc->deleteFolder($removeId, 'admin');
+
+        $this->assertTrue($result['success']);
+        $this->assertFileExists($full);
+    }
+
+    /** @test */
+    public function delete_folder_keeps_a_blob_whose_row_survives_the_folder_delete(): void
+    {
+        $svc = $this->service();
+        $folder = $svc->createFolder(new CreateFolderDto(name: 'victim', fiscalYear: 2569), 1, 'admin');
+        $id = (int) $folder['folder']['id'];
+        $stored = 'late-' . bin2hex(random_bytes(4)) . '.pdf';
+        $full = null;
+
+        $relative = 'uploads/vault/' . $id . '/' . $stored;
+        $this->pdo->sqliteCreateFunction('late_blob', function () use (&$full, $relative, $id): int {
+            $full = dirname(__DIR__, 3) . '/public/' . $relative;
+            if (!is_dir(dirname($full))) mkdir(dirname($full), 0755, true);
+            file_put_contents($full, 'late upload');
+            $this->tempPaths[] = $full;
+            Database::insert('files', [
+                'folder_id' => null, 'request_id' => null, 'original_name' => 'late.pdf',
+                'stored_name' => basename($relative), 'file_path' => $relative,
+                'file_type' => 'pdf', 'file_size' => 100, 'uploaded_by' => 1,
+            ]);
+            return 0;
+        });
+        $this->pdo->exec('CREATE TRIGGER late_upload AFTER DELETE ON folders BEGIN SELECT late_blob(); END');
+
+        $result = $svc->deleteFolder($id, 'admin');
+
+        $this->assertTrue($result['success']);
+        $this->assertNotNull($full);
+        $this->assertFileExists($full, 'a row that survived the delete must keep its blob');
     }
 }

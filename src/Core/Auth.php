@@ -215,7 +215,7 @@ class Auth
     public static function require(): void
     {
         if (self::guest()) {
-            // Phase 6 cutover: web /login was retired; the SPA root handles login.
+            // web /login was retired; the SPA root handles login.
             Router::redirect('/');
         }
     }

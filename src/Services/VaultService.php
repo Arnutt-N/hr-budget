@@ -75,20 +75,33 @@ final class VaultService
         }
 
         $created = 0;
-        foreach ($this->folders->topLevelCategories() as $cat) {
-            $categoryId = (int) $cat['id'];
-            if ($this->folders->findRootByCategory($fiscalYear, $categoryId) !== null) {
-                continue;
-            }
+        Database::beginTransaction();
+        try {
+            foreach ($this->folders->topLevelCategories() as $cat) {
+                $categoryId = (int) $cat['id'];
+                if ($this->folders->findRootByCategory($fiscalYear, $categoryId) !== null) {
+                    continue;
+                }
 
-            $this->folders->create([
-                'name' => $cat['name_th'],
-                'fiscal_year' => $fiscalYear,
-                'budget_category_id' => $categoryId,
-                'is_system' => 1,
-                'created_by' => $userId,
-            ]);
-            $created++;
+                try {
+                    $this->folders->create([
+                        'name' => $cat['name_th'],
+                        'fiscal_year' => $fiscalYear,
+                        'budget_category_id' => $categoryId,
+                        'is_system' => 1,
+                        'created_by' => $userId,
+                    ]);
+                    $created++;
+                } catch (\PDOException $e) {
+                    if ($this->folders->findRootByCategory($fiscalYear, $categoryId) === null) {
+                        throw $e;
+                    }
+                }
+            }
+            Database::commit();
+        } catch (\Throwable $e) {
+            Database::rollback();
+            throw $e;
         }
 
         return ['success' => true, 'created' => $created];
@@ -146,43 +159,52 @@ final class VaultService
             return ['success' => false, 'error' => 'ไม่พบโฟลเดอร์', 'status' => 404];
         }
 
-        $folderIds = $this->collectFolderIds($id);
-
-        // A system folder anywhere in the subtree blocks the whole delete —
-        // checking only the root would let a user-created parent take the
-        // system scaffold with it.
-        foreach ($folderIds as $fid) {
-            $node = $fid === $id ? $folder : $this->folders->findById($fid);
-            if ($node !== null && !empty($node['is_system'])) {
-                return ['success' => false, 'error' => 'ไม่สามารถลบโฟลเดอร์ระบบได้', 'status' => 422];
-            }
-        }
-
-        // Collect blob paths but delete the DB rows first inside a transaction;
-        // only unlink after commit so a failed delete cannot destroy files
-        // while their rows survive.
-        $blobs = [];
-        foreach ($folderIds as $fid) {
-            foreach ($this->files->findByFolderId($fid) as $file) {
-                $full = $this->containedPath((string) $file['file_path']);
-                if ($full !== null && is_file($full)) {
-                    $blobs[] = $full;
-                }
-            }
-        }
-
+        $folderIds = [];
         Database::beginTransaction();
         try {
-            $this->folders->delete($id);
+            $nodes = $this->folders->findSubtreeNodes($id);
+
+            foreach ($nodes as $node) {
+                if ($node['is_system'] !== 0) {
+                    Database::rollback();
+                    return ['success' => false, 'error' => 'ไม่สามารถลบโฟลเดอร์ระบบได้', 'status' => 422];
+                }
+                $folderIds[] = $node['id'];
+            }
+
+            $blobPaths = $this->files->deleteByFolderIds($folderIds);
+            $deleted = $this->folders->delete($id);
+            if ($deleted === 0) {
+                Database::rollback();
+                return ['success' => false, 'error' => 'ไม่พบโฟลเดอร์', 'status' => 404];
+            }
             Database::commit();
         } catch (\Throwable $e) {
             Database::rollback();
             throw $e;
         }
 
-        foreach ($blobs as $full) {
-            if (is_file($full)) {
-                unlink($full);
+        foreach ($blobPaths as $webPath) {
+            if (!$this->files->pathExists($webPath)) {
+                $full = FileService::containedPath($webPath);
+                if ($full !== null && is_file($full)) {
+                    unlink($full);
+                }
+            }
+        }
+        foreach ($folderIds as $folderId) {
+            $dir = FileService::containedPath(self::UPLOAD_BASE . '/' . $folderId);
+            if ($dir === null || !is_dir($dir)) {
+                continue;
+            }
+            if ($this->files->folderExists($folderId)) {
+                continue;
+            }
+            foreach (glob($dir . DIRECTORY_SEPARATOR . '*') ?: [] as $file) {
+                $webPath = self::UPLOAD_BASE . '/' . $folderId . '/' . basename($file);
+                if (is_file($file) && !$this->files->pathExists($webPath)) {
+                    unlink($file);
+                }
             }
         }
 
@@ -207,7 +229,7 @@ final class VaultService
         // Storage path derived from the integer folder id only (traversal-proof).
         $relativePath = self::UPLOAD_BASE . '/' . $folderId;
         $fullDir = dirname(__DIR__, 2) . '/public/' . str_replace('/', DIRECTORY_SEPARATOR, $relativePath);
-        if (!is_dir($fullDir) && !mkdir($fullDir, 0755, true)) {
+        if (!is_dir($fullDir) && !@mkdir($fullDir, 0755, true) && !is_dir($fullDir)) {
             return ['success' => false, 'error' => 'สร้างโฟลเดอร์จัดเก็บไม่สำเร็จ', 'status' => 500];
         }
 
@@ -226,7 +248,7 @@ final class VaultService
                 'file_type' => $dto->extension,
                 'file_size' => $dto->size,
                 // Detect from the MOVED file (the tmp file no longer exists post-move).
-                'mime_type' => $this->detectMimeType($destination, $dto->extension),
+                'mime_type' => FileService::detectMimeType($destination, $dto->extension),
                 'description' => $dto->description ?? null,
                 'uploaded_by' => $userId,
             ]);
@@ -262,7 +284,7 @@ final class VaultService
             return ['success' => false, 'error' => 'ลบไฟล์ไม่สำเร็จ', 'status' => 500];
         }
 
-        $full = $this->containedPath((string) $file['file_path']);
+        $full = FileService::containedPath((string) $file['file_path']);
         if ($full !== null && is_file($full)) {
             unlink($full);
         }
@@ -278,7 +300,7 @@ final class VaultService
             return null;
         }
 
-        $full = $this->containedPath((string) $file['file_path']);
+        $full = FileService::containedPath((string) $file['file_path']);
         if ($full === null || !is_file($full)) {
             return null;
         }
@@ -306,28 +328,6 @@ final class VaultService
         );
 
         return $file ?: null;
-    }
-
-    /** BFS the folder id + all descendant folder ids (cycle-safe). */
-    private function collectFolderIds(int $rootId): array
-    {
-        $ids = [$rootId];
-        $seen = [$rootId => true];
-        $queue = [$rootId];
-        while ($queue !== []) {
-            $current = (int) array_shift($queue);
-            foreach ($this->folders->findChildren($current) as $child) {
-                $childId = (int) $child['id'];
-                if (isset($seen[$childId])) {
-                    continue;
-                }
-                $seen[$childId] = true;
-                $ids[] = $childId;
-                $queue[] = $childId;
-            }
-        }
-
-        return $ids;
     }
 
     /** Strip internal storage column before returning a folder to the client. */
@@ -358,45 +358,4 @@ final class VaultService
         }, $nodes);
     }
 
-    /** Resolve a stored web path and ensure it stays under public/. */
-    private function containedPath(string $webPath): ?string
-    {
-        $osPath = str_replace('/', DIRECTORY_SEPARATOR, $webPath);
-        $real = realpath(dirname(__DIR__, 2) . '/public/' . $osPath);
-        $root = realpath(dirname(__DIR__, 2) . '/public');
-
-        if ($real === false || $root === false || !str_starts_with($real, $root . DIRECTORY_SEPARATOR)) {
-            return null;
-        }
-
-        return $real;
-    }
-
-    private function detectMimeType(string $path, string $extension): string
-    {
-        $finfo = finfo_open(FILEINFO_MIME_TYPE);
-        $detected = $finfo !== false ? finfo_file($finfo, $path) : false;
-        if ($finfo !== false) {
-            finfo_close($finfo);
-        }
-
-        if ($detected !== false && $detected !== 'application/octet-stream') {
-            return $detected;
-        }
-
-        $mimeMap = [
-            'pdf' => 'application/pdf',
-            'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'xls' => 'application/vnd.ms-excel',
-            'csv' => 'text/csv',
-            'doc' => 'application/msword',
-            'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-            'png' => 'image/png',
-            'jpg' => 'image/jpeg',
-            'jpeg' => 'image/jpeg',
-            'gif' => 'image/gif',
-        ];
-
-        return $mimeMap[$extension] ?? 'application/octet-stream';
-    }
 }

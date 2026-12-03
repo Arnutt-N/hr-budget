@@ -2,6 +2,7 @@
 
 namespace App\Core;
 
+use App\Api\Responses\ApiResponse;
 use App\Core\Auth;
 use Exception;
 use Throwable;
@@ -55,28 +56,21 @@ class ErrorHandler
         }
 
         // No HttpException type exists in this codebase — every uncaught
-        // exception is treated as a 500. (Previous code checked an
-        // \App\Exceptions\HttpException class that was never defined.)
+        // exception is treated as a 500.
         $code = 500;
 
         http_response_code($code);
 
         if ($isApi) {
-            header('Content-Type: application/json');
-            // The SPA (useApi.ts) reads `error` as a string message; a boolean
-            // true rendered the literal "true" in the UI banner.
-            echo json_encode([
-                'success' => false,
-                'error' => self::getErrorMessage($exception),
-            ], JSON_UNESCAPED_UNICODE);
-        } else {
-            // Render standalone error page (no layout — see View::render).
-            if ($code >= 500) {
-                View::render('errors/500', ['exception' => $exception]);
-            } else {
-                View::render("errors/{$code}", ['exception' => $exception]);
-            }
+            // Same envelope as every controller so useApi.ts reads `error`.
+            // $exit=false: execution must return here (bootstrap calls
+            // register()), not terminate mid-request.
+            ApiResponse::error(self::getErrorMessage($exception), $code, null, false);
+            return;
         }
+
+        // Render standalone error page (no layout — see View::render).
+        View::render('errors/500', ['exception' => $exception]);
     }
 
     /**

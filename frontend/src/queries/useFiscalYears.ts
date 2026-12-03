@@ -1,4 +1,4 @@
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
 import type { CreateFiscalYear, FiscalYear, UpdateFiscalYear } from '@/types/fiscal-year'
 import {
@@ -8,6 +8,7 @@ import {
   deleteFiscalYear,
   setCurrentFiscalYear,
 } from '@/api/fiscalYears'
+import { requireData, requireOk } from '@/composables/useApi'
 
 const QUERY_KEY = ['fiscal-years'] as const
 const REPORT_YEARS_KEY = ['fiscal-code-report-years'] as const
@@ -24,9 +25,9 @@ export function useFiscalYearList() {
     queryKey: QUERY_KEY,
     queryFn: async () => {
       const res = await fetchFiscalYears()
-      if (!res.success || !res.data) throw new Error(res.error ?? 'โหลดข้อมูลไม่สำเร็จ')
-      return res.data
+      return requireData(res, 'โหลดข้อมูลไม่สำเร็จ')
     },
+    staleTime: 5 * 60 * 1000,
   })
 }
 
@@ -69,7 +70,7 @@ export function useCreateFiscalYear() {
   return useMutation({
     mutationFn: async (data: CreateFiscalYear) => {
       const res = await createFiscalYear(data)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถสร้างปีงบประมาณได้')
+      requireOk(res, 'ไม่สามารถสร้างปีงบประมาณได้')
       return res.data
     },
     onSuccess: () => invalidateFiscalYearCaches(qc),
@@ -81,7 +82,7 @@ export function useUpdateFiscalYear() {
   return useMutation({
     mutationFn: async ({ id, data }: { id: number; data: UpdateFiscalYear }) => {
       const res = await updateFiscalYear(id, data)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถแก้ไขปีงบประมาณได้')
+      requireOk(res, 'ไม่สามารถแก้ไขปีงบประมาณได้')
       return res.data
     },
     onSuccess: () => invalidateFiscalYearCaches(qc),
@@ -93,7 +94,7 @@ export function useDeleteFiscalYear() {
   return useMutation({
     mutationFn: async (id: number) => {
       const res = await deleteFiscalYear(id)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถลบปีงบประมาณได้')
+      requireOk(res, 'ไม่สามารถลบปีงบประมาณได้')
     },
     onSuccess: () => invalidateFiscalYearCaches(qc),
   })
@@ -104,9 +105,22 @@ export function useSetCurrentFiscalYear() {
   return useMutation({
     mutationFn: async (id: number) => {
       const res = await setCurrentFiscalYear(id)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถตั้งเป็นปีปัจจุบันได้')
+      requireOk(res, 'ไม่สามารถตั้งเป็นปีปัจจุบันได้')
       return res.data
     },
     onSuccess: () => invalidateFiscalYearCaches(qc),
   })
+}
+
+/** The year a page shows: follows the DB current year until the user picks another. */
+export function useSelectedFiscalYear() {
+  const current = useCurrentFiscalYear()
+  const picked = ref<number | null>(null)
+  const selected = computed<number>({
+    get: () => picked.value ?? current.value,
+    set: (value) => {
+      picked.value = value
+    },
+  })
+  return { current, selected }
 }

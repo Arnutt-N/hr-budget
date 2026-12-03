@@ -4,13 +4,26 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services;
 
+use App\Core\Database;
 use App\Dtos\UpdateOrganizationDto;
 use App\Repositories\OrganizationRepository;
 use App\Services\OrganizationService;
+use PDO;
 use PHPUnit\Framework\TestCase;
 
 final class OrganizationServiceTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        Database::setInstance($pdo);
+    }
+
+    protected function tearDown(): void
+    {
+        Database::resetInstance();
+    }
     public function testUpdateRejectsSelfParent(): void
     {
         $repo = $this->createMock(OrganizationRepository::class);
@@ -111,5 +124,22 @@ final class OrganizationServiceTest extends TestCase
         $service = new OrganizationService($repo);
 
         $this->assertTrue($service->update('admin', 5, new UpdateOrganizationDto(nameTh: 'ใหม่')));
+    }
+
+    public function testUpdateReturnsNullForAMissingOrganization(): void
+    {
+        $repo = $this->createMock(OrganizationRepository::class);
+        $repo->method('findById')->willReturn(null);
+        $repo->expects($this->never())->method('update');
+
+        $this->assertNull((new OrganizationService($repo))->update('admin', 5, new UpdateOrganizationDto(nameTh: 'ใหม่')));
+    }
+
+    public function testDeleteReturnsNullForAMissingOrganization(): void
+    {
+        $repo = $this->createMock(OrganizationRepository::class);
+        $repo->method('delete')->willReturn(false);
+
+        $this->assertNull((new OrganizationService($repo))->delete('admin', 5));
     }
 }

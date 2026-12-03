@@ -12,14 +12,15 @@ import {
   markRaiseProgress,
   seedRaiseProgress,
 } from '@/api/salary'
+import { requireData, requireOk } from '@/composables/useApi'
 
 export function useSalaryScaleList() {
   return useQuery({
     queryKey: ['salary-scales'],
+    staleTime: 5 * 60 * 1000,
     queryFn: async () => {
       const res = await fetchSalaryScales()
-      if (!res.success || !res.data) throw new Error(res.error ?? 'โหลดข้อมูลไม่สำเร็จ')
-      return res.data
+      return requireData(res, 'โหลดข้อมูลไม่สำเร็จ')
     },
   })
 }
@@ -29,7 +30,7 @@ export function useCreateSalaryScale() {
   return useMutation({
     mutationFn: async (data: CreateSalaryScale) => {
       const res = await createSalaryScale(data)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถสร้างอัตราเงินเดือนได้')
+      requireOk(res, 'ไม่สามารถสร้างอัตราเงินเดือนได้')
       return res.data
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['salary-scales'] }),
@@ -41,7 +42,7 @@ export function useDeleteSalaryScale() {
   return useMutation({
     mutationFn: async (id: number) => {
       const res = await deleteSalaryScale(id)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถลบอัตราเงินเดือนได้')
+      requireOk(res, 'ไม่สามารถลบอัตราเงินเดือนได้')
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['salary-scales'] }),
   })
@@ -50,10 +51,10 @@ export function useDeleteSalaryScale() {
 export function useSalaryRaiseRounds() {
   return useQuery({
     queryKey: ['salary-raise-rounds'],
+    staleTime: 5 * 60 * 1000,
     queryFn: async () => {
       const res = await fetchSalaryRaiseRounds()
-      if (!res.success || !res.data) throw new Error(res.error ?? 'โหลดข้อมูลไม่สำเร็จ')
-      return res.data
+      return requireData(res, 'โหลดข้อมูลไม่สำเร็จ')
     },
   })
 }
@@ -63,7 +64,7 @@ export function useSetIncludeInBudget() {
   return useMutation({
     mutationFn: async ({ roundId, include }: { roundId: number; include: boolean }) => {
       const res = await setIncludeInBudget(roundId, include)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถอัปเดตสวิตช์ได้')
+      requireOk(res, 'ไม่สามารถอัปเดตสวิตช์ได้')
       return res.data
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['salary-raise-rounds'] }),
@@ -76,8 +77,7 @@ export function useRaiseProgress(roundId: Ref<number | null>) {
     enabled: computed(() => roundId.value !== null),
     queryFn: async () => {
       const res = await fetchRaiseProgress(roundId.value!)
-      if (!res.success || !res.data) throw new Error(res.error ?? 'โหลดสถานะไม่สำเร็จ')
-      return res.data
+      return requireData(res, 'โหลดสถานะไม่สำเร็จ')
     },
   })
 }
@@ -97,7 +97,7 @@ export function useMarkRaiseProgress() {
       docNo?: string | null
     }) => {
       const res = await markRaiseProgress(roundId, organizationId, status, docNo)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถบันทึกสถานะได้')
+      requireOk(res, 'ไม่สามารถบันทึกสถานะได้')
       return res.data
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['raise-progress'] }),
@@ -109,7 +109,7 @@ export function useSeedRaiseProgress() {
   return useMutation({
     mutationFn: async (roundId: number) => {
       const res = await seedRaiseProgress(roundId)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถสร้างแถวติดตามได้')
+      requireOk(res, 'ไม่สามารถสร้างแถวติดตามได้')
       return res.data
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['raise-progress'] }),

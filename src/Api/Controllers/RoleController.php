@@ -56,12 +56,12 @@ final class RoleController
                 ApiResponse::validationFailed($errors);
                 return;
             }
-            $newId = $this->service->create($dto);
-            if ($newId === null) {
-                ApiResponse::error('มีรหัสบทบาทนี้อยู่แล้ว', 422);
+            $result = $this->service->create($user, $dto);
+            if (!$result['ok']) {
+                $this->mapError($result['error'] ?? '');
                 return;
             }
-            ApiResponse::created($this->service->findById($newId));
+            ApiResponse::created($this->service->findById((int) $result['id']));
         } catch (\Throwable $e) {
             error_log('[RoleController::create] ' . $e->getMessage());
             ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);
@@ -82,7 +82,7 @@ final class RoleController
                 ApiResponse::validationFailed($errors);
                 return;
             }
-            $result = $this->service->update((int) $id, $dto);
+            $result = $this->service->update($user, (int) $id, $dto);
             if (!$result['ok']) {
                 $this->mapError($result['error'] ?? '');
                 return;
@@ -101,7 +101,13 @@ final class RoleController
             ApiResponse::forbidden('ไม่มีสิทธิ์จัดการบทบาท');
             return;
         }
-        $result = $this->service->delete((int) $id);
+        try {
+            $result = $this->service->delete($user, (int) $id);
+        } catch (\Throwable $e) {
+            error_log('[RoleController::delete] ' . $e->getMessage());
+            ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);
+            return;
+        }
         if (!$result['ok']) {
             $this->mapError($result['error'] ?? '');
             return;
@@ -114,6 +120,16 @@ final class RoleController
         switch ($code) {
             case 'not_found':
                 ApiResponse::notFound('ไม่พบบทบาท');
+                return;
+            case 'forbidden':
+            case 'forbidden_permissions':
+                ApiResponse::forbidden('ไม่มีสิทธิ์จัดการสิทธิ์นอกเหนือจากที่ตนถือ');
+                return;
+            case 'role_in_use':
+                ApiResponse::error('บทบาทนี้ยังมีผู้ใช้ที่ถูกมอบสิทธิ์อยู่ ต้องถอนสิทธิ์ก่อนลบ', 409);
+                return;
+            case 'duplicate_code':
+                ApiResponse::error('มีรหัสบทบาทนี้อยู่แล้ว', 422);
                 return;
             case 'cannot_disable_system_role':
                 ApiResponse::error('ไม่สามารถปิดบทบาทระบบได้', 422);

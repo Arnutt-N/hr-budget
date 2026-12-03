@@ -19,9 +19,30 @@ use App\Repositories\AccessGrantRepository;
  */
 final class AccessScopeResolver
 {
+    /** @var array<string,array<string,mixed>> */
+    private static array $sharedCache = [];
+
+    /** @var array<string,array<string,mixed>> */
+    private array $cache = [];
+
+    /** @var array<string,array{hasAll:bool,orgIds:array<int,int>,anchorOrgId:?int}> */
+    private static array $sharedPermissionCache = [];
+
+    /** @var array<string,array{hasAll:bool,orgIds:array<int,int>,anchorOrgId:?int}> */
+    private array $permissionCache = [];
+
     public function __construct(
         private readonly AccessGrantRepository $grants = new AccessGrantRepository(),
     ) {}
+
+    /** Drop memoized scopes (test teardown / after grant or role mutations). */
+    public function clearCache(): void
+    {
+        self::$sharedCache = [];
+        self::$sharedPermissionCache = [];
+        $this->cache = [];
+        $this->permissionCache = [];
+    }
 
     /**
      * @param array<string,mixed> $user  authenticated user array (id, role, ...)
@@ -31,6 +52,47 @@ final class AccessScopeResolver
      * }
      */
     public function resolve(array $user): array
+    {
+        $userId = (int) ($user['id'] ?? 0);
+        $role = (string) ($user['role'] ?? '');
+        $useShared = get_class($this->grants) === AccessGrantRepository::class;
+
+        if ($useShared) {
+            $key = $this->sharedCacheKey($userId, $role);
+            if (isset(self::$sharedCache[$key])) {
+                return self::$sharedCache[$key];
+            }
+            $resolved = $this->resolveUncached($user);
+            self::$sharedCache[$key] = $resolved;
+            return $resolved;
+        }
+
+        $key = $userId . ':' . $role;
+        if (isset($this->cache[$key])) {
+            return $this->cache[$key];
+        }
+
+        $resolved = $this->resolveUncached($user);
+        $this->cache[$key] = $resolved;
+        return $resolved;
+    }
+
+    private function sharedCacheKey(int $userId, string $role): string
+    {
+        if ($role === 'admin') {
+            return '0:' . $userId . ':' . $role;
+        }
+        return Database::connectionGeneration() . ':' . $userId . ':' . $role;
+    }
+
+    /**
+     * @param array<string,mixed> $user  authenticated user array (id, role, ...)
+     * @return array{
+     *   isSuperAdmin: bool, hasAll: bool, permissions: array<int,string>,
+     *   orgIds: array<int,int>, categoryIds: array<int,int>, regionRefs: array<int,int>
+     * }
+     */
+    private function resolveUncached(array $user): array
     {
         // Legacy global admin = super admin: full bypass, no queries.
         if (($user['role'] ?? '') === 'admin') {
@@ -116,6 +178,49 @@ final class AccessScopeResolver
             $rootIds
         );
         return array_map(static fn ($r) => (int) $r['id'], $rows);
+    }
+
+    /**
+     * Reach of a non-super user for one permission only: grants whose role does
+     * not carry $permission never widen it (a read-only 'all' grant must not let
+     * an org admin manage every organization).
+     *
+     * @return array{hasAll:bool,orgIds:array<int,int>,anchorOrgId:?int}
+     */
+    public function resolveForPermission(int $userId, string $permission): array
+    {
+        $useShared = get_class($this->grants) === AccessGrantRepository::class;
+        $key = Database::connectionGeneration() . ':' . $userId . ':' . $permission;
+        if ($useShared) {
+            if (isset(self::$sharedPermissionCache[$key])) {
+                return self::$sharedPermissionCache[$key];
+            }
+        } elseif (isset($this->permissionCache[$key])) {
+            return $this->permissionCache[$key];
+        }
+
+        $hasAll = false;
+        $rootOrgIds = [];
+        foreach ($this->grants->findActiveByUserWithPermission($userId, $permission) as $grant) {
+            if (($grant['scope_type'] ?? '') === 'all') {
+                $hasAll = true;
+            } elseif (($grant['scope_type'] ?? '') === 'organization' && $grant['scope_ref_id'] !== null) {
+                $rootOrgIds[] = (int) $grant['scope_ref_id'];
+            }
+        }
+        $rootOrgIds = array_values(array_unique($rootOrgIds));
+        $resolved = [
+            'hasAll' => $hasAll,
+            'orgIds' => $hasAll ? [] : $this->expandDescendants($rootOrgIds),
+            'anchorOrgId' => $rootOrgIds[0] ?? null,
+        ];
+
+        if ($useShared) {
+            self::$sharedPermissionCache[$key] = $resolved;
+        } else {
+            $this->permissionCache[$key] = $resolved;
+        }
+        return $resolved;
     }
 
     /** True if the user holds the given permission (super admin always true). */

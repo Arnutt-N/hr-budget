@@ -107,6 +107,16 @@ final class ThaIdAuthService
         if ($user === null && $identity->email !== '' && $identity->emailVerified) {
             $byEmail = User::findByEmail($identity->email);
             if ($byEmail !== null) {
+                // Never relink an account that already belongs to another
+                // ThaID identity; shared mailboxes would otherwise swap owners.
+                if ((string) ($byEmail['thaid_sub'] ?? '') !== '') {
+                    throw new \RuntimeException('thaid_sub_already_linked');
+                }
+                // Refuse inactive accounts before writing the link, so a failed
+                // login leaves no partial mutation behind.
+                if (array_key_exists('is_active', $byEmail) && !$byEmail['is_active']) {
+                    throw new \RuntimeException('inactive');
+                }
                 User::update((int) $byEmail['id'], ['thaid_sub' => $identity->sub]);
                 $user = $byEmail;
             }
@@ -115,9 +125,12 @@ final class ThaIdAuthService
         if ($user === null) {
             // Synthetic email is a schema placeholder only — thaid_sub is the
             // canonical identity; never treat this address as a real mailbox.
-            $email = $identity->email !== ''
-                ? $identity->email
-                : $identity->sub . '@thaid.local';
+            // An unverified provider email that collides with a local account
+            // must not be reused, or INSERT hits the UNIQUE email key.
+            $email = $identity->email;
+            if ($email === '' || User::findByEmail($email) !== null) {
+                $email = $identity->sub . '@thaid.local';
+            }
 
             $userId = User::create([
                 'email'     => $email,

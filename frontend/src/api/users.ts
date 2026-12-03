@@ -14,8 +14,15 @@ export async function createUser(data: CreateUser): Promise<ApiResponse<User>> {
   return apiFetch<User>('/users', { method: 'POST', body: JSON.stringify(data) })
 }
 
+/** Omit an untouched password field; sending '' would overwrite it with a hash of ''. */
+export function normalizeUserUpdate(data: UpdateUser): UpdateUser {
+  if (data.password !== '') return data
+  const { password: _password, ...rest } = data
+  return rest
+}
+
 export async function updateUser(id: number, data: UpdateUser): Promise<ApiResponse<User>> {
-  return apiFetch<User>(`/users/${id}`, { method: 'PUT', body: JSON.stringify(data) })
+  return apiFetch<User>(`/users/${id}`, { method: 'PUT', body: JSON.stringify(normalizeUserUpdate(data)) })
 }
 
 export async function deleteUser(id: number): Promise<ApiResponse<void>> {

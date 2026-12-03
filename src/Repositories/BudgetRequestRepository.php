@@ -96,8 +96,15 @@ class BudgetRequestRepository
             return false;
         }
 
+        // Lock the row so a concurrent transition cannot slip between the
+        // status check and the UPDATE (TOCTOU). Callers always run inside a
+        // transaction; SQLite (tests) has no FOR UPDATE and serialises writes
+        // itself.
+        $lock = Database::getInstance()->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql'
+            ? ' FOR UPDATE'
+            : '';
         $matches = Database::queryOne(
-            'SELECT id FROM budget_requests WHERE id = ? AND request_status = ?',
+            'SELECT id FROM budget_requests WHERE id = ? AND request_status = ?' . $lock,
             [$id, $expectedStatus]
         );
         if ($matches === null) {
@@ -112,8 +119,8 @@ class BudgetRequestRepository
         );
 
         // MySQL reports changed rows by default, so rowCount() would be 0 for
-        // an update whose values already matched. The guarded row was present
-        // above, so the transition succeeded regardless of changed-row count.
+        // an update whose values already matched. The row is locked and still
+        // matched the expected status, so the transition succeeded.
         return true;
     }
 

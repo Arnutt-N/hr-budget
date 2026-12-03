@@ -158,7 +158,7 @@ final class ApprovalChainService
         }
         $message = (string) ($request['request_title'] ?? '');
         if ($note !== null && $note !== '') {
-            $message .= " — {$note}";
+            $message .= " - {$note}";
         }
         try {
             $this->notifications->notify($ownerId, $type, $title, $message, '/requests/' . (int) $request['id']);
@@ -194,7 +194,7 @@ final class ApprovalChainService
     }
 
     /**
-     * Scoped status lookup for HTTP endpoints — verifies the caller is admin,
+     * Scoped status lookup for HTTP endpoints - verifies the caller is admin,
      * request owner, or holds an RBAC grant covering the request's organization.
      *
      * @param array<string,mixed> $user

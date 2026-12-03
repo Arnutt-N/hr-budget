@@ -11,8 +11,8 @@ export interface PositionFilters {
   q?: string
 }
 
-export async function fetchPositions(filters: PositionFilters = {}, page = 1): Promise<ApiResponse<Position[]>> {
-  const params = new URLSearchParams({ per_page: '100' })
+export async function fetchPositions(filters: PositionFilters = {}, page = 1, perPage = 100): Promise<ApiResponse<Position[]>> {
+  const params = new URLSearchParams({ per_page: String(perPage) })
   if (page > 1) params.set('page', String(page))
   for (const [key, value] of Object.entries(filters)) {
     if (value !== undefined && value !== null && value !== '') params.set(key, String(value))

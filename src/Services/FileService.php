@@ -64,10 +64,8 @@ final class FileService
         $relativePath = self::UPLOAD_BASE . '/' . $requestId;
         $fullPath = dirname(__DIR__, 2) . '/public/' . $relativePath;
 
-        if (!is_dir($fullPath)) {
-            if (!mkdir($fullPath, 0755, true)) {
-                return ['success' => false, 'error' => 'สร้างโฟลเดอร์ไม่สำเร็จ'];
-            }
+        if (!is_dir($fullPath) && !@mkdir($fullPath, 0755, true) && !is_dir($fullPath)) {
+            return ['success' => false, 'error' => 'สร้างโฟลเดอร์ไม่สำเร็จ'];
         }
 
         $storedName = bin2hex(random_bytes(16)) . '.' . $dto->extension;
@@ -75,7 +73,7 @@ final class FileService
 
         // Detect the MIME type before move_uploaded_file() — the tmp file is
         // gone once moved, and finfo_file() on the stale path throws.
-        $mimeType = $this->detectMimeType($dto->tmpPath, $dto->extension);
+        $mimeType = self::detectMimeType($dto->tmpPath, $dto->extension);
 
         if (!move_uploaded_file($dto->tmpPath, $destination)) {
             return ['success' => false, 'error' => 'บันทึกไฟล์ไม่สำเร็จ'];
@@ -190,18 +188,15 @@ final class FileService
         }
 
         $full = self::containedPath((string) $file['file_path']);
-        if ($full !== null && is_file($full)) {
+        $deleted = $this->repo->delete($id);
+        if ($deleted && $full !== null && is_file($full)) {
             unlink($full);
         }
 
-        return $this->repo->delete($id);
+        return $deleted;
     }
 
-    /**
-     * Resolve a stored web path and ensure it stays under public/ — mirrors
-     * VaultService::containedPath() so files.file_path can never turn this
-     * service's delete/download into an arbitrary-path primitive.
-     */
+    /** Resolve a stored web path and keep it under public/. */
     public static function containedPath(string $webPath): ?string
     {
         $osPath = str_replace('/', DIRECTORY_SEPARATOR, $webPath);
@@ -215,11 +210,13 @@ final class FileService
         return $real;
     }
 
-    private function detectMimeType(string $tmpPath, string $extension): string
+    public static function detectMimeType(string $path, string $extension): string
     {
         $finfo = finfo_open(FILEINFO_MIME_TYPE);
-        $detected = $finfo !== false ? finfo_file($finfo, $tmpPath) : false;
-        finfo_close($finfo);
+        $detected = $finfo !== false ? finfo_file($finfo, $path) : false;
+        if ($finfo !== false) {
+            finfo_close($finfo);
+        }
 
         if ($detected !== false && $detected !== 'application/octet-stream') {
             return $detected;

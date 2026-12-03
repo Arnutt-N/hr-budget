@@ -9,7 +9,6 @@ import { VueQueryPlugin } from '@tanstack/vue-query'
 import { queryClient } from '@/lib/queryClient'
 import App from './App.vue'
 import router from './router'
-import 'primeicons/primeicons.css'
 import './style.css'
 
 // Sky primary — matches the legacy dark theme (#0ea5e9 family)

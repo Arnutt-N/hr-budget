@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Plus } from '@lucide/vue'
 import { ref, computed } from 'vue'
 import { useToast } from 'primevue/usetoast'
 import DataTable from 'primevue/datatable'
@@ -84,7 +85,7 @@ function confirmDelete(item: { id: number; pay_no: string | null }): void {
 <template>
   <div>
     <PageHeader title="อัตราว่างพร้อมบรรจุ (หลักฐานสรรหา)">
-      <Button label="เพิ่มหลักฐาน" icon="pi pi-plus" @click="openCreate" />
+      <Button label="เพิ่มหลักฐาน" @click="openCreate" ><template #icon><Plus aria-hidden="true" class="h-4 w-4 shrink-0" /></template></Button>
     </PageHeader>
 
     <QueryErrorState v-if="isError" :error="error" />

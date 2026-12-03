@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Plus } from '@lucide/vue'
 import { ref, computed } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
@@ -19,7 +20,7 @@ import ListEmptyState from '@/components/ListEmptyState.vue'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
 import type { Organization } from '@/types/organization'
 import {
-  useOrganizationList,
+  useOrganizationPage,
   useCreateOrganization,
   useUpdateOrganization,
   useDeleteOrganization,
@@ -28,7 +29,15 @@ import {
 const toast = useToast()
 const confirmDelete = useDeleteConfirm()
 
-const { data: organizations, isLoading, isError, error } = useOrganizationList()
+const page = ref(1)
+const perPage = 10
+const { data: organizationPage, isLoading, isError, error } = useOrganizationPage(page, perPage)
+const organizations = computed(() => organizationPage.value?.rows ?? [])
+const totalOrganizations = computed(() => organizationPage.value?.total ?? 0)
+// PrimeVue pages are 0-based; the API contract is 1-based.
+function onPage(event: { page: number }): void {
+  page.value = event.page + 1
+}
 const createMutation = useCreateOrganization()
 const updateMutation = useUpdateOrganization()
 const deleteMutation = useDeleteOrganization()
@@ -108,6 +117,7 @@ function onDelete(org: Organization): void {
     accept: async () => {
       try {
         await deleteMutation.mutateAsync(org.id)
+        page.value = 1
         toast.add({ severity: 'success', summary: 'ลบหน่วยงานสำเร็จ', life: 3000 })
       } catch (e: unknown) {
         const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
@@ -121,36 +131,40 @@ function onDelete(org: Organization): void {
 <template>
   <div>
     <PageHeader title="หน่วยงาน">
-      <Button label="เพิ่มหน่วยงาน" icon="pi pi-plus" @click="openCreate" />
+      <Button label="เพิ่มหน่วยงาน" @click="openCreate" ><template #icon><Plus aria-hidden="true" class="h-4 w-4 shrink-0" /></template></Button>
     </PageHeader>
 
     <QueryErrorState v-if="isError" :error="error" />
 
     <div class="table-scroll" v-else>
     <DataTable
-      :value="organizations ?? []"
+      :value="organizations"
       :loading="isLoading"
+      lazy
       paginator
-      :rows="10"
+      :rows="perPage"
+      :first="(page - 1) * perPage"
+      :total-records="totalOrganizations"
       data-key="id"
       class="overflow-hidden rounded-lg border border-dark-border shadow"
+      @page="onPage"
     >
       <template #empty>
         <ListEmptyState message="ยังไม่มีข้อมูลหน่วยงาน" />
       </template>
 
-      <Column field="code" header="รหัส" sortable>
+      <Column field="code" header="รหัส">
         <template #body="{ data }">
           <span class="font-mono text-sm">{{ data.code }}</span>
         </template>
       </Column>
-      <Column field="name_th" header="ชื่อหน่วยงาน" sortable>
+      <Column field="name_th" header="ชื่อหน่วยงาน">
         <template #body="{ data }">
           <span class="font-medium">{{ data.name_th }}</span>
           <span v-if="data.abbreviation" class="ml-1 text-sm text-dark-muted">({{ data.abbreviation }})</span>
         </template>
       </Column>
-      <Column field="org_type" header="ประเภท" sortable>
+      <Column field="org_type" header="ประเภท">
         <template #body="{ data }">
           {{ data.org_type ? (ORG_TYPE_LABELS[data.org_type] ?? data.org_type) : '-' }}
         </template>

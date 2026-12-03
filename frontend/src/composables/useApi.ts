@@ -2,6 +2,29 @@ import { useAuthStore } from '@/stores/auth'
 import { apiUrl } from '@/api/base'
 import type { ApiResponse } from '@/types/api'
 
+export class HttpError extends Error {
+  constructor(
+    message: string,
+    public readonly status?: number,
+  ) {
+    super(message)
+    this.name = 'HttpError'
+  }
+}
+
+export function requireData<T>(res: ApiResponse<T>, fallback: string): T {
+  if (!res.success || res.data === undefined || res.data === null) {
+    throw new HttpError(res.error ?? fallback, res.status)
+  }
+  return res.data
+}
+
+export function requireOk<T>(res: ApiResponse<T>, fallback: string): void {
+  if (!res.success) {
+    throw new HttpError(res.error ?? fallback, res.status)
+  }
+}
+
 /**
  * Single-flight guard for 401 handling: a page often fires several queries in
  * parallel, and an expired cookie makes them all 401 at once. Only the first
@@ -16,6 +39,9 @@ async function handleUnauthorized(): Promise<void> {
   logoutInFlight = (async () => {
     const auth = useAuthStore()
     await auth.logout()
+    // Keep initialized=true after an authoritative 401 so redirecting to /login
+    // does not trigger an extra /auth/me probe in router.beforeEach.
+    auth.initialized = true
     const { default: router } = await import('@/router')
     const current = router.currentRoute.value
     if (current.matched.some((r) => r.meta.requiresAuth)) {
@@ -55,7 +81,7 @@ export async function apiFetch<T = unknown>(
     await handleUnauthorized()
   }
 
-  // 204 No Content (e.g. DELETE) has no body — res.json() would throw
+  // 204 No Content (e.g. DELETE) has no body, so res.json() would throw
   if (res.status === 204) {
     return { success: true } as ApiResponse<T>
   }
@@ -66,8 +92,13 @@ export async function apiFetch<T = unknown>(
   } catch {
     return {
       success: false,
+      status: res.status,
       error: res.status >= 500 ? 'เกิดข้อผิดพลาดในเซิร์ฟเวอร์' : `HTTP ${res.status}`,
     }
+  }
+
+  if (!body.success && typeof res.status === 'number') {
+    body.status = res.status
   }
 
   return body

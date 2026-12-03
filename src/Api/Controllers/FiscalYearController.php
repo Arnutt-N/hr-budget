@@ -16,20 +16,15 @@ final class FiscalYearController
         private readonly FiscalYearService $service = new FiscalYearService()
     ) {}
 
-    public function list(): void
+    public function list(bool $exit = true): void
     {
-        $user = AuthMiddleware::require();
-
-        if (($user['role'] ?? '') !== 'admin') {
-            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
-            return;
-        }
+        AuthMiddleware::require();
 
         $page = max(1, (int) ($_GET['page'] ?? 1));
         $perPage = min(100, max(1, (int) ($_GET['per_page'] ?? 50)));
         $result = $this->service->list($page, $perPage);
 
-        ApiResponse::ok($result['data'], $result['meta']);
+        ApiResponse::ok($result['data'], $result['meta'], $exit);
     }
 
     public function create(): void

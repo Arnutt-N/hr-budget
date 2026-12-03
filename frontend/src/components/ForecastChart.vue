@@ -1,32 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Line } from 'vue-chartjs'
-import {
-  Chart as ChartJS,
-  CategoryScale,
-  LinearScale,
-  LineElement,
-  PointElement,
-  LineController,
-  Filler,
-  Tooltip,
-  Legend,
-} from 'chart.js'
 import type { ChartData, ChartOptions, TooltipItem } from 'chart.js'
 import { usePrefersReducedMotion } from '@/composables/usePrefersReducedMotion'
-
-// CRITICAL: existing charts register Bar only. A Line chart needs its own
-// controller + elements or the render throws "line is not a registered controller".
-ChartJS.register(
-  CategoryScale,
-  LinearScale,
-  LineElement,
-  PointElement,
-  LineController,
-  Filler,
-  Tooltip,
-  Legend,
-)
+import { baht, compact } from '@/lib/chart'
 
 interface Props {
   labels: string[]
@@ -43,8 +20,6 @@ const props = withDefaults(defineProps<Props>(), {
 // Backend sends both series; the toggle just swaps which arrays feed the chart.
 const mode = ref<'monthly' | 'cumulative'>('monthly')
 
-const baht = new Intl.NumberFormat('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-const compact = new Intl.NumberFormat('th-TH', { notation: 'compact', maximumFractionDigits: 1 })
 
 const reduced = usePrefersReducedMotion()
 

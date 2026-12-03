@@ -150,11 +150,43 @@ final class ThaIdAuthServiceTest extends TestCase
 
         $this->assertNotSame($id, (int) $user['id']);         // did NOT take over the victim
         $this->assertSame('PID-ATTACK', $user['thaid_sub']);
+        $this->assertSame('PID-ATTACK@thaid.local', $user['email']); // avoids UNIQUE email collision
         $this->assertSame(2, $this->countUsers());            // a separate account was created
 
         // Original account untouched.
         $victim = Database::queryOne("SELECT thaid_sub FROM users WHERE id = ?", [$id]);
         $this->assertNull($victim['thaid_sub']);
+    }
+
+    public function test_verified_email_never_relinks_an_account_owned_by_another_thaid_sub(): void
+    {
+        $id = $this->seedUser(['email' => 'owner@moj.go.th', 'thaid_sub' => 'PID-OWNER']);
+
+        try {
+            $this->service($this->okHttp('PID-INTRUDER', 'owner@moj.go.th', true))
+                ->completeLogin('code', 'S', 'S', null);
+            $this->fail('linking a second ThaID identity to the same account must throw');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('thaid_sub_already_linked', $e->getMessage());
+        }
+
+        $row = Database::queryOne('SELECT thaid_sub FROM users WHERE id = ?', [$id]);
+        $this->assertSame('PID-OWNER', $row['thaid_sub']);
+    }
+
+    public function test_verified_email_on_inactive_account_is_refused_without_linking(): void
+    {
+        $id = $this->seedUser(['email' => 'off@moj.go.th', 'thaid_sub' => null, 'is_active' => 0]);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('inactive');
+        try {
+            $this->service($this->okHttp('PID-OFF-LINK', 'off@moj.go.th', true))
+                ->completeLogin('code', 'S', 'S', null);
+        } finally {
+            $row = Database::queryOne('SELECT thaid_sub FROM users WHERE id = ?', [$id]);
+            $this->assertNull($row['thaid_sub'], 'a refused login must not mutate the account');
+        }
     }
 
     public function test_inactive_user_is_refused(): void

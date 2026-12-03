@@ -6,6 +6,7 @@ import {
   markNotificationRead,
   markAllNotificationsRead,
 } from '@/api/notifications'
+import { requireData, requireOk } from '@/composables/useApi'
 
 const LIST_KEY = ['notifications'] as const
 const UNREAD_KEY = ['notifications', 'unread'] as const
@@ -16,8 +17,7 @@ export function useUnreadCount() {
     queryKey: UNREAD_KEY,
     queryFn: async () => {
       const res = await fetchUnreadCount()
-      if (!res.success || !res.data) throw new Error(res.error ?? 'โหลดจำนวนแจ้งเตือนไม่สำเร็จ')
-      return res.data.unread_count
+      return requireData(res, 'โหลดจำนวนแจ้งเตือนไม่สำเร็จ').unread_count
     },
     refetchInterval: 60_000,
   })
@@ -29,8 +29,7 @@ export function useNotificationList(enabled: MaybeRefOrGetter<boolean> = true) {
     queryKey: LIST_KEY,
     queryFn: async () => {
       const res = await fetchNotifications()
-      if (!res.success || !res.data) throw new Error(res.error ?? 'โหลดการแจ้งเตือนไม่สำเร็จ')
-      return res.data
+      return requireData(res, 'โหลดการแจ้งเตือนไม่สำเร็จ')
     },
     enabled,
   })
@@ -41,7 +40,7 @@ export function useMarkRead() {
   return useMutation({
     mutationFn: async (id: number) => {
       const res = await markNotificationRead(id)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถทำเครื่องหมายอ่านได้')
+      requireOk(res, 'ไม่สามารถทำเครื่องหมายอ่านได้')
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: LIST_KEY })
@@ -55,7 +54,7 @@ export function useMarkAllRead() {
   return useMutation({
     mutationFn: async () => {
       const res = await markAllNotificationsRead()
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถทำเครื่องหมายอ่านทั้งหมดได้')
+      requireOk(res, 'ไม่สามารถทำเครื่องหมายอ่านทั้งหมดได้')
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: LIST_KEY })

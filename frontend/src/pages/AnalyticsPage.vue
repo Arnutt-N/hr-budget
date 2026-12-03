@@ -14,13 +14,12 @@ import ForecastChart from '@/components/ForecastChart.vue'
 import RequestApprovalChart from '@/components/RequestApprovalChart.vue'
 import { useComparison, useForecast, useRequestVsApproved } from '@/queries/useAnalytics'
 import { useExecutionYears } from '@/queries/useBudgetExecution'
-import { useCurrentFiscalYear } from '@/queries/useFiscalYears'
+import { useSelectedFiscalYear } from '@/queries/useFiscalYears'
 import type { AnalyticsScope, ComparisonDimension } from '@/types/analytics'
 
 // DB-defined current fiscal year (is_current) — not the viewer's clock.
-const currentFiscalYear = useCurrentFiscalYear()
+const { current: currentFiscalYear, selected: selectedYear } = useSelectedFiscalYear()
 
-const selectedYear = ref<number>(currentFiscalYear.value)
 const dimension = ref<ComparisonDimension>('quarter')
 const activeTab = ref<'comparison' | 'forecast' | 'request'>('comparison')
 

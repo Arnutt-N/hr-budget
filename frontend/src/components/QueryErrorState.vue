@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import Message from 'primevue/message'
+import { errorMessage } from '@/lib/errorMessage'
 
 const props = defineProps<{ error?: unknown; retry?: () => void }>()
 
-const message = computed(() =>
-  props.error instanceof Error ? props.error.message : 'ไม่สามารถโหลดข้อมูลได้',
-)
+const message = computed(() => errorMessage(props.error))
 </script>
 
 <template>

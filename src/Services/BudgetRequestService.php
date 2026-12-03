@@ -31,7 +31,7 @@ final class BudgetRequestService
      * List requests with filters and pagination.
      *
      * Visibility is ADDITIVE: super admin sees all; otherwise a viewer sees the
-     * requests they created, PLUS — if they hold RBAC grants — any request whose
+     * requests they created, PLUS - if they hold RBAC grants - any request whose
      * organization falls within their granted scope. Grants only widen what is
      * visible, so a user without grants keeps the legacy "own requests" view.
      *
@@ -74,9 +74,9 @@ final class BudgetRequestService
     /**
      * Create a new budget request with items (atomic).
      */
-    public function create(int $userId, CreateBudgetRequestDto $dto): ?int
+    public function create(int $userId, CreateBudgetRequestDto $dto, string $role = 'staff'): ?int
     {
-        if (!$this->canWriteOrg($userId, 'staff', $dto->orgId)) {
+        if (!$this->canWriteOrg($userId, $role, $dto->orgId)) {
             return null;
         }
 
@@ -261,7 +261,7 @@ final class BudgetRequestService
 
         Database::beginTransaction();
         try {
-            // Capture attachment blob paths BEFORE the delete — the files table
+            // Capture attachment blob paths BEFORE the delete - the files table
             // cascades with the request, so the paths are gone once committed.
             // Best-effort: a failed capture must never block the delete itself.
             $blobPaths = [];
@@ -303,7 +303,7 @@ final class BudgetRequestService
             return false;
         }
 
-        // Best-effort blob cleanup after a successful delete — the rows are
+        // Best-effort blob cleanup after a successful delete - the rows are
         // gone (cascade), so nothing else will ever unlink these files.
         foreach ($blobPaths as $webPath) {
             $full = FileService::containedPath($webPath);
@@ -467,7 +467,7 @@ final class BudgetRequestService
             return false;
         }
 
-        $reason = $dto->note ? " — {$dto->note}" : '';
+        $reason = $dto->note ? " - {$dto->note}" : '';
         $this->dispatchStatusNotification((int) $request['created_by'], 'rejected', 'คำขอถูกปฏิเสธ', $request['request_title'] . $reason, "/requests/{$id}");
         return true;
     }

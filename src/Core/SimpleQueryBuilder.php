@@ -70,39 +70,27 @@ class SimpleQueryBuilder
     
     public function get(): array
     {
-        $cols = implode(', ', $this->select);
-        $sql = "SELECT $cols FROM {$this->table}";
-
-        if (!empty($this->conditions)) {
-            $sql .= " WHERE " . implode(' AND ', $this->conditions);
-        }
-
-        if ($this->orderBy !== []) {
-            $sql .= ' ORDER BY ' . implode(', ', $this->orderBy);
-        }
-
-        return Database::query($sql, $this->params);
+        return Database::query($this->buildSql(), $this->params);
     }
 
     public function first(): ?array
     {
-        // LIMIT 1 — do not stream the whole result set into PHP just to take
-        // its first row.
-        $cols = implode(', ', $this->select);
-        $sql = "SELECT $cols FROM {$this->table}";
+        $rows = Database::query($this->buildSql() . ' LIMIT 1', $this->params);
+        return $rows[0] ?? null;
+    }
+
+    private function buildSql(): string
+    {
+        $sql = 'SELECT ' . implode(', ', $this->select) . " FROM {$this->table}";
 
         if (!empty($this->conditions)) {
-            $sql .= " WHERE " . implode(' AND ', $this->conditions);
+            $sql .= ' WHERE ' . implode(' AND ', $this->conditions);
         }
 
         if ($this->orderBy !== []) {
             $sql .= ' ORDER BY ' . implode(', ', $this->orderBy);
         }
 
-        $sql .= ' LIMIT 1';
-
-        $rows = Database::query($sql, $this->params);
-
-        return $rows[0] ?? null;
+        return $sql;
     }
 }

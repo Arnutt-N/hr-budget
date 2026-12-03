@@ -57,6 +57,17 @@ class AccessGrantServiceTest extends RbacSqliteTestCase
     }
 
     /** @test */
+    public function non_super_cannot_list_grants_of_an_unmanageable_target(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $actor = $this->orgAdminActor($org);
+        $legacyAdmin = $this->makeUser('admin');
+        $this->grant($legacyAdmin['id'], 'viewer', 'organization', $org);
+
+        $this->assertSame([], $this->service->listForUser($actor, $legacyAdmin['id']));
+    }
+
+    /** @test */
     public function non_super_can_list_grants_of_user_within_subtree(): void
     {
         $org = $this->makeOrg(null, 0);
@@ -106,6 +117,7 @@ class AccessGrantServiceTest extends RbacSqliteTestCase
         $child = $this->makeOrg($org, 1);
         $actor = $this->orgAdminActor($org);
         $target = $this->makeUser();
+        $this->grant($target['id'], 'viewer', 'organization', $org);
         $dto = new AssignGrantDto($this->roleId('viewer'), 'organization', $child);
 
         $result = $this->service->assign($actor, $target['id'], $dto);
@@ -227,5 +239,143 @@ class AccessGrantServiceTest extends RbacSqliteTestCase
         $result = $this->service->revoke($this->makeAdmin(), $grantId);
 
         $this->assertTrue($result['ok']);
+    }
+
+    /** @test */
+    public function read_only_grant_in_another_org_does_not_let_org_admin_grant_there(): void
+    {
+        $orgA = $this->makeOrg(null, 0);
+        $orgB = $this->makeOrg(null, 0);
+        $actor = $this->orgAdminActor($orgA);
+        $this->grant($actor['id'], 'viewer', 'organization', $orgB);
+        $target = $this->makeUser();
+
+        $result = $this->service->assign($actor, $target['id'], new AssignGrantDto($this->roleId('org_admin'), 'organization', $orgB));
+
+        $this->assertFalse($result['ok']);
+        $this->assertSame('forbidden_out_of_scope', $result['error']);
+    }
+
+    /** @test */
+    public function read_only_all_grant_does_not_lock_org_admin_out_of_own_org(): void
+    {
+        $orgA = $this->makeOrg(null, 0);
+        $actor = $this->orgAdminActor($orgA);
+        $this->grant($actor['id'], 'viewer', 'all', null);
+        $target = $this->makeUser();
+        $this->grant($target['id'], 'viewer', 'organization', $orgA);
+
+        $result = $this->service->assign($actor, $target['id'], new AssignGrantDto($this->roleId('executive'), 'organization', $orgA));
+
+        $this->assertTrue($result['ok']);
+    }
+
+    /** @test */
+    public function read_only_all_grant_does_not_expose_other_org_grants(): void
+    {
+        $orgA = $this->makeOrg(null, 0);
+        $orgB = $this->makeOrg(null, 0);
+        $actor = $this->orgAdminActor($orgA);
+        $this->grant($actor['id'], 'viewer', 'all', null);
+        $target = $this->makeUser();
+        $this->grant($target['id'], 'viewer', 'organization', $orgB);
+
+        $this->assertSame([], $this->service->listForUser($actor, $target['id']));
+    }
+
+    /** @test */
+    public function assigning_to_a_missing_user_reports_user_not_found(): void
+    {
+        $orgA = $this->makeOrg(null, 0);
+        $actor = $this->orgAdminActor($orgA);
+
+        $result = $this->service->assign($actor, 999999, new AssignGrantDto($this->roleId('viewer'), 'organization', $orgA));
+
+        $this->assertSame('user_not_found', $result['error']);
+    }
+
+    /** @test */
+    public function org_admin_cannot_pull_a_user_of_another_org_out_of_that_orgs_reach(): void
+    {
+        $orgA = $this->makeOrg(null, 0);
+        $orgB = $this->makeOrg(null, 0);
+        $actor = $this->orgAdminActor($orgA);
+        $target = $this->makeUser();
+        $this->grant($target['id'], 'viewer', 'organization', $orgB);
+
+        $result = $this->service->assign($actor, $target['id'], new AssignGrantDto($this->roleId('viewer'), 'organization', $orgA));
+
+        $this->assertSame('forbidden_target', $result['error']);
+    }
+
+    /** @test */
+    public function assigning_to_a_missing_organization_is_rejected_and_duplicates_are_named(): void
+    {
+        $admin = $this->makeAdmin();
+        $target = $this->makeUser();
+        $org = $this->makeOrg(null, 0);
+
+        $missing = $this->service->assign($admin, $target['id'], new AssignGrantDto($this->roleId('viewer'), 'organization', 999999));
+        $this->assertSame('org_not_found', $missing['error']);
+
+        $dto = new AssignGrantDto($this->roleId('viewer'), 'organization', $org);
+        $this->assertTrue($this->service->assign($admin, $target['id'], $dto)['ok']);
+        $this->assertSame('duplicate_grant', $this->service->assign($admin, $target['id'], $dto)['error']);
+    }
+
+    /** @test */
+    public function org_admin_cannot_revoke_a_grant_of_a_legacy_admin_or_a_higher_permission_target(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $actor = $this->orgAdminActor($org);
+        $legacyAdmin = $this->makeUser('admin');
+        $legacyGrantId = Database::insert('user_access_grants', [
+            'user_id' => $legacyAdmin['id'],
+            'role_id' => $this->roleId('viewer'),
+            'scope_type' => 'organization',
+            'scope_ref_id' => $org,
+            'is_active' => 1,
+        ]);
+
+        $result = $this->service->revoke($actor, $legacyGrantId);
+
+        $this->assertFalse($result['ok']);
+        $this->assertSame('forbidden_target', $result['error']);
+        $this->assertNotNull(Database::queryOne('SELECT id FROM user_access_grants WHERE id = ?', [$legacyGrantId]));
+    }
+
+    /** @test */
+    public function org_admin_cannot_grant_to_an_unmanaged_hidden_user(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $actor = $this->orgAdminActor($org);
+        $target = $this->makeUser();
+
+        $result = $this->service->assign($actor, $target['id'], new AssignGrantDto($this->roleId('viewer'), 'organization', $org));
+
+        $this->assertFalse($result['ok']);
+        $this->assertSame('forbidden_target', $result['error']);
+    }
+
+    /** @test */
+    public function org_admin_cannot_grant_to_a_higher_permission_target(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $actor = $this->orgAdminActor($org);
+        $target = $this->makeUser();
+        $roleManagerId = Database::insert('roles', [
+            'code' => 'target_role_mgr',
+            'name_th' => 'ผู้จัดการบทบาทเป้าหมาย',
+            'is_system' => 0,
+            'is_active' => 1,
+        ]);
+        $roleManagePid = (int) Database::queryOne("SELECT id FROM permissions WHERE code = 'role.manage'")['id'];
+        Database::insert('role_permissions', ['role_id' => $roleManagerId, 'permission_id' => $roleManagePid]);
+        $this->grant($target['id'], 'target_role_mgr', 'organization', $org);
+
+        $result = $this->service->assign($actor, $target['id'], new AssignGrantDto($this->roleId('viewer'), 'organization', $org));
+
+        $this->assertFalse($result['ok']);
+        $this->assertSame('forbidden_target', $result['error']);
     }
 }

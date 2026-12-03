@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Plus } from '@lucide/vue'
 import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
@@ -79,7 +80,7 @@ function confirmDeleteSession(id: number, orgName: string): void {
 <template>
   <div>
     <PageHeader title="บันทึกการเบิกจ่ายงบประมาณ">
-      <Button label="บันทึกการเบิกจ่าย" icon="pi pi-plus" @click="startWizard" />
+      <Button label="บันทึกการเบิกจ่าย" @click="startWizard" ><template #icon><Plus aria-hidden="true" class="h-4 w-4 shrink-0" /></template></Button>
     </PageHeader>
 
     <!-- Filters -->

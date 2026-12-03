@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Plus } from '@lucide/vue'
 import { ref, computed } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
@@ -118,7 +119,7 @@ function onDelete(division: Division): void {
 <template>
   <div>
     <PageHeader title="กอง/สำนัก">
-      <Button label="เพิ่มกอง/สำนัก" icon="pi pi-plus" @click="openCreate" />
+      <Button label="เพิ่มกอง/สำนัก" @click="openCreate" ><template #icon><Plus aria-hidden="true" class="h-4 w-4 shrink-0" /></template></Button>
     </PageHeader>
 
     <QueryErrorState v-if="isError" :error="error" />

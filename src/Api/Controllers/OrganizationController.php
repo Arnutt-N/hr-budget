@@ -20,14 +20,11 @@ final class OrganizationController
     {
         $user = AuthMiddleware::require();
 
-        if (($user['role'] ?? '') !== 'admin') {
-            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
-            return;
-        }
-
         $page = max(1, (int) ($_GET['page'] ?? 1));
         $perPage = min(100, max(1, (int) ($_GET['per_page'] ?? 100)));
-        $result = $this->service->list($page, $perPage);
+        $result = ($user['role'] ?? '') === 'admin'
+            ? $this->service->list($page, $perPage)
+            : $this->service->listForActor($user, $page, $perPage);
 
         ApiResponse::ok($result['data'], $result['meta']);
     }
@@ -35,6 +32,10 @@ final class OrganizationController
     public function create(): void
     {
         $user = AuthMiddleware::require();
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
 
         try {
             $dto = CreateOrganizationDto::fromRequest();
@@ -79,6 +80,10 @@ final class OrganizationController
     public function update(string $id): void
     {
         $user = AuthMiddleware::require();
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
 
         try {
             $dto = UpdateOrganizationDto::fromRequest();
@@ -88,14 +93,19 @@ final class OrganizationController
                 return;
             }
 
-            $ok = $this->service->update($user['role'] ?? 'viewer', (int) $id, $dto);
-            if (!$ok) {
+            $result = $this->service->update($user['role'] ?? 'viewer', (int) $id, $dto);
+            if ($result === null) {
+                ApiResponse::notFound('ไม่พบหน่วยงาน');
+                return;
+            }
+            if ($result === false) {
                 ApiResponse::error('ไม่สามารถแก้ไขหน่วยงานได้', 422);
                 return;
             }
-
-            $item = $this->service->findById((int) $id);
-            ApiResponse::ok($item);
+            ApiResponse::ok($this->service->findById((int) $id));
+        } catch (\PDOException $e) {
+            error_log("[OrganizationController::update] {$e->getMessage()}");
+            ApiResponse::error('ไม่สามารถแก้ไขหน่วยงานได้ เนื่องจากมีข้อมูลที่เกี่ยวข้องอยู่', 409);
         } catch (\Throwable $e) {
             error_log("[OrganizationController::update] {$e->getMessage()}");
             ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);
@@ -105,14 +115,21 @@ final class OrganizationController
     public function delete(string $id): void
     {
         $user = AuthMiddleware::require();
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
 
         try {
-            $ok = $this->service->delete($user['role'] ?? 'viewer', (int) $id);
-            if (!$ok) {
-                ApiResponse::error('ไม่สามารถลบหน่วยงานได้', 422);
+            $result = $this->service->delete($user['role'] ?? 'viewer', (int) $id);
+            if ($result === null) {
+                ApiResponse::notFound('ไม่พบหน่วยงาน');
                 return;
             }
             ApiResponse::noContent();
+        } catch (\PDOException $e) {
+            error_log("[OrganizationController::delete] {$e->getMessage()}");
+            ApiResponse::error('ไม่สามารถลบหน่วยงานได้ เนื่องจากมีข้อมูลที่เกี่ยวข้องอยู่', 409);
         } catch (\Throwable $e) {
             error_log("[OrganizationController::delete] {$e->getMessage()}");
             ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);

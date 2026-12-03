@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { Plus } from '@lucide/vue'
+import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { z } from 'zod'
@@ -20,7 +21,7 @@ import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
 import { formatThaiDate } from '@/lib/date'
 import type { Position, EmployeeCategory } from '@/types/position'
 import {
-  usePositionList,
+  usePositionPage,
   useCreatePosition,
   useUpdatePosition,
   useDeletePosition,
@@ -41,7 +42,28 @@ const confirmDeletePrompt = useDeleteConfirm()
 const toast = useToast()
 
 const filters = ref<PositionFilters>({})
-const { data: positions, isLoading, isError, error } = usePositionList(filters)
+const searchText = ref('')
+const page = ref(1)
+const perPage = 10
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+watch(searchText, (value) => {
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    filters.value = { ...filters.value, q: value }
+    page.value = 1
+  }, 300)
+})
+watch(filters, () => {
+  page.value = 1
+}, { deep: true })
+onBeforeUnmount(() => clearTimeout(searchTimer))
+const { data: positionPage, isLoading, isError, error } = usePositionPage(filters, page, perPage)
+const positions = computed(() => positionPage.value?.rows ?? [])
+const totalPositions = computed(() => positionPage.value?.total ?? 0)
+// PrimeVue pages are 0-based; the API contract is 1-based.
+function onPage(event: { page: number }): void {
+  page.value = event.page + 1
+}
 const { data: organizations } = useOrganizationList()
 const createMutation = useCreatePosition()
 const updateMutation = useUpdatePosition()
@@ -168,6 +190,7 @@ function confirmDelete(p: Position): void {
     accept: async () => {
       try {
         await deleteMutation.mutateAsync(p.id)
+        page.value = 1
         toast.add({ severity: 'success', summary: 'ลบอัตรากำลังสำเร็จ', life: 3000 })
       } catch (e: unknown) {
         const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
@@ -351,7 +374,7 @@ function confirmDeleteAllowance(allowanceId: number): void {
 <template>
   <div>
     <PageHeader title="อัตรากำลัง">
-      <Button label="เพิ่มอัตรากำลัง" icon="pi pi-plus" @click="openCreate" />
+      <Button label="เพิ่มอัตรากำลัง" @click="openCreate" ><template #icon><Plus aria-hidden="true" class="h-4 w-4 shrink-0" /></template></Button>
     </PageHeader>
 
     <div class="mb-4 flex flex-wrap gap-2">
@@ -375,25 +398,29 @@ function confirmDeleteAllowance(allowanceId: number): void {
         show-clear
         class="w-52"
       />
-      <InputText v-model="filters.q" aria-label="ค้นหาเลขถือจ่าย / เลขที่ตำแหน่ง" placeholder="ค้นหาเลขถือจ่าย / เลขที่ตำแหน่ง" class="w-72" />
+      <InputText v-model="searchText" aria-label="ค้นหาเลขถือจ่าย / เลขที่ตำแหน่ง" placeholder="ค้นหาเลขถือจ่าย / เลขที่ตำแหน่ง" class="w-72" />
     </div>
 
     <QueryErrorState v-if="isError" :error="error" />
 
     <div class="table-scroll" v-else>
     <DataTable
-      :value="positions ?? []"
+      :value="positions"
       :loading="isLoading"
+      lazy
       paginator
-      :rows="10"
+      :rows="perPage"
+      :first="(page - 1) * perPage"
+      :total-records="totalPositions"
       data-key="id"
       class="overflow-hidden rounded-lg border border-dark-border shadow"
+      @page="onPage"
     >
       <template #empty>
         <ListEmptyState message="ยังไม่มีข้อมูลอัตรากำลัง" />
       </template>
 
-      <Column field="pay_no" header="เลขถือจ่าย" sortable />
+      <Column field="pay_no" header="เลขถือจ่าย" />
       <Column field="pos_no" header="เลขที่ตำแหน่ง">
         <template #body="{ data }">{{ data.pos_no ?? '—' }}</template>
       </Column>
@@ -406,7 +433,7 @@ function confirmDeleteAllowance(allowanceId: number): void {
       <Column field="level_code" header="ระดับ">
         <template #body="{ data }">{{ data.level_code ?? '—' }}</template>
       </Column>
-      <Column header="เงินเดือน" sortable field="base_salary">
+      <Column header="เงินเดือน" field="base_salary">
         <template #body="{ data }">
           <span v-if="data.base_salary !== null">
             {{ Number(data.base_salary).toLocaleString('th-TH') }}
@@ -676,10 +703,9 @@ function confirmDeleteAllowance(allowanceId: number): void {
         <div class="mt-3 flex justify-end">
           <Button
             label="เพิ่มเวอร์ชัน"
-            icon="pi pi-plus"
             :loading="createVersionMutation.isPending.value"
             @click="onAddVersion"
-          />
+          ><template #icon><Plus aria-hidden="true" class="h-4 w-4 shrink-0" /></template></Button>
         </div>
       </div>
     </Dialog>
@@ -743,10 +769,9 @@ function confirmDeleteAllowance(allowanceId: number): void {
         <div class="mt-3 flex justify-end">
           <Button
             label="เพิ่มสิทธิ์"
-            icon="pi pi-plus"
             :loading="createAllowanceMutation.isPending.value"
             @click="onAddAllowance"
-          />
+          ><template #icon><Plus aria-hidden="true" class="h-4 w-4 shrink-0" /></template></Button>
         </div>
       </div>
     </Dialog>

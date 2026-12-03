@@ -11,8 +11,25 @@ class OrganizationRepository
     public function findAll(int $limit = 100, int $offset = 0): array
     {
         return Database::query(
-            "SELECT * FROM organizations WHERE parent_id IS NULL ORDER BY sort_order, id LIMIT ? OFFSET ?",
+            "SELECT * FROM organizations ORDER BY level, sort_order, id LIMIT ? OFFSET ?",
             [$limit, $offset]
+        );
+    }
+
+    /**
+     * @param array<int,int> $ids
+     * @return array<int,array<string,mixed>>
+     */
+    public function findByIds(array $ids, int $limit = 100, int $offset = 0): array
+    {
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        if ($ids === []) {
+            return [];
+        }
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        return Database::query(
+            "SELECT * FROM organizations WHERE id IN ({$placeholders}) ORDER BY level, sort_order, id LIMIT ? OFFSET ?",
+            array_merge($ids, [$limit, $offset])
         );
     }
 

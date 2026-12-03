@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { Eye, Save } from '@lucide/vue'
 import { useToast } from 'primevue/usetoast'
 import { useConfirm } from 'primevue/useconfirm'
 import Button from 'primevue/button'
@@ -94,7 +95,6 @@ function confirmCommit(): void {
   confirm.require({
     header: 'ยืนยันการคำนวณและบันทึกงบ',
     message: 'จะคำนวณงบบุคลากรและแทนที่รายการที่คำนวณแล้ว (source=computed) ของปีงบนี้ทั้งหมด ต้องการดำเนินการต่อหรือไม่?',
-    icon: 'pi pi-exclamation-triangle',
     accept: () => {
       void runCommit()
     },
@@ -125,20 +125,22 @@ function confirmCommit(): void {
       <Button
         label="คำนวณ (ทดลอง)"
         severity="secondary"
-        icon="pi pi-eye"
         :loading="computeMutation.isPending.value"
         :disabled="!selectedYearId"
         :title="!selectedYearId ? 'เลือกปีงบก่อน' : undefined"
         @click="runDryRun"
-      />
+      >
+        <template #icon><Eye aria-hidden="true" class="h-4 w-4 shrink-0" /></template>
+      </Button>
       <Button
         label="คำนวณ + เขียนงบ"
-        icon="pi pi-save"
         :loading="computeMutation.isPending.value"
         :disabled="!selectedYearId"
         :title="!selectedYearId ? 'เลือกปีงบก่อน' : undefined"
         @click="confirmCommit"
-      />
+      >
+        <template #icon><Save aria-hidden="true" class="h-4 w-4 shrink-0" /></template>
+      </Button>
     </div>
 
     <Message v-if="result?.message" severity="info" :closable="false" class="mb-4">

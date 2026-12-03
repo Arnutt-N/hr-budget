@@ -30,11 +30,13 @@ import {
   LineChart,
   LogOut,
   Menu,
+  AlertTriangle,
 } from '@lucide/vue'
 import Toast from 'primevue/toast'
 import ConfirmDialog from 'primevue/confirmdialog'
 import { useAuthStore } from '@/stores/auth'
 import { useCurrentFiscalYear } from '@/queries/useFiscalYears'
+import { useMyPermissions } from '@/queries/usePermissions'
 import NotificationBell from '@/components/NotificationBell.vue'
 import { useEscapeClose } from '@/composables/useEscapeClose'
 import { trapTabKey } from '@/lib/focusTrap'
@@ -45,8 +47,27 @@ const auth = useAuthStore()
 
 const isCurrent = (path: string): boolean => route.path.replace(/\/$/, '') === path
 
-// User hydration happens in the router guard (auth.bootstrap) — by the time
-// this layout renders, auth.user is already resolved.
+const { data: myPermissions } = useMyPermissions()
+// Delegated RBAC: role.manage / user.manage holders (e.g. org_admin) see the
+// management section without the legacy global admin role.
+const isSuperAdmin = computed(
+  () => auth.user?.role === 'admin' || myPermissions.value?.is_super_admin === true,
+)
+const canManage = computed(
+  () =>
+    isSuperAdmin.value ||
+    (myPermissions.value?.permissions.includes('role.manage') ?? false) ||
+    (myPermissions.value?.permissions.includes('user.manage') ?? false),
+)
+const canManageUsers = computed(
+  () => isSuperAdmin.value || (myPermissions.value?.permissions.includes('user.manage') ?? false),
+)
+const canManageRoles = computed(
+  () => isSuperAdmin.value || (myPermissions.value?.permissions.includes('role.manage') ?? false),
+)
+
+// User hydration happens in the router guard (auth.bootstrap), so auth.user
+// is already resolved by the time this layout renders.
 
 const sidebarOpen = ref(false) // mobile drawer
 useEscapeClose(sidebarOpen, () => (sidebarOpen.value = false))
@@ -78,7 +99,7 @@ onBeforeUnmount(() => sidebarEl.value?.removeEventListener('keydown', onDrawerKe
 
 const pageTitle = computed(() => (route.meta.title as string | undefined) ?? 'HR Budget')
 
-// DB-defined current fiscal year (is_current) — one source for every page.
+// DB-defined current fiscal year (is_current), one source for every page.
 const currentFiscalYear = useCurrentFiscalYear()
 
 const userInitial = computed(() => (auth.user?.name ?? 'U').charAt(0).toUpperCase())
@@ -93,7 +114,16 @@ async function onLogout(): Promise<void> {
   <div class="min-h-screen flex overflow-x-clip bg-dark-bg text-dark-text">
     <a href="#main" @click.prevent="focusMain" class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded focus:bg-primary-600 focus:px-4 focus:py-2 focus:text-white">ข้ามไปเนื้อหา</a>
     <Toast position="top-right" />
-    <ConfirmDialog />
+    <ConfirmDialog>
+      <template #icon="{ class: iconClass }">
+        <Calendar
+          v-if="typeof iconClass === 'string' && iconClass.includes('calendar')"
+          aria-hidden="true"
+          class="h-6 w-6 text-primary-400"
+        />
+        <AlertTriangle v-else aria-hidden="true" class="h-6 w-6 text-amber-400" />
+      </template>
+    </ConfirmDialog>
 
     <!-- Mobile Overlay -->
     <div
@@ -158,12 +188,13 @@ async function onLogout(): Promise<void> {
           <span class="ml-3">คลังเอกสาร</span>
         </RouterLink>
 
-        <!-- Management Section (admin only) -->
-        <div v-if="auth.user?.role === 'admin'" class="mt-4 border-t border-dark-border pt-4">
+        <!-- Management Section -->
+        <div v-if="canManage" class="mt-4 border-t border-dark-border pt-4">
           <div class="mb-2 px-3 text-xs font-semibold uppercase tracking-wider text-dark-muted">
             จัดการ
           </div>
 
+          <template v-if="isSuperAdmin">
           <RouterLink to="/fiscal-years" class="nav-link" :aria-current="isCurrent('/fiscal-years') ? 'page' : undefined" @click="sidebarOpen = false">
             <Calendar aria-hidden="true" class="h-5 w-5" />
             <span class="ml-3">ปีงบประมาณ</span>
@@ -189,7 +220,7 @@ async function onLogout(): Promise<void> {
             <span class="ml-3">ประเภทรายจ่าย</span>
           </RouterLink>
 
-          <!-- Phase 9 — อัตรากำลังและงบบุคลากร -->
+          <!-- Phase 9: อัตรากำลังและงบบุคลากร -->
           <RouterLink to="/positions" class="nav-link" :aria-current="isCurrent('/positions') ? 'page' : undefined" @click="sidebarOpen = false">
             <UserRound aria-hidden="true" class="h-5 w-5" />
             <span class="ml-3">อัตรากำลัง</span>
@@ -244,13 +275,14 @@ async function onLogout(): Promise<void> {
             <Goal aria-hidden="true" class="h-5 w-5" />
             <span class="ml-3">เป้าหมายงบประมาณ</span>
           </RouterLink>
+          </template>
 
-          <RouterLink to="/users" class="nav-link" :aria-current="isCurrent('/users') ? 'page' : undefined" @click="sidebarOpen = false">
+          <RouterLink v-if="canManageUsers" to="/users" class="nav-link" :aria-current="isCurrent('/users') ? 'page' : undefined" @click="sidebarOpen = false">
             <Users aria-hidden="true" class="h-5 w-5" />
             <span class="ml-3">จัดการผู้ใช้</span>
           </RouterLink>
 
-          <RouterLink to="/roles" class="nav-link" :aria-current="isCurrent('/roles') ? 'page' : undefined" @click="sidebarOpen = false">
+          <RouterLink v-if="canManageRoles" to="/roles" class="nav-link" :aria-current="isCurrent('/roles') ? 'page' : undefined" @click="sidebarOpen = false">
             <ShieldCheck aria-hidden="true" class="h-5 w-5" />
             <span class="ml-3">บทบาท/สิทธิ์</span>
           </RouterLink>
@@ -288,7 +320,7 @@ async function onLogout(): Promise<void> {
           >
             <Menu aria-hidden="true" class="h-6 w-6" />
           </button>
-          <!-- Chrome, not a semantic heading — the page content owns the h1/h2 -->
+          <!-- Chrome, not a semantic heading; the page content owns the h1/h2 -->
           <div class="hidden text-lg font-semibold text-white sm:block">{{ pageTitle }}</div>
         </div>
 

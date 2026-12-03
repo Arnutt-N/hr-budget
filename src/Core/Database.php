@@ -14,6 +14,7 @@ class Database
 {
     private static ?PDO $instance = null;
     private static array $config = [];
+    private static int $generation = 0;
 
     /**
      * Get database connection instance (Singleton)
@@ -33,6 +34,7 @@ class Database
     {
         self::$instance = $pdo;
         self::$txDepth = 0;
+        self::$generation++;
     }
 
     /**
@@ -42,6 +44,13 @@ class Database
     {
         self::$instance = null;
         self::$txDepth = 0;
+        self::$generation++;
+    }
+
+    /** Monotonic connection generation so request caches never collide across resets. */
+    public static function connectionGeneration(): int
+    {
+        return self::$generation;
     }
 
     /**
@@ -78,6 +87,8 @@ class Database
                 self::$config['password'],
                 self::$config['options']
             );
+            self::$generation++;
+            self::$txDepth = 0;
         } catch (PDOException $e) {
             throw new PDOException("Database connection failed: " . $e->getMessage());
         }
@@ -147,7 +158,7 @@ class Database
         $sql = "INSERT INTO {$table} ({$columns}) VALUES ({$placeholders})";
 
         $stmt = self::getInstance()->prepare($sql);
-        $stmt->execute(array_values($data));
+        self::executeTyped($stmt, array_values($data));
 
         return (int) self::getInstance()->lastInsertId();
     }
@@ -170,7 +181,7 @@ class Database
         $sql = "UPDATE {$table} SET " . implode(', ', $sets) . " WHERE {$where}";
 
         $stmt = self::getInstance()->prepare($sql);
-        $stmt->execute(array_merge(array_values($data), $whereParams));
+        self::executeTyped($stmt, array_merge(array_values($data), $whereParams));
 
         return $stmt->rowCount();
     }
@@ -185,7 +196,7 @@ class Database
         $sql = "DELETE FROM {$table} WHERE {$where}";
 
         $stmt = self::getInstance()->prepare($sql);
-        $stmt->execute($params);
+        self::executeTyped($stmt, $params);
 
         return $stmt->rowCount();
     }

@@ -1,10 +1,10 @@
 # AGENTS.md
 
-**Single source of truth for every coding agent working in this repo** — Claude Code, Kilo,
+**Single source of truth for every coding agent working in this repo**, Claude Code, Kilo,
 Codex, Cursor, or anything else. `CLAUDE.md` is a thin pointer to this file; do not
 duplicate guidance there.
 
-HR Budget Management System (ระบบจัดการงบประมาณทรัพยากรบุคคล) — a Thai-language budgeting
+HR Budget Management System (ระบบจัดการงบประมาณทรัพยากรบุคคล), a Thai-language budgeting
 app for a government HR division.
 
 ## Project Overview
@@ -16,7 +16,7 @@ MySQL/MariaDB. Deployed under Laragon at the subdirectory `/hr_budget/public/`.
 > **Phase 6 cutover (2026-06-15):** the SPA replaced the server-rendered web/MVC pages. PHP
 > now serves only `/api/v1/*` plus the compiled SPA shell (`public/app/index.html`, via the
 > `Router::notFound()` catch-all). A single **legacy web remnant** is still wired up as a
-> compatibility alias: ThaID login (`/thaid/login`, a 302 to the SPA-facing API flow — the
+> compatibility alias: ThaID login (`/thaid/login`, a 302 to the SPA-facing API flow, the
 > SPA itself has the full ThaID flow).
 > Budget-execution reporting (`/budgets`, `/budgets/export`) and the document vault
 > (`/files`, `/folders`) were both retired post-cutover once the SPA reached parity (recover
@@ -48,7 +48,7 @@ BASE_URL=http://localhost/hr_budget/public npx playwright test tests/e2e/foo.spe
 # Full suite: unit → integration → e2e
 npm test
 
-# Verification gate (see "Verification & CI" below — this is what actually runs today)
+# Verification gate (see "Verification & CI" below, this is what actually runs today)
 composer verify                        # repo root: PHPStan + PHPUnit Unit
 cd frontend && npm run verify          # typecheck + build
 ```
@@ -56,18 +56,18 @@ cd frontend && npm run verify          # typecheck + build
 ### Command details that trip agents up
 
 - **Two `package.json` files, two toolchains:**
-  - Root `package.json` — Playwright runner only (`npm run test:e2e`, `test:e2e:ui`,
+  - Root `package.json`, Playwright runner only (`npm run test:e2e`, `test:e2e:ui`,
     `test:e2e:headed`) + PHP test aliases (`test:unit`, `test:integration`, `test`,
     `test:coverage` that shell out to `vendor/bin/phpunit`).
-  - `frontend/package.json` — the Vue 3 SPA (`npm run dev|build|typecheck|test:unit|verify`).
+  - `frontend/package.json`, the Vue 3 SPA (`npm run dev|build|typecheck|test:unit|verify`).
     Run SPA commands from `frontend/`, not the root.
 - **Frontend build has two modes gated ONLY by the `VITE_BASE` env var (NOT by `mode`):**
   - Default (`npm run build`) → base `/`, outDir `dist` (CI artifact, git-ignored).
   - Deploy (`VITE_BASE=/hr_budget/public/app/ npm run build`) → base `/hr_budget/public/app/`,
     outDir `../public/app` (tracked, served by PHP).
-  - Never gate the deploy base on `mode === 'production'` — a production build must stay base `/`.
+  - Never gate the deploy base on `mode === 'production'`, a production build must stay base `/`.
   - Build the SPA from PowerShell rather than Git Bash to avoid MSYS path mangling of `VITE_BASE`.
-- **Vite dev proxies `/api` to `VITE_API_URL` (default `http://hr_budget.test`)** — the
+- **Vite dev proxies `/api` to `VITE_API_URL` (default `http://hr_budget.test`)**, the
   default target 404s because the app lives under the `/hr_budget/public/` subdirectory;
   start the dev server with
   `VITE_API_URL=http://hr_budget.test/hr_budget/public npm run dev` for a working proxy.
@@ -100,7 +100,7 @@ server-rendered surfaces (besides the kept legacy remnant below).
   legacy remnant routes)
 - `dispatch()` strips the script directory prefix from the URI, so the same routes work
   whether accessed via `/hr_budget/public/foo` or `/foo` (script prefix awareness is critical
-  — do not hardcode leading `/hr_budget/public` in route definitions)
+ , do not hardcode leading `/hr_budget/public` in route definitions)
 - `routes/web.php` = the `/api/v1/*` block (the live app surface) + a tiny **legacy web
   remnant** block (ThaID login alias + `/logout` only). Everything else the SPA replaced was
   retired in the Phase 6 cutover and afterwards.
@@ -108,28 +108,28 @@ server-rendered surfaces (besides the kept legacy remnant below).
 
 ### Data layer (`src/Core/Database.php`, `Model.php`, `SimpleQueryBuilder.php`)
 
-- Singleton PDO via `Database::getInstance()` / `getPdo()` — there is no connection pool or container
+- Singleton PDO via `Database::getInstance()` / `getPdo()`, there is no connection pool or container
 - `App\Core\Model` is a thin base with `all()`, `find($id)`, `where()`, `create()`; subclasses
   in `src/Models/` mostly declare `protected $table` + `$fillable`. Some models add static
   helpers (e.g. hierarchy walks)
 - **No ORM / migrations framework.** Migrations are hand-written SQL files in
-  `database/migrations/` numbered sequentially (`001_*.sql`… — check the latest number before
+  `database/migrations/` numbered sequentially (`001_*.sql`…, check the latest number before
   adding; a few unnumbered one-off SQL files also live there), applied via the runners that
   live in the same directory: `database/migrations/run_migrations.bat` /
   `run_migrations.sh` (each shells out to the `mysql` CLI)
 - Config from env: `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`.
-  `config/database.php` is git-ignored — seed via `.env`
+  `config/database.php` is git-ignored, seed via `.env`
 
 ### Views (`src/Core/View.php` + `resources/views/`)
 
 **The primary UI is the Vue SPA in `frontend/`.** The server-rendered view layer is
-essentially gone — the only views left are `resources/views/errors/*`: standalone HTML error
+essentially gone, the only views left are `resources/views/errors/*`: standalone HTML error
 pages (403/404/500/502/503/504/505) rendered by `App\Core\Auth` (403 on authz failure),
 `Router::notFound()` (404 when the SPA build is missing), and `App\Core\ErrorHandler`
 (500/{code}). The legacy layouts (`layouts/main.php`, `layouts/auth.php`), shared
 `components/**`, and `auth/login.php` were removed once their last consumers
-(the budget-execution + document-vault pages) were retired — recover from the
-`pre-views-sweep` tag. **Do not add server-rendered pages — add SPA pages instead.**
+(the budget-execution + document-vault pages) were retired, recover from the
+`pre-views-sweep` tag. **Do not add server-rendered pages, add SPA pages instead.**
 
 `View::render('errors/404', $data)` renders a view; `$data` is `extract()`ed so keys become
 local variables, and `Auth::user()` + `config/app.php` are auto-injected as `$auth` and
@@ -161,7 +161,7 @@ master-data CRUD (organizations, fiscal years, categories/items, divisions, plan
 types, targets, users). The legacy web controllers that served these (`DashboardController`,
 `BudgetRequestController`, `BudgetController`, `DisbursementController`, `Admin*Controller`,
 `BudgetTargetController`, `DivisionController`, `BudgetPlanController`) were **retired** in
-the Phase 6 cutover — recover them from the `pre-spa-cutover` git tag if needed.
+the Phase 6 cutover, recover them from the `pre-spa-cutover` git tag if needed.
 
 One legacy web remnant remains after the Phase 6 cutover. Budget-execution reporting and the
 document vault were both retired once the SPA reached parity (PR #17 / `pre-budgets-retire`;
@@ -180,16 +180,16 @@ year's system folders):
 
 ### REST API layer (`/api/v1/*`)
 
-Separate from the web MVC side — API routes are registered at the top of `routes/web.php`:
+Separate from the web MVC side, API routes are registered at the top of `routes/web.php`:
 
 - **Layering**: `src/Api/Controllers` → `src/Services` → `src/Repositories`, with
   request/response shapes in `src/Dtos` (PSR-4: one class per file). This differs from the web
-  side's thin-controller/fat-model style with static `Models/*` methods — **follow the layered
+  side's thin-controller/fat-model style with static `Models/*` methods, **follow the layered
   style for API work and do not mix the two styles in new API code**
 - **Auth**: JWT Bearer tokens (`App\Core\Jwt`); `src/Api/Middleware/AuthMiddleware.php` rejects
   with 401 JSON. Login at `POST /api/v1/auth/login`
 - **Responses**: always use the `src/Api/Responses/ApiResponse.php` envelope
-  (`success`/`data`/`error`/`details` + pagination meta) — **never `echo json_encode(...)`
+  (`success`/`data`/`error`/`details` + pagination meta), **never `echo json_encode(...)`
   from an API controller**
 - **CORS**: handled by `src/Api/Middleware/CorsMiddleware.php`
 - Resources: fiscal-years, organizations, categories (+items), users, budget-requests
@@ -197,7 +197,7 @@ Separate from the web MVC side — API routes are registered at the top of `rout
 
 ### Fiscal year conventions
 
-- Buddhist calendar — `config/app.php > fiscal_year.current = 2569` (= 2026 CE)
+- Buddhist calendar, `config/app.php > fiscal_year.current = 2569` (= 2026 CE)
 - Year boundary: October 1 → September 30 (`start_month=10`, `end_month=9`)
 - Most budget queries scope by `fiscal_year_id`; avoid assuming Gregorian year in date math
 
@@ -208,15 +208,14 @@ minutes. Verification runs locally instead. Do not assume a PR was gated by CI.
 
 ### Local verification gate (what actually runs today)
 
-- **`composer verify`** (repo root) — PHPStan + PHPUnit Unit suite (`@analyse` then `@test:unit`).
-- **`npm run verify`** (`frontend/`) — `typecheck` (`vue-tsc --noEmit`) + `build` (`vue-tsc -b && vite build`).
-- **git `pre-push` hook** (local-only, lives in `.git/hooks/pre-push`, **NOT committed**) —
-  blocks a push when either the local ref or the destination ref is `refs/heads/main`. For other
-  pushes it runs `composer verify` and the frontend `npm run verify`. It resolves PHP from a known
-  Laragon path and uses npm from PATH or a known local install. It keeps the default frontend build
-  so verification does not overwrite the tracked deploy bundle. The hook is local-only, does not
-  protect a fresh clone, and `git push --no-verify` skips it.
-- **GitHub branch protection on `main`** — service-enforced. Requires changes to arrive through a
+- **`composer verify`** (repo root), PHPStan + PHPUnit Unit suite (`@analyse` then `@test:unit`).
+- **`npm run verify`** (`frontend/`), `typecheck` (`vue-tsc --noEmit`) + `test:unit` (`vitest run`) + `build` (`vue-tsc -b && vite build`).
+- **git `pre-push` hook is tracked** at `.githooks/pre-push` (enable per clone with
+  `git config core.hooksPath .githooks`), blocks a push when either the local ref or the
+  destination ref is `refs/heads/main`. For other pushes it runs `composer audit`, `composer verify`,
+  and the frontend `npm run verify` (typecheck + Vitest + build). It resolves PHP from a known
+  Laragon path and uses npm from PATH or a known local install. `git push --no-verify` skips it.
+- **GitHub branch protection on `main`**, service-enforced. Requires changes to arrive through a
   PR and applies to admins (`enforce_admins: true`). It requires zero approving reviews because
   this repository has one admin, and it specifies no required status checks while GitHub Actions
   is disabled.
@@ -228,10 +227,10 @@ remote `main`.
 
 ### Static analysis status
 
-- **`vendor/bin/phpstan` IS wired** — exposed via `composer analyse`, included in
+- **`vendor/bin/phpstan` IS wired**, exposed via `composer analyse`, included in
   `.github/workflows/ci.yml` as a DB-independent step (PR #39). Pre-existing findings are
   captured in `phpstan-baseline.neon`.
-- **`composer audit` IS wired in CI** — a blocking step in `.github/workflows/ci.yml`
+- **`composer audit` IS wired in CI**, a blocking step in `.github/workflows/ci.yml`
   (backend job, after PHPStan, `--no-interaction`). Still not part of `composer verify`
   locally and not a composer script (a script named `audit` would recurse with the native
   command).
@@ -245,24 +244,24 @@ remote `main`.
   Migrations are for local/sequential DB evolution; the consolidated SQL is the CI snapshot.
 - **`database/hr_budget_only.sql` embeds `CREATE DATABASE hr_budget` + `USE hr_budget`**
   (dumped with `--databases`) and also contains INSERT data despite the "only" in its name.
-  Piping it at a database name does **NOT** work — the embedded `USE` wins and the import
+  Piping it at a database name does **NOT** work, the embedded `USE` wins and the import
   lands in `hr_budget`, silently leaving the intended target empty. CI strips those lines with
   `sed` before importing; locally use `scripts/setup_test_db.sh`.
 - **CI runs `--testsuite UnitCI` = the `Unit` suite minus `tests/Unit/Models/`** (declared in
   `phpunit.xml`, not as a directory list in `ci.yml`, so a new `tests/Unit/<X>/` is picked up
   automatically). Model tests need seeded reference rows the snapshot doesn't guarantee, so
   they are covered locally (`composer verify`) but not in CI. **Treat CI green as partial coverage.**
-- **The `Integration` suite is never invoked by CI** — it runs only when a developer runs
+- **The `Integration` suite is never invoked by CI**, it runs only when a developer runs
   `vendor/bin/phpunit --testsuite Integration` locally against `hr_budget_test`.
 - **CI's materialized DB config sets `PDO::ATTR_EMULATE_PREPARES => false`.** Local
-  `config/database.php` is user-supplied — if you hit edge cases with `LIMIT ? OFFSET ?`,
+  `config/database.php` is user-supplied, if you hit edge cases with `LIMIT ? OFFSET ?`,
   check this flag.
 - **E2E is opt-in on CI.** The `e2e` job only runs on `workflow_dispatch` or when the PR
   carries the `run-e2e` label, and even then it executes `tests/e2e/api` only.
 - **E2E credentials.** `tests/e2e/api/auth-flow.spec.ts` reads `E2E_USER_EMAIL` /
-  `E2E_USER_PASSWORD` (defaults `test@hr.local` / `pass1234` — the user must exist in the
+  `E2E_USER_PASSWORD` (defaults `test@hr.local` / `pass1234`, the user must exist in the
   target DB). The UI cookie-auth spec (`auth-login-logout.spec.ts`) hardcodes
-  `admin@moj.go.th` / `admin123`. There is no seeding step — specs assume these users.
+  `admin@moj.go.th` / `admin123`. There is no seeding step, specs assume these users.
 - **Backend in CI:** `php -S 127.0.0.1:18080 -t public/ public/index.php`. Frontend:
   `npx vite preview --port 5174` after `npm run build`. `BASE_URL` + `API_URL` env switch the
   Playwright target.
@@ -272,7 +271,7 @@ remote `main`.
 ## Test environment (verified in `tests/bootstrap.php`)
 
 - **Set up the local test database with `bash scripts/setup_test_db.sh`** (copies `hr_budget`
-  schema + data into `hr_budget_test`). Do NOT pipe `database/hr_budget_only.sql` at it — see
+  schema + data into `hr_budget_test`). Do NOT pipe `database/hr_budget_only.sql` at it, see
   the CI section above for why that overwrites the dev database instead.
 - **The test suite refuses to run against a database whose name doesn't end in `_test`**
   (guard in `tests/bootstrap.php`). Previously a local `.env` with `DB_DATABASE=hr_budget`
@@ -280,7 +279,7 @@ remote `main`.
   `.env` unconditionally.
 - `phpunit.xml` uses short env names (`DB_NAME`, `DB_USER`, `DB_PASS`) but
   `config/database.php` reads `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`. The bootstrap
-  bridges them — keep both names in sync if you add new DB-related env.
+  bridges them, keep both names in sync if you add new DB-related env.
 - Bootstrap calls `Auth::init()` (starts a session) + `ob_start()`. **Any test asserting on
   response headers must account for the output buffer.**
 - Test DB is `hr_budget_test` (separate from `hr_budget`). Create it before running
@@ -292,18 +291,18 @@ remote `main`.
 
 Defined in `.agents/workflows/folder-structure.md`:
 
-- `research/` — local-only analysis scratchpad (**git-ignored** since 2026-08-15; not part of
-  the repo — pre-planning analysis lives on the primary machine only, tracked deliverables go
+- `research/`, local-only analysis scratchpad (**git-ignored** since 2026-08-15; not part of
+  the repo, pre-planning analysis lives on the primary machine only, tracked deliverables go
   to `PRPs/` or `docs/`)
-- `PRPs/` — implementation plans (Pre-work Request Proposals) created before coding
-- `project-log-md/` — session logs, task checklists, walkthroughs (git-ignored)
-- `python/` — one-off analysis / migration scripts written in Python (separate venv)
-- `scripts/` — shell helpers, migration runners
-- `docs/agents/` — per-repo agent configuration (issue tracker, triage labels, domain docs)
-- `archives/` — retired code/data; git-ignored subpaths include `archives/`, `*.sql`, `*.bak`
+- `PRPs/`, implementation plans (Pre-work Request Proposals) created before coding
+- `project-log-md/`, session logs, task checklists, walkthroughs (git-ignored)
+- `python/`, one-off analysis / migration scripts written in Python (separate venv)
+- `scripts/`, shell helpers, migration runners
+- `docs/agents/`, per-repo agent configuration (issue tracker, triage labels, domain docs)
+- `archives/`, retired code/data; git-ignored subpaths include `archives/`, `*.sql`, `*.bak`
 
 One-shot PHP debug scripts drop into the repo root or `public/` (e.g. `inspect_schema.php`,
-`public/debug_ids.php`). They are working scratchpads — do not treat them as part of the
+`public/debug_ids.php`). They are working scratchpads, do not treat them as part of the
 supported surface.
 
 ### Local-only skill pack (ux-ui-agent-skills)
@@ -313,10 +312,10 @@ supported surface.
   github.com/plugin87/ux-ui-agent-skills). Creates `tokens/`, `design-systems/`,
   `components/`, `accessibility/`, `frameworks/`, `taste/`, `content/`, `workflows/`,
   `.claude/skills/`, `.claude/rules/`, and 28 `scripts/*` QA tools (listed in `.gitignore`).
-- **Status:** local-only + git-ignored — the remote does NOT track it. A fresh clone must
+- **Status:** local-only + git-ignored, the remote does NOT track it. A fresh clone must
   re-run the install command.
 - **Caveat:** `scripts/axe_audit.mjs` carries a local patch (offline-only axe-core, no CDN);
-  `init --force` overwrites it — re-apply after re-init.
+  `init --force` overwrites it, re-apply after re-init.
 - **New-machine checklist beyond `git pull`:** `composer install` (vendor/); copy
   `.env.example` → `.env` (set `DB_*`, `JWT_SECRET`); `cd frontend && npm ci`;
   `npx ux-ui-agent-skills init`. Optional per-machine: graphify (see `graphify-out/` notes),
@@ -324,42 +323,42 @@ supported surface.
 
 ## Conventions not obvious from filenames
 
-- **PR title format** (`.github/PULL_REQUEST_TEMPLATE.md`): `<type>: <short description>` —
+- **PR title format** (`.github/PULL_REQUEST_TEMPLATE.md`): `<type>: <short description>` , 
   e.g. `feat(api): add budget request approval endpoint`. Commit messages in `git log` follow
   the same `feat(phase-N): ...` / `fix(deploy): ...` pattern.
 - **Language rule:** Thai for all UI strings + user-facing error messages; English for logs,
   identifiers, and commit types. Existing code mixes Thai strings into DTO `validate()` error
-  messages — match that.
-- **Retirement is via git tags, not `archives/`.** `archives/` is git-ignored — moving code
+  messages, match that.
+- **Retirement is via git tags, not `archives/`.** `archives/` is git-ignored, moving code
   there deletes it from version control. Restore retired files with
   `git checkout <tag> -- <path>`. Tags: `pre-spa-cutover`, `pre-budgets-retire`,
   `pre-files-retire`, `pre-views-sweep`.
 - **Local-only `.ignore` re-admits `graft/` to ripgrep search results** (pattern: `!graft/`
-  plus excluding its caches). Intentionally untracked — copy the pattern to your machine for
+  plus excluding its caches). Intentionally untracked, copy the pattern to your machine for
   the same search behavior.
 
 ## Migration gotchas
 
 - **No migration framework.** Files in `database/migrations/` are hand-written SQL applied via
   the runners in that directory (`run_migrations.bat` / `run_migrations.sh`, shell out to
-  `mysql` CLI). Range currently `001`–`093`.
+  `mysql` CLI). Range currently `001`–`098`.
 - **Number collisions exist:** `022_*` (two files), `023_*` (two files), `024_*` (two files).
   Several numbers are skipped (`005`, `006`, `020`, `030`, `039`, `042–049`, `055–059`).
-  **Check the directory before adding a new one — don't just increment the highest existing number.**
-- **Some migrations come in pairs** (`NNN_*.sql` + `NNN_rollback_*.sql`) — keep that pattern if
+  **Check the directory before adding a new one, don't just increment the highest existing number.**
+- **Some migrations come in pairs** (`NNN_*.sql` + `NNN_rollback_*.sql`), keep that pattern if
   you add a reversible change.
 
 ## Key gotchas
 
-- **SPA is served from `public/app/`** — a **tracked** build artifact (committed for production
+- **SPA is served from `public/app/`**, a **tracked** build artifact (committed for production
   serving), produced by the deploy build. The Vite `base` and Vue Router base
   (`createWebHistory(import.meta.env.BASE_URL)`) must match the subdirectory; the default build
   (no `VITE_BASE`) stays base `/` → `frontend/dist` (git-ignored).
-- **The SPA catch-all lives in `Router::notFound()`** (not a wildcard route — the `{name}` →
+- **The SPA catch-all lives in `Router::notFound()`** (not a wildcard route, the `{name}` →
   `[^/]+` regex can't match nested paths). Keep the `/api/` JSON-404 branch **FIRST** so API
   misses never get HTML.
 - Email/session/DB env vars are loaded with `Dotenv::safeLoad()`, so a missing `.env` won't
-  throw — config fallbacks in `config/*.php` apply instead.
+  throw, config fallbacks in `config/*.php` apply instead.
 
 ## Repeat mistakes and what enforces them
 
@@ -370,9 +369,9 @@ Start every new work item on a new branch. Never commit or push directly to `mai
 
 | Mistake class | Enforced by |
 | --- | --- |
-| Work committed and pushed directly to `main`, skipping PR review. | GitHub branch protection on `main` requires a PR and applies to admins. The local `.git/hooks/pre-push` also exits 1 when the local ref is `refs/heads/main`, but it is not committed and can be bypassed with `--no-verify`. |
+| Work committed and pushed directly to `main`, skipping PR review. | GitHub branch protection on `main` requires a PR and applies to admins. The tracked `.githooks/pre-push` hook (enable via `git config core.hooksPath .githooks`) also exits 1 when the local or remote ref is `refs/heads/main`, though `--no-verify` can bypass it. |
 | A repository allow-list silently drops a field a service writes (the `current_level` submit bug). | `tests/Unit/Repositories/BudgetRequestRepositoryTest.php` writes every field the service sends and fails if one is dropped. Stub repos that override the write method bypass the allow-list, so they cannot catch this. |
-| A controller relies on `AuthMiddleware::require()` alone and skips `AccessScopeResolver::can()` (31 of 32 controllers at last count). | Nothing yet. Add `->can()` per route when the controller is touched; a sweep is tracked separately. |
+| A controller relies on `AuthMiddleware::require()` alone and skips `AccessScopeResolver::can()` (5 of 36 controllers enforce `->can()` directly; 3 more use `AccessScopeResolver` directly, while service-scoped and legacy controllers are tracked in `ControllerRbacCoverageTest`). | `tests/Unit/Api/ControllerRbacCoverageTest.php` fails on any new controller action lacking `->can()` outside the explicit allowlist; remaining U9 sweep awaits Issue #103. |
 | A service writes in several statements with no `Database::beginTransaction()`, so a mid-way failure leaves the tree half-migrated. | `BudgetCategoryServiceTest` covers the category level sync. Other multi-statement writers are not yet covered. |
 | Soft-delete rows (`is_active = 0`) still surface in `findAll()` / `getTree()`. | `BudgetCategorySoftDeleteTest` and `tests/Unit/Services/FiscalCodeReportServiceTest.php::test_reports_skip_inactive_rows` fail when a report or repository drops the `is_active = 1` filter. Queries must still filter `is_active = 1` or the UI shows deleted rows. |
 | MySQL `DECIMAL` values arrive as JSON strings and render as zero after a numeric cast. | `frontend/src/api/__tests__/fiscalCodeReports.spec.ts` covers finite numeric strings and rejects non-finite allocations. Reuse `finiteNumber()` at new report boundaries. |
@@ -380,28 +379,28 @@ Start every new work item on a new branch. Never commit or push directly to `mai
 
 ## Stale docs to trust less than the code
 
-- **`README.md` mentions `/budgets`, `/files`, `/folders` as live legacy remnants — they are
+- **`README.md` mentions `/budgets`, `/files`, `/folders` as live legacy remnants, they are
   retired.** The only live server-rendered remnant is ThaID login (`/thaid/login` → 302 alias).
 
 ## Kilo config
 
 `.kilo/kilo.jsonc` is minimal: `$schema` + `snapshot: false` (git snapshots off). No
-project-level agent/command/skill overrides — defaults apply.
+project-level agent/command/skill overrides, defaults apply.
 
-## Secrets & credentials (กฎ 3 ชั้น — agent ทุกตัวต้องทำตาม)
+## Secrets & credentials (กฎ 3 ชั้น, agent ทุกตัวต้องทำตาม)
 
-**ชั้นที่ 1 — วินัยตอนทำงาน:** ห้ามเปิดอ่านไฟล์ `.env`, `*.key`, `credentials*`
+**ชั้นที่ 1, วินัยตอนทำงาน:** ห้ามเปิดอ่านไฟล์ `.env`, `*.key`, `credentials*`
 (ดูชื่อ key/โครงสร้างแทน); ห้ามส่งค่าจริงออกนอกเครื่อง (แชท/log/commit); ถ้าเจอ secret
-ฝังในโค้ด ให้รายงานแค่ `file:line` + redact ค่า — ห้าม paste ค่าจริง (ตาม guard:
-อย่าไว้ใจว่ากฎตัวอักษรจะกันได้ 100% — ชั้นที่ 2 คือเกราะจริง)
+ฝังในโค้ด ให้รายงานแค่ `file:line` + redact ค่า, ห้าม paste ค่าจริง (ตาม guard:
+อย่าไว้ใจว่ากฎตัวอักษรจะกันได้ 100%, ชั้นที่ 2 คือเกราะจริง)
 
-**ชั้นที่ 2 — ล็อกที่ระบบ:** `.env`, `.env.*`, `credentials*`, keys ทั้งหมดอยู่ใน
+**ชั้นที่ 2, ล็อกที่ระบบ:** `.env`, `.env.*`, `credentials*`, keys ทั้งหมดอยู่ใน
 `.gitignore` แล้ว (ตรวจด้วย `git check-ignore`); `config/database.php` อ่าน `$_ENV`
-อย่างเดียวจึง track ได้; ห้ามฝัง secret ในโค้ด — รับผ่าน env เสมอ; creds ใน repo
+อย่างเดียวและถูก ignore ไว้; ห้ามฝัง secret ในโค้ด, รับผ่าน env เสมอ; creds ใน repo
 (`admin@moj.go.th`, `test@hr.local` ฯลฯ) เป็น fixture สำหรับ dev/test เท่านั้น
 ห้ามใช้ซ้ำ production
 
-**ชั้นที่ 3 — เลือกโมเดล:** งานทั่วไป/โค้ดไม่มีความลับ → โมเดลอะไรก็ได้; งานที่ต้องเปิด
+**ชั้นที่ 3, เลือกโมเดล:** งานทั่วไป/โค้ดไม่มีความลับ → โมเดลอะไรก็ได้; งานที่ต้องเปิด
 ไฟล์ config หรือข้อมูลอ่อนไหว → ใช้โมเดลที่ไม่นำข้อมูลไปเทรน หรือ redact ค่าจริงก่อน
 
 ## Agent skills
@@ -412,12 +411,12 @@ these are the one-line summaries.
 ### Issue tracker
 
 GitHub Issues on `Arnutt-N/hr-budget`, via the `gh` CLI. External PRs are **not** a triage
-surface — `/triage` reads issues only. See `docs/agents/issue-tracker.md`.
+surface, `/triage` reads issues only. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
 Canonical five-label vocabulary, unmapped (each role's label string equals its name). All five
-exist on GitHub — no setup needed. See `docs/agents/triage-labels.md`.
+exist on GitHub, no setup needed. See `docs/agents/triage-labels.md`.
 
 ### Domain docs
 

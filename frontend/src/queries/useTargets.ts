@@ -1,16 +1,17 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
 import type { CreateTarget, UpdateTarget } from '@/types/target'
 import { fetchTargets, createTarget, updateTarget, deleteTarget } from '@/api/targets'
+import { requireData, requireOk } from '@/composables/useApi'
 
 const QUERY_KEY = ['targets'] as const
 
 export function useTargetList() {
   return useQuery({
     queryKey: QUERY_KEY,
+    staleTime: 5 * 60 * 1000,
     queryFn: async () => {
       const res = await fetchTargets()
-      if (!res.success || !res.data) throw new Error(res.error ?? 'โหลดข้อมูลไม่สำเร็จ')
-      return res.data
+      return requireData(res, 'โหลดข้อมูลไม่สำเร็จ')
     },
   })
 }
@@ -20,7 +21,7 @@ export function useCreateTarget() {
   return useMutation({
     mutationFn: async (data: CreateTarget) => {
       const res = await createTarget(data)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถสร้างเป้าหมายได้')
+      requireOk(res, 'ไม่สามารถสร้างเป้าหมายได้')
       return res.data
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: QUERY_KEY }),
@@ -32,7 +33,7 @@ export function useUpdateTarget() {
   return useMutation({
     mutationFn: async ({ id, data }: { id: number; data: UpdateTarget }) => {
       const res = await updateTarget(id, data)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถแก้ไขเป้าหมายได้')
+      requireOk(res, 'ไม่สามารถแก้ไขเป้าหมายได้')
       return res.data
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: QUERY_KEY }),
@@ -44,7 +45,7 @@ export function useDeleteTarget() {
   return useMutation({
     mutationFn: async (id: number) => {
       const res = await deleteTarget(id)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถลบเป้าหมายได้')
+      requireOk(res, 'ไม่สามารถลบเป้าหมายได้')
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: QUERY_KEY }),
   })

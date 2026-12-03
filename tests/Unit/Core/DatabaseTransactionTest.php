@@ -81,11 +81,11 @@ final class DatabaseTransactionTest extends TestCase
 
         Database::beginTransaction();
         Database::query("INSERT INTO t (note) VALUES ('a')");
-        Database::commit(); // releases sp_1
+        Database::commit(); // releases sp_2
 
         Database::beginTransaction();
         Database::query("INSERT INTO t (note) VALUES ('b')");
-        Database::rollback(); // rolls back to sp_1 again
+        Database::rollback(); // rolls back to sp_2 again
 
         Database::commit();
 

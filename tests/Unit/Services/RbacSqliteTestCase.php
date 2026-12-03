@@ -37,12 +37,16 @@ abstract class RbacSqliteTestCase extends TestCase
             "CREATE TABLE organizations (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 code TEXT, name_th TEXT, org_type TEXT,
-                parent_id INTEGER, level INTEGER DEFAULT 0, is_active INTEGER DEFAULT 1
+                parent_id INTEGER, level INTEGER DEFAULT 0, is_active INTEGER DEFAULT 1,
+                sort_order INTEGER DEFAULT 0, abbreviation TEXT, region TEXT
              );
              CREATE TABLE users (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 email TEXT, password TEXT, name TEXT,
-                role TEXT DEFAULT 'viewer', is_active INTEGER DEFAULT 1, department TEXT
+                role TEXT DEFAULT 'viewer', is_active INTEGER DEFAULT 1, department TEXT,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                last_login_at TEXT DEFAULT NULL
              );
              CREATE TABLE roles (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -61,7 +65,8 @@ abstract class RbacSqliteTestCase extends TestCase
                 user_id INTEGER, role_id INTEGER,
                 scope_type TEXT DEFAULT 'organization', scope_ref_id INTEGER,
                 is_active INTEGER DEFAULT 1, created_by INTEGER,
-                UNIQUE(user_id, role_id, scope_type, scope_ref_id)
+                UNIQUE(user_id, role_id, scope_type, scope_ref_id),
+                FOREIGN KEY (role_id) REFERENCES roles(id) ON DELETE RESTRICT
              );"
         );
     }

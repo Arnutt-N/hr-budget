@@ -75,7 +75,14 @@ final class AccessGrantController
     {
         switch ($code) {
             case 'not_found':
-                ApiResponse::notFound('ไม่พบการมอบสิทธิ์');
+            case 'user_not_found':
+                ApiResponse::notFound('ไม่พบข้อมูลที่ระบุ');
+                return;
+            case 'org_not_found':
+                ApiResponse::error('ไม่พบหน่วยงานที่ระบุ', 422);
+                return;
+            case 'grant_failed':
+                ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);
                 return;
             case 'role_not_found':
                 ApiResponse::error('ไม่พบบทบาทที่ระบุ', 422);
@@ -87,6 +94,8 @@ final class AccessGrantController
                 ApiResponse::error('มีการมอบสิทธิ์นี้อยู่แล้ว', 422);
                 return;
             case 'forbidden_self_grant':
+            case 'forbidden_self_revoke':
+            case 'forbidden_target':
             case 'forbidden_privileged_role':
             case 'forbidden_all_scope':
             case 'forbidden_out_of_scope':

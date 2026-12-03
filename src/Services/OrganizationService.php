@@ -13,6 +13,7 @@ final class OrganizationService
 {
     public function __construct(
         private readonly OrganizationRepository $repo = new OrganizationRepository(),
+        private readonly AccessScopeResolver $resolver = new AccessScopeResolver(),
     ) {}
 
     /** @return array{data: array[], meta: array} */
@@ -21,6 +22,33 @@ final class OrganizationService
         $offset = ($page - 1) * $perPage;
         $total = $this->repo->count();
         $data = $this->repo->findAll($perPage, $offset);
+
+        return [
+            'data' => $data,
+            'meta' => [
+                'total' => $total,
+                'page' => $page,
+                'per_page' => $perPage,
+                'total_pages' => $perPage > 0 ? (int) ceil($total / $perPage) : 0,
+            ],
+        ];
+    }
+
+    /**
+     * Organizations visible to a non-admin: their granted subtree only.
+     *
+     * @param array<string,mixed> $actor
+     * @return array{data: array[], meta: array}
+     */
+    public function listForActor(array $actor, int $page = 1, int $perPage = 100): array
+    {
+        $scope = $this->resolver->resolve($actor);
+        if ($scope['isSuperAdmin'] || $scope['hasAll']) {
+            return $this->list($page, $perPage);
+        }
+
+        $total = count($scope['orgIds']);
+        $data = $this->repo->findByIds($scope['orgIds'], $perPage, ($page - 1) * $perPage);
 
         return [
             'data' => $data,
@@ -64,7 +92,7 @@ final class OrganizationService
             $level = (int) $parent['level'] + 1;
         }
 
-        return $this->repo->insert([
+        $id = $this->repo->insert([
             'code' => $dto->code,
             'name_th' => $dto->nameTh,
             'abbreviation' => $dto->abbreviation,
@@ -74,9 +102,11 @@ final class OrganizationService
             'level' => $level,
             'is_active' => 1,
         ]);
+        $this->resolver->clearCache();
+        return $id;
     }
 
-    public function update(string $role, int $id, UpdateOrganizationDto $dto): bool
+    public function update(string $role, int $id, UpdateOrganizationDto $dto): ?bool
     {
         if ($role !== 'admin') {
             return false;
@@ -84,7 +114,7 @@ final class OrganizationService
 
         $existing = $this->repo->findById($id);
         if ($existing === null) {
-            return false;
+            return null;
         }
 
         $updateData = [];
@@ -109,14 +139,15 @@ final class OrganizationService
         if ($dto->region !== null) {
             $updateData['region'] = $dto->region;
         }
-        if ($dto->parentId !== null) {
+        if ($dto->hasParentId && $dto->parentId === null) {
+            $updateData['parent_id'] = null;
+            $updateData['level'] = 0;
+        } elseif ($dto->parentId !== null) {
             if ($dto->parentId === $id || $this->wouldCreateCycle($id, $dto->parentId)) {
                 return false;
             }
             $parent = $this->repo->findById($dto->parentId);
             if ($parent === null) {
-                // A nonexistent parent must be rejected, not silently
-                // rewritten into a level-0 root.
                 return false;
             }
             $updateData['parent_id'] = $dto->parentId;
@@ -132,13 +163,14 @@ final class OrganizationService
 
         Database::beginTransaction();
         try {
-            $ok = $this->repo->update($id, $updateData);
-            if ($ok && isset($updateData['level'])) {
+            $this->repo->update($id, $updateData);
+            if (isset($updateData['level'])) {
                 $visited = [$id => true];
                 $this->syncChildrenLevels($id, (int) $updateData['level'], $visited);
             }
             Database::commit();
-            return $ok;
+            $this->resolver->clearCache();
+            return true;
         } catch (\Throwable $e) {
             Database::rollback();
             throw $e;
@@ -179,12 +211,15 @@ final class OrganizationService
         return false;
     }
 
-    public function delete(string $role, int $id): bool
+    public function delete(string $role, int $id): ?bool
     {
         if ($role !== 'admin') {
             return false;
         }
-
-        return $this->repo->delete($id);
+        if (!$this->repo->delete($id)) {
+            return null;
+        }
+        $this->resolver->clearCache();
+        return true;
     }
 }

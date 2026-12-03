@@ -41,14 +41,19 @@ final class UpdateBudgetTargetDto
         return $errors;
     }
 
-    public static function fromRequest(): self
+    /**
+     * @param array<string,mixed>|null $raw injectable for tests; reads php://input when null
+     */
+    public static function fromRequest(?array $raw = null): self
     {
-        $raw = [];
-        $body = file_get_contents('php://input');
-        if ($body !== false && $body !== '') {
-            $decoded = json_decode($body, true);
-            if (is_array($decoded)) {
-                $raw = $decoded;
+        if ($raw === null) {
+            $raw = [];
+            $body = file_get_contents('php://input');
+            if ($body !== false && $body !== '') {
+                $decoded = json_decode($body, true);
+                if (is_array($decoded)) {
+                    $raw = $decoded;
+                }
             }
         }
 

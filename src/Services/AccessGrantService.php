@@ -5,7 +5,9 @@ namespace App\Services;
 
 use App\Dtos\AssignGrantDto;
 use App\Repositories\AccessGrantRepository;
+use App\Repositories\OrganizationRepository;
 use App\Repositories\RoleRepository;
+use App\Repositories\UserRepository;
 
 /**
  * Assigns / revokes role-scope grants to users, with privilege-escalation
@@ -17,6 +19,9 @@ final class AccessGrantService
         private readonly AccessGrantRepository $grants = new AccessGrantRepository(),
         private readonly RoleRepository $roles = new RoleRepository(),
         private readonly AccessScopeResolver $resolver = new AccessScopeResolver(),
+        private readonly UserRepository $users = new UserRepository(),
+        private readonly OrganizationRepository $organizations = new OrganizationRepository(),
+        private readonly UserVisibility $visibility = new UserVisibility(),
     ) {}
 
     /**
@@ -27,14 +32,22 @@ final class AccessGrantService
     {
         $scope = $this->resolver->resolve($actor);
         $targetGrants = $this->grants->findByUser($targetUserId);
-        if ($scope['hasAll']) {
+        if ($scope['isSuperAdmin']) {
+            return $targetGrants;
+        }
+        if (!$this->visibility->canManage($actor, $targetUserId)) {
+            return [];
+        }
+
+        $manage = $this->visibility->resolveManageScope($actor);
+        if ($manage['hasAll']) {
             return $targetGrants;
         }
 
         return array_values(array_filter(
             $targetGrants,
             static fn (array $grant): bool => $grant['scope_type'] === 'organization'
-                && in_array((int) $grant['scope_ref_id'], $scope['orgIds'], true)
+                && in_array((int) $grant['scope_ref_id'], $manage['orgIds'], true)
         ));
     }
 
@@ -54,6 +67,12 @@ final class AccessGrantService
 
         $actorScope = $this->resolver->resolve($actor);
         $isSuper = $actorScope['isSuperAdmin'];
+        $manage = $this->visibility->resolveManageScope($actor);
+
+        $target = $this->users->findById($targetUserId);
+        if ($target === null) {
+            return ['ok' => false, 'error' => 'user_not_found'];
+        }
 
         // Self-grant guard: non-super actors cannot modify their own grants.
         if (!$isSuper && $targetUserId === (int) ($actor['id'] ?? 0)) {
@@ -62,27 +81,38 @@ final class AccessGrantService
 
         // Escalation guard: only super admin may grant privileged / system roles,
         // roles carrying permissions the actor does not hold, or the global 'all' scope.
-        $rolePerms = $this->roles->getPermissionCodes($dto->roleId);
-        $privileged = (int) $role['is_system'] === 1
-            || in_array('role.manage', $rolePerms, true)
-            || in_array('org.manage', $rolePerms, true)
-            || array_diff($rolePerms, $actorScope['permissions']) !== [];
-        if (!$isSuper && $privileged) {
+        if (!$isSuper && $this->isPrivilegedRole($role, $this->roles->getPermissionCodes((int) $role['id']), $actorScope['permissions'])) {
             return ['ok' => false, 'error' => 'forbidden_privileged_role'];
         }
         if (!$isSuper && $dto->scopeType === 'all') {
             return ['ok' => false, 'error' => 'forbidden_all_scope'];
         }
 
-        // Non-super actor may only grant organization scope inside their own subtree.
+        // Non-super actor may only grant organization scope inside their own
+        // user.manage subtree, and only to a user that stays inside it.
         if (!$isSuper && $dto->scopeType === 'organization') {
-            if (!in_array((int) $dto->scopeRefId, $actorScope['orgIds'], true)) {
+            if (!$manage['hasAll'] && !in_array((int) $dto->scopeRefId, $manage['orgIds'], true)) {
                 return ['ok' => false, 'error' => 'forbidden_out_of_scope'];
             }
+        }
+        if (!$isSuper && !$this->visibility->canManage($actor, $targetUserId)) {
+            return ['ok' => false, 'error' => 'forbidden_target'];
         }
         // category/region grants are super-admin-only until Phase 3 wiring.
         if (!$isSuper && in_array($dto->scopeType, ['category', 'region'], true)) {
             return ['ok' => false, 'error' => 'forbidden_scope_type'];
+        }
+
+        if ($dto->scopeType === 'organization'
+            && $this->organizations->findById((int) $dto->scopeRefId) === null) {
+            return ['ok' => false, 'error' => 'org_not_found'];
+        }
+        foreach ($this->grants->findByUser($targetUserId) as $existing) {
+            if ((int) $existing['role_id'] === $dto->roleId
+                && $existing['scope_type'] === $dto->scopeType
+                && ($existing['scope_ref_id'] === null ? null : (int) $existing['scope_ref_id']) === $dto->scopeRefId) {
+                return ['ok' => false, 'error' => 'duplicate_grant'];
+            }
         }
 
         try {
@@ -95,10 +125,11 @@ final class AccessGrantService
                 'created_by' => (int) ($actor['id'] ?? 0),
             ]);
         } catch (\Throwable $e) {
-            // unique(user_id, role_id, scope_type, scope_ref_id) violation
-            return ['ok' => false, 'error' => 'duplicate_grant'];
+            error_log('[AccessGrantService::assign] ' . $e->getMessage());
+            return ['ok' => false, 'error' => 'grant_failed'];
         }
 
+        $this->resolver->clearCache();
         return ['ok' => true, 'id' => $id];
     }
 
@@ -115,6 +146,7 @@ final class AccessGrantService
 
         $actorScope = $this->resolver->resolve($actor);
         $isSuper = $actorScope['isSuperAdmin'];
+        $manage = $this->visibility->resolveManageScope($actor);
 
         // Non-super actors cannot revoke their own grants (self-lockout of an
         // admin path is a super-admin action).
@@ -129,22 +161,42 @@ final class AccessGrantService
             $role = $this->roles->findById((int) ($grant['role_id'] ?? 0));
             if ($role !== null) {
                 $rolePerms = $this->roles->getPermissionCodes((int) $role['id']);
-                $privileged = (int) ($role['is_system'] ?? 0) === 1
-                    || in_array('role.manage', $rolePerms, true)
-                    || in_array('org.manage', $rolePerms, true)
-                    || array_diff($rolePerms, $actorScope['permissions']) !== [];
-                if ($privileged) {
+                if ($this->isPrivilegedRole($role, $rolePerms, $actorScope['permissions'])) {
                     return ['ok' => false, 'error' => 'forbidden_privileged_role'];
                 }
             }
 
             // Non-super may only revoke org-scoped grants inside their subtree.
-            if ($grant['scope_type'] !== 'organization'
-                || !in_array((int) $grant['scope_ref_id'], $actorScope['orgIds'], true)) {
+            if (!$manage['hasAll'] && ($grant['scope_type'] !== 'organization'
+                || !in_array((int) $grant['scope_ref_id'], $manage['orgIds'], true))) {
                 return ['ok' => false, 'error' => 'forbidden_out_of_scope'];
+            }
+            if (!$this->visibility->canManage($actor, (int) ($grant['user_id'] ?? 0))) {
+                return ['ok' => false, 'error' => 'forbidden_target'];
             }
         }
 
-        return ['ok' => $this->grants->delete($grantId)];
+        $deleted = $this->grants->delete($grantId);
+        if ($deleted) {
+            $this->resolver->clearCache();
+        }
+        return ['ok' => $deleted];
     }
+
+    /**
+     * System roles, escalation-capable permissions, and any permission the
+     * actor lacks are reserved for the super admin.
+     *
+     * @param array<string,mixed> $role
+     * @param list<string> $rolePerms
+     * @param list<string> $actorPerms
+     */
+    private function isPrivilegedRole(array $role, array $rolePerms, array $actorPerms): bool
+    {
+        return (int) ($role['is_system'] ?? 0) === 1
+            || in_array('role.manage', $rolePerms, true)
+            || in_array('org.manage', $rolePerms, true)
+            || array_diff($rolePerms, $actorPerms) !== [];
+    }
+
 }

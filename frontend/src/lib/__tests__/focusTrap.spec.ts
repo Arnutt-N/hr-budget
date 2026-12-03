@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { describe, expect, test, beforeEach } from 'vitest'
 import { trapTabKey } from '../focusTrap'
 

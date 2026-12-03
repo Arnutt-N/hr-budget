@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Plus } from '@lucide/vue'
 import { ref, computed } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
@@ -107,7 +108,7 @@ function onDelete(s: SalaryScale): void {
 <template>
   <div>
     <PageHeader title="อัตราเงินเดือนขั้นต่ำ–ขั้นสูง">
-      <Button label="เพิ่มอัตรา" icon="pi pi-plus" @click="openCreate" />
+      <Button label="เพิ่มอัตรา" @click="openCreate" ><template #icon><Plus aria-hidden="true" class="h-4 w-4 shrink-0" /></template></Button>
     </PageHeader>
 
     <QueryErrorState v-if="isError" :error="error" />

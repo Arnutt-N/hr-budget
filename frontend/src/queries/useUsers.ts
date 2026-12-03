@@ -1,16 +1,36 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
+import { computed, toValue, type MaybeRef } from 'vue'
 import type { CreateUser, UpdateUser } from '@/types/user'
 import { fetchUsers, createUser, updateUser, deleteUser } from '@/api/users'
+import { requireData, requireOk } from '@/composables/useApi'
+import { collectPages } from '@/lib/collectPages'
 
 const QUERY_KEY = ['users'] as const
+const USER_PAGE_SIZE = 100
 
 export function useUserList() {
   return useQuery({
     queryKey: QUERY_KEY,
     queryFn: async () => {
-      const res = await fetchUsers()
-      if (!res.success || !res.data) throw new Error(res.error ?? 'โหลดข้อมูลไม่สำเร็จ')
-      return res.data
+      const first = await fetchUsers(1, USER_PAGE_SIZE)
+      const rows = requireData(first, 'โหลดข้อมูลไม่สำเร็จ')
+      const totalPages = Number(first.meta?.total_pages ?? 1)
+      return collectPages(rows, totalPages, async (page) =>
+        requireData(await fetchUsers(page, USER_PAGE_SIZE), 'โหลดข้อมูลไม่สำเร็จ'),
+      )
+    },
+  })
+}
+
+export function useUserPage(page: MaybeRef<number>, perPage = 10) {
+  return useQuery({
+    queryKey: computed(() => ['users', 'page', toValue(page), perPage]),
+    queryFn: async () => {
+      const res = await fetchUsers(toValue(page), perPage)
+      return {
+        rows: requireData(res, 'โหลดข้อมูลไม่สำเร็จ'),
+        total: Number(res.meta?.total ?? 0),
+      }
     },
   })
 }
@@ -20,7 +40,7 @@ export function useCreateUser() {
   return useMutation({
     mutationFn: async (data: CreateUser) => {
       const res = await createUser(data)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถสร้างผู้ใช้ได้')
+      requireOk(res, 'ไม่สามารถสร้างผู้ใช้ได้')
       return res.data
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: QUERY_KEY }),
@@ -32,7 +52,7 @@ export function useUpdateUser() {
   return useMutation({
     mutationFn: async ({ id, data }: { id: number; data: UpdateUser }) => {
       const res = await updateUser(id, data)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถแก้ไขผู้ใช้ได้')
+      requireOk(res, 'ไม่สามารถแก้ไขผู้ใช้ได้')
       return res.data
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: QUERY_KEY }),
@@ -44,7 +64,7 @@ export function useDeleteUser() {
   return useMutation({
     mutationFn: async (id: number) => {
       const res = await deleteUser(id)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถลบผู้ใช้ได้')
+      requireOk(res, 'ไม่สามารถลบผู้ใช้ได้')
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: QUERY_KEY }),
   })

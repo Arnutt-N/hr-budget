@@ -114,21 +114,17 @@ final class SalaryRaiseService
 
         Database::beginTransaction();
         try {
-            $rows = Database::query("SELECT id FROM organizations");
-            $created = 0;
-            foreach ($rows as $row) {
-                $orgId = (int) $row['id'];
-                if ($this->progressRepo->findByRoundAndOrg($roundId, $orgId) !== null) {
-                    continue;
-                }
-                $this->progressRepo->insert([
-                    'round_id' => $roundId,
-                    'organization_id' => $orgId,
-                    'status' => 'pending',
-                    'is_active' => 1,
-                ]);
-                $created++;
-            }
+            $stmt = Database::getPdo()->prepare(
+                "INSERT INTO salary_raise_progress (round_id, organization_id, status, is_active)
+                 SELECT ?, o.id, 'pending', 1
+                 FROM organizations o
+                 WHERE NOT EXISTS (
+                     SELECT 1 FROM salary_raise_progress p
+                     WHERE p.round_id = ? AND p.organization_id = o.id AND p.deleted_at IS NULL
+                 )"
+            );
+            $stmt->execute([$roundId, $roundId]);
+            $created = $stmt->rowCount();
             Database::commit();
             return $created;
         } catch (\Throwable $e) {

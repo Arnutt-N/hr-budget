@@ -33,14 +33,12 @@ final class DashboardService
     /**
      * Aggregate budget figures for one fiscal year (Buddhist era).
      *
+     * @param list<int>|null $orgIds null = no filter; [] = deny all.
      * @return array{
      *   fiscal_year:int, allocated:float, transfer:float, total_budget:float,
      *   disbursed:float, pending:float, po:float, total_used:float,
      *   remaining:float, used_percent:float
      * }
-     */
-    /**
-     * @param list<int>|null $orgIds null = no filter; [] = deny all.
      */
     public function summary(int $fiscalYear, ?array $orgIds = null): array
     {
@@ -108,27 +106,29 @@ final class DashboardService
         $start  = sprintf('%04d-10-01 00:00:00', $ceYear - 1); // fiscal year opens Oct 1 (prior CE year)
         $end    = sprintf('%04d-10-01 00:00:00', $ceYear);      // closes Sep 30 (exclusive next Oct 1)
 
+        $driver = Database::getInstance()->getAttribute(\PDO::ATTR_DRIVER_NAME);
+        $monthExpr = $driver === 'sqlite'
+            ? "CAST(strftime('%m', created_at) AS INTEGER)"
+            : 'MONTH(created_at)';
+
         $rows = Database::query(
-            "SELECT amount, created_at
+            "SELECT {$monthExpr} AS month, SUM(amount) AS total
              FROM budget_transactions
              WHERE transaction_type = 'expenditure'
                AND created_at >= ?
-               AND created_at <  ?",
+               AND created_at <  ?
+             GROUP BY month",
             [$start, $end]
         );
 
         $data = array_fill(0, 12, 0.0);
         foreach ($rows as $r) {
-            $createdAt = (string) ($r['created_at'] ?? '');
-            if (strlen($createdAt) < 7) {
-                continue; // malformed / null timestamp
-            }
-            $month = (int) substr($createdAt, 5, 2); // 'YYYY-MM-DD ...'
+            $month = (int) ($r['month'] ?? 0);
             if ($month < 1 || $month > 12) {
                 continue;
             }
             $index = ($month - self::FISCAL_START_MONTH + 12) % 12;
-            $data[$index] += (float) ($r['amount'] ?? 0);
+            $data[$index] = (float) ($r['total'] ?? 0);
         }
 
         return [

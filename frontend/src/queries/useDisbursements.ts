@@ -18,6 +18,7 @@ import type {
   SessionFilters,
   SessionListMeta,
 } from '@/types/disbursement'
+import { requireData, requireOk } from '@/composables/useApi'
 
 const KEY = ['disbursements'] as const
 
@@ -27,7 +28,7 @@ export function useDisbursementSessions(filters: MaybeRef<SessionFilters> = {}) 
     queryKey: computed(() => [...KEY, 'sessions', toValue(filters)]),
     queryFn: async () => {
       const res = await fetchSessions(toValue(filters))
-      if (!res.success || !res.data) throw new Error(res.error ?? 'โหลดข้อมูลไม่สำเร็จ')
+      requireData(res, 'โหลดข้อมูลไม่สำเร็จ')
       return { data: res.data, meta: (res.meta as SessionListMeta | undefined) ?? null }
     },
     // Keep the previous page's rows visible while the next page loads —
@@ -41,8 +42,7 @@ export function useDisbursementSession(id: MaybeRef<number>) {
     queryKey: computed(() => [...KEY, 'session', toValue(id)]),
     queryFn: async () => {
       const res = await fetchSession(toValue(id))
-      if (!res.success || !res.data) throw new Error(res.error ?? 'ไม่พบรอบการบันทึก')
-      return res.data
+      return requireData(res, 'ไม่พบรอบการบันทึก')
     },
     enabled: () => toValue(id) > 0,
   })
@@ -53,8 +53,7 @@ export function useSessionActivities(sessionId: MaybeRef<number>) {
     queryKey: computed(() => [...KEY, 'activities', toValue(sessionId)]),
     queryFn: async () => {
       const res = await fetchActivities(toValue(sessionId))
-      if (!res.success || !res.data) throw new Error(res.error ?? 'โหลดกิจกรรมไม่สำเร็จ')
-      return res.data
+      return requireData(res, 'โหลดกิจกรรมไม่สำเร็จ')
     },
     enabled: () => toValue(sessionId) > 0,
   })
@@ -65,8 +64,7 @@ export function useDisbursementRecord(id: MaybeRef<number>) {
     queryKey: computed(() => [...KEY, 'record', toValue(id)]),
     queryFn: async () => {
       const res = await fetchRecord(toValue(id))
-      if (!res.success || !res.data) throw new Error(res.error ?? 'ไม่พบข้อมูลการบันทึก')
-      return res.data
+      return requireData(res, 'ไม่พบข้อมูลการบันทึก')
     },
     enabled: () => toValue(id) > 0,
   })
@@ -78,8 +76,7 @@ export function useExpenseStructure() {
     queryKey: [...KEY, 'expense-structure'],
     queryFn: async () => {
       const res = await fetchExpenseStructure()
-      if (!res.success || !res.data) throw new Error(res.error ?? 'โหลดโครงสร้างรายจ่ายไม่สำเร็จ')
-      return res.data
+      return requireData(res, 'โหลดโครงสร้างรายจ่ายไม่สำเร็จ')
     },
     staleTime: Infinity,
     gcTime: Infinity,
@@ -91,8 +88,7 @@ export function useCreateSession() {
   return useMutation({
     mutationFn: async (body: CreateSessionBody) => {
       const res = await createSession(body)
-      if (!res.success || !res.data) throw new Error(res.error ?? 'ไม่สามารถสร้างรอบการบันทึกได้')
-      return res.data
+      return requireData(res, 'ไม่สามารถสร้างรอบการบันทึกได้')
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   })
@@ -103,7 +99,7 @@ export function useDeleteSession() {
   return useMutation({
     mutationFn: async (id: number) => {
       const res = await deleteSession(id)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถลบรอบการบันทึกได้')
+      requireOk(res, 'ไม่สามารถลบรอบการบันทึกได้')
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   })
@@ -114,8 +110,7 @@ export function useCreateRecord() {
   return useMutation({
     mutationFn: async (body: CreateRecordBody) => {
       const res = await createRecord(body)
-      if (!res.success || !res.data) throw new Error(res.error ?? 'ไม่สามารถสร้างรายการได้')
-      return res.data
+      return requireData(res, 'ไม่สามารถสร้างรายการได้')
     },
     onSuccess: (_data, body) => {
       qc.invalidateQueries({ queryKey: KEY })
@@ -129,8 +124,7 @@ export function useSaveRecord() {
   return useMutation({
     mutationFn: async (vars: { id: number; body: SaveRecordBody }) => {
       const res = await saveRecord(vars.id, vars.body)
-      if (!res.success || !res.data) throw new Error(res.error ?? 'บันทึกไม่สำเร็จ')
-      return res.data
+      return requireData(res, 'บันทึกไม่สำเร็จ')
     },
     onSuccess: (_data, vars) => {
       qc.invalidateQueries({ queryKey: KEY })

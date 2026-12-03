@@ -4,16 +4,30 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services;
 
+use App\Core\Database;
 use App\Dtos\CreateCategoryDto;
 use App\Dtos\UpdateCategoryDto;
 use App\Dtos\UpdateCategoryItemDto;
 use App\Repositories\BudgetCategoryItemRepository;
 use App\Repositories\BudgetCategoryRepository;
 use App\Services\BudgetCategoryService;
+use PDO;
 use PHPUnit\Framework\TestCase;
 
 final class BudgetCategoryServiceTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $pdo->exec('CREATE TABLE budget_categories (id INTEGER PRIMARY KEY, parent_id INTEGER, is_active INTEGER DEFAULT 1)');
+        Database::setInstance($pdo);
+    }
+
+    protected function tearDown(): void
+    {
+        Database::resetInstance();
+    }
     public function testUpdateRejectsSelfParent(): void
     {
         $catRepo = $this->createMock(BudgetCategoryRepository::class);

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Plus } from '@lucide/vue'
 import { ref, computed } from 'vue'
 import { useToast } from 'primevue/usetoast'
 import DataTable from 'primevue/datatable'
@@ -348,12 +349,11 @@ function onDeleteRate(rateId: number): void {
         <div class="mt-3 flex justify-end">
           <Button
             label="เพิ่มอัตรา"
-            icon="pi pi-plus"
             :loading="createRateMutation.isPending.value"
             :disabled="!rateForm.effective_from"
             :title="!rateForm.effective_from ? 'เลือกวันเริ่มมีผลก่อน' : undefined"
             @click="onAddRate"
-          />
+          ><template #icon><Plus aria-hidden="true" class="h-4 w-4 shrink-0" /></template></Button>
         </div>
       </div>
     </Dialog>

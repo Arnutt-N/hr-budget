@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { describe, expect, test, vi, beforeEach } from 'vitest'
 import { ref } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
@@ -17,8 +18,8 @@ vi.mock('@/queries/useBudgetRequests', () => ({
   useSubmitBudgetRequest: () => ({ mutateAsync: submitMock, isPending: ref(false) }),
 }))
 vi.mock('@/queries/useFiscalYears', () => ({
-  fiscalYearLabel: (fy: { year: number }) => `ปีงบ ${fy.year}`,
   useFiscalYearList: () => ({ data: ref([{ id: 1, year: 2569, is_current: true }]) }),
+  useFiscalYearOptions: () => ref([{ label: 'ปีงบ 2569', value: 2569 }]),
 }))
 vi.mock('@/queries/useOrganizations', () => ({
   useOrganizationList: () => ({ data: ref([]) }),
@@ -34,7 +35,7 @@ describe('RequestCreatePage submit-once (double-submit regression)', () => {
   test('one user submit creates exactly one request', async () => {
     // Arrange
     const wrapper = mount(RequestCreatePage, {
-      global: { stubs: { 'router-link': true } },
+      global: { stubs: { 'router-link': true, Select: true } },
     })
     await wrapper.find('#req-title').setValue('คำขอทดสอบ')
     await wrapper.find('input[aria-label="แถว 1 ชื่อรายการ"]').setValue('ครุภัณฑ์')

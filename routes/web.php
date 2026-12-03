@@ -299,10 +299,22 @@ Router::put('/api/v1/disbursement-records/{id}', [ApiDisbursementRecordControlle
 Router::get('/thaid/login', fn() => Router::redirect('/api/v1/auth/thaid/login'));
 
 // Logout — ThaID still mints a PHP session, so keep a way to clear it. NOT web
-// login, which stays retired. Clears the session and lands on the SPA root.
+// login, which stays retired. POST-only: a GET logout is cross-site forgeable,
+// and a link prefetch must never end the session. Revokes the JWT and clears
+// its cookie as well as the PHP session.
 $logout = function () {
+    $token = (string) ($_COOKIE[\App\Api\Middleware\AuthMiddleware::COOKIE_NAME] ?? '');
+    if ($token !== '') {
+        $payload = \App\Core\Jwt::verify($token);
+        if ($payload !== null && isset($payload['jti'])) {
+            \App\Core\Jwt::revoke(
+                (string) $payload['jti'],
+                (int) ($payload['exp'] ?? time() + 3600)
+            );
+        }
+    }
+    \App\Core\AuthCookie::clear();
     \App\Core\Auth::logout();
     Router::redirect('/');
 };
-Router::get('/logout', $logout);
 Router::post('/logout', $logout);

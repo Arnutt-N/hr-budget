@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Plus } from '@lucide/vue'
 import { ref, computed } from 'vue'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
@@ -58,7 +59,7 @@ function onPage(event: { page: number }) {
 <template>
   <div>
     <PageHeader title="คำของบประมาณ">
-      <Button label="สร้างคำขอใหม่" icon="pi pi-plus" @click="$router.push('/requests/create')" />
+      <Button label="สร้างคำขอใหม่" @click="$router.push('/requests/create')" ><template #icon><Plus aria-hidden="true" class="h-4 w-4 shrink-0" /></template></Button>
     </PageHeader>
 
     <!-- Filters -->

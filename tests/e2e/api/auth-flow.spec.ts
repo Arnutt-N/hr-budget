@@ -68,7 +68,7 @@ test.describe('Auth Flow (Day 1)', () => {
     await page.reload()
     await expect(page).toHaveURL(/\/dashboard/)
 
-    // Phase 1 hardening: the JWT lives in an httpOnly cookie, so it must
+    // The JWT lives in an httpOnly cookie, so it must
     // NOT be readable from localStorage or document.cookie.
     const token = await page.evaluate(() => localStorage.getItem('hr_budget_token'))
     expect(token).toBeNull()

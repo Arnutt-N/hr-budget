@@ -17,6 +17,7 @@ import {
   deleteCategoryItem,
   restoreCategoryItem,
 } from '@/api/budgetCategories'
+import { requireData, requireOk } from '@/composables/useApi'
 
 const QUERY_KEY = ['categories'] as const
 const itemsKey = (categoryId: number) => ['categories', categoryId, 'items'] as const
@@ -28,9 +29,9 @@ export function useCategoryList() {
     queryKey: QUERY_KEY,
     queryFn: async () => {
       const res = await fetchCategories()
-      if (!res.success || !res.data) throw new Error(res.error ?? 'โหลดข้อมูลไม่สำเร็จ')
-      return res.data
+      return requireData(res, 'โหลดข้อมูลไม่สำเร็จ')
     },
+    staleTime: 5 * 60 * 1000,
   })
 }
 
@@ -39,7 +40,7 @@ export function useCreateCategory() {
   return useMutation({
     mutationFn: async (data: CreateCategory) => {
       const res = await createCategory(data)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถสร้างหมวดได้')
+      requireOk(res, 'ไม่สามารถสร้างหมวดได้')
       return res.data
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: QUERY_KEY }),
@@ -51,7 +52,7 @@ export function useUpdateCategory() {
   return useMutation({
     mutationFn: async ({ id, data }: { id: number; data: UpdateCategory }) => {
       const res = await updateCategory(id, data)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถแก้ไขหมวดได้')
+      requireOk(res, 'ไม่สามารถแก้ไขหมวดได้')
       return res.data
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: QUERY_KEY }),
@@ -63,7 +64,7 @@ export function useDeleteCategory() {
   return useMutation({
     mutationFn: async (id: number) => {
       const res = await deleteCategory(id)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถลบหมวดได้')
+      requireOk(res, 'ไม่สามารถลบหมวดได้')
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: QUERY_KEY }),
   })
@@ -76,9 +77,9 @@ export function useCategoryItems(categoryId: MaybeRefOrGetter<number>) {
     queryKey: ['categories', categoryId, 'items'],
     queryFn: async () => {
       const res = await fetchCategoryItems(toValue(categoryId))
-      if (!res.success || !res.data) throw new Error(res.error ?? 'โหลดรายการไม่สำเร็จ')
-      return res.data
+      return requireData(res, 'โหลดรายการไม่สำเร็จ')
     },
+    staleTime: 5 * 60 * 1000,
   })
 }
 
@@ -87,7 +88,7 @@ export function useCreateCategoryItem() {
   return useMutation({
     mutationFn: async ({ categoryId, data }: { categoryId: number; data: CreateCategoryItem }) => {
       const res = await createCategoryItem(categoryId, data)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถเพิ่มรายการได้')
+      requireOk(res, 'ไม่สามารถเพิ่มรายการได้')
       return res.data
     },
     onSuccess: (_d, { categoryId }) => qc.invalidateQueries({ queryKey: itemsKey(categoryId) }),
@@ -107,7 +108,7 @@ export function useUpdateCategoryItem() {
       data: UpdateCategoryItem
     }) => {
       const res = await updateCategoryItem(categoryId, itemId, data)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถแก้ไขรายการได้')
+      requireOk(res, 'ไม่สามารถแก้ไขรายการได้')
       return res.data
     },
     onSuccess: (_d, { categoryId }) => qc.invalidateQueries({ queryKey: itemsKey(categoryId) }),
@@ -119,7 +120,7 @@ export function useDeleteCategoryItem() {
   return useMutation({
     mutationFn: async ({ categoryId, itemId }: { categoryId: number; itemId: number }) => {
       const res = await deleteCategoryItem(categoryId, itemId)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถลบรายการได้')
+      requireOk(res, 'ไม่สามารถลบรายการได้')
     },
     onSuccess: (_d, { categoryId }) => qc.invalidateQueries({ queryKey: itemsKey(categoryId) }),
   })
@@ -130,7 +131,7 @@ export function useRestoreCategoryItem() {
   return useMutation({
     mutationFn: async ({ categoryId, itemId }: { categoryId: number; itemId: number }) => {
       const res = await restoreCategoryItem(categoryId, itemId)
-      if (!res.success) throw new Error(res.error ?? 'ไม่สามารถกู้คืนรายการได้')
+      requireOk(res, 'ไม่สามารถกู้คืนรายการได้')
       return res.data
     },
     onSuccess: (_d, { categoryId }) => qc.invalidateQueries({ queryKey: itemsKey(categoryId) }),

@@ -1,19 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Bar } from 'vue-chartjs'
-import {
-  Chart as ChartJS,
-  CategoryScale,
-  LinearScale,
-  BarElement,
-  Tooltip,
-  Legend,
-} from 'chart.js'
 import type { ChartData, ChartOptions, TooltipItem } from 'chart.js'
 import { usePrefersReducedMotion } from '@/composables/usePrefersReducedMotion'
-
-// Grouped bar needs the same registrations as MonthlyExpenditureChart (Bar).
-ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip, Legend)
+import { baht, compact } from '@/lib/chart'
 
 interface Props {
   labels: string[]
@@ -25,8 +15,6 @@ const props = withDefaults(defineProps<Props>(), {
   title: 'เปรียบเทียบงบจัดสรรกับเบิกจ่าย',
 })
 
-const baht = new Intl.NumberFormat('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-const compact = new Intl.NumberFormat('th-TH', { notation: 'compact', maximumFractionDigits: 1 })
 
 const reduced = usePrefersReducedMotion()
 

@@ -4,7 +4,7 @@ RewriteEngine On
 # Defense-in-depth when docroot is repo root: block dotfiles & internal dirs
 # (except .well-known/ so ACME HTTP-01 cert challenges still work)
 RewriteRule ^\.(?!well-known/) - [F,L]
-RewriteRule ^(src|config|database|scripts|tests|vendor|frontend|docs|PRPs|project-log-md|archives|secrets|storage|logs|examples|python)(/|$) - [F,L]
+RewriteRule ^(src|config|database|resources|routes|graft|scripts|tests|vendor|frontend|docs|PRPs|project-log-md|archives|secrets|storage|logs|examples|python)(/|$) - [F,L]
 RewriteRule ^(composer\.(json|lock)|package(-lock)?\.json|phpunit\.xml|phpstan.*)$ - [F,L]
 
 # =============================================
@@ -17,9 +17,10 @@ RewriteRule ^(composer\.(json|lock)|package(-lock)?\.json|phpunit\.xml|phpstan.*
 # RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 
 # Redirect .../public/X URLs to .../X (strip the public/ segment, cosmetic).
+# 308 keeps the method and body, so a POST is not downgraded to a body-less GET.
 # Path-agnostic so it works under any base dir (/hr_budget, /hr-budget, root).
 RewriteCond %{REQUEST_URI} ^(.*)/public/(.*)$
-RewriteRule ^public/(.*)$ %1/$1 [L,R=301]
+RewriteRule ^public/(.*)$ %1/$1 [L,R=308]
 
 # If requested file or directory doesn't exist in root,
 # forward request to public/ directory

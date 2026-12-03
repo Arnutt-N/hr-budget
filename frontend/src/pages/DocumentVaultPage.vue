@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { FolderPlus, Upload, FolderTree, Folder, Trash2, Download } from '@lucide/vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { z } from 'zod'
@@ -16,7 +17,7 @@ import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
 import Tag from 'primevue/tag'
 import { useAuthStore } from '@/stores/auth'
 import { vaultFileDownloadUrl } from '@/api/vault'
-import { useCurrentFiscalYear } from '@/queries/useFiscalYears'
+import { useSelectedFiscalYear } from '@/queries/useFiscalYears'
 import {
   useVaultYears,
   useVaultFolders,
@@ -38,9 +39,7 @@ const toast = useToast()
 const canMutate = computed(() => ['admin', 'editor'].includes(auth.user?.role ?? ''))
 
 // Default to the DB's current fiscal year (is_current), not the local clock.
-const currentFiscalYear = useCurrentFiscalYear()
-
-const year = ref<number>(currentFiscalYear.value)
+const { current: currentFiscalYear, selected: year } = useSelectedFiscalYear()
 const currentFolderId = ref<number | null>(null)
 
 const { data: years } = useVaultYears()
@@ -210,19 +209,21 @@ function confirmDeleteFile(file: VaultFile): void {
         <Button
           v-if="canMutate"
           label="สร้างโฟลเดอร์"
-          icon="pi pi-folder-plus"
           severity="secondary"
           @click="openCreate"
-        />
+        >
+          <template #icon><FolderPlus aria-hidden="true" class="h-4 w-4 shrink-0" /></template>
+        </Button>
         <Button
           v-if="canMutate"
           label="อัปโหลดไฟล์"
-          icon="pi pi-upload"
           :disabled="currentFolderId === null"
           :title="currentFolderId === null ? 'เลือกโฟลเดอร์ก่อนอัปโหลดไฟล์' : undefined"
           :loading="uploading"
           @click="triggerUpload"
-        />
+        >
+          <template #icon><Upload aria-hidden="true" class="h-4 w-4 shrink-0" /></template>
+        </Button>
         <input
           ref="fileInput"
           type="file"
@@ -275,12 +276,13 @@ function confirmDeleteFile(file: VaultFile): void {
           <Button
             v-if="canMutate && currentFolderId === null"
             label="สร้างโครงสร้างโฟลเดอร์มาตรฐาน"
-            icon="pi pi-sitemap"
             severity="secondary"
             class="mt-3"
             :loading="initializing"
             @click="onInitializeYear"
-          />
+          >
+            <template #icon><FolderTree aria-hidden="true" class="h-4 w-4 shrink-0" /></template>
+          </Button>
         </div>
         <div v-else class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <div
@@ -293,7 +295,7 @@ function confirmDeleteFile(file: VaultFile): void {
               class="flex flex-1 items-center gap-3 text-left"
               @click="openFolder(folder.id)"
             >
-              <i class="pi pi-folder text-2xl text-amber-400"></i>
+              <Folder aria-hidden="true" class="h-6 w-6 shrink-0 text-amber-400" />
               <span class="min-w-0">
                 <span class="block truncate font-medium text-white">{{ folder.name }}</span>
                 <span class="block text-xs text-dark-muted">
@@ -304,13 +306,14 @@ function confirmDeleteFile(file: VaultFile): void {
             <Tag v-if="folder.is_system" value="ระบบ" severity="info" class="ml-2" />
             <Button
               v-else-if="canMutate"
-              icon="pi pi-trash"
               size="small"
               text
               severity="danger"
               aria-label="ลบโฟลเดอร์"
               @click="confirmDeleteFolder(folder)"
-            />
+            >
+              <template #icon><Trash2 aria-hidden="true" class="h-4 w-4 shrink-0" /></template>
+            </Button>
           </div>
         </div>
       </div>
@@ -356,17 +359,18 @@ function confirmDeleteFile(file: VaultFile): void {
                   aria-label="ดาวน์โหลดไฟล์"
                   title="ดาวน์โหลด"
                 >
-                  <i class="pi pi-download"></i>
+                  <Download aria-hidden="true" class="h-4 w-4" />
                 </a>
                 <Button
                   v-if="canMutate"
-                  icon="pi pi-trash"
                   size="small"
                   text
                   severity="danger"
                   aria-label="ลบไฟล์"
                   @click="confirmDeleteFile(data)"
-                />
+                >
+                  <template #icon><Trash2 aria-hidden="true" class="h-4 w-4 shrink-0" /></template>
+                </Button>
               </div>
             </template>
           </Column>

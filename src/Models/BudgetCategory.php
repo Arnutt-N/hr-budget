@@ -38,29 +38,37 @@ class BudgetCategory
     }
 
     /**
-     * Build tree from flat array (cycle-safe)
+     * Build tree from flat array (cycle-safe). Groups by parent once instead
+     * of rescanning the full list at every level.
      */
     public static function buildTree(array $categories, ?int $parentId = null, array $visited = []): array
     {
-        $tree = [];
-
+        $byParent = [];
         foreach ($categories as $category) {
+            $key = $category['parent_id'] !== null ? (int) $category['parent_id'] : 0;
+            $byParent[$key][] = $category;
+        }
+
+        return self::buildLevel($byParent, $parentId, $visited);
+    }
+
+    private static function buildLevel(array $byParent, ?int $parentId, array $visited): array
+    {
+        $tree = [];
+        foreach ($byParent[$parentId ?? 0] ?? [] as $category) {
             $id = (int) ($category['id'] ?? 0);
             if ($id > 0 && isset($visited[$id])) {
                 continue;
             }
-            $catParent = $category['parent_id'] !== null ? (int) $category['parent_id'] : null;
-            if ($catParent === $parentId) {
-                $nextVisited = $visited;
-                if ($id > 0) {
-                    $nextVisited[$id] = true;
-                }
-                $children = self::buildTree($categories, $id, $nextVisited);
-                if ($children) {
-                    $category['children'] = $children;
-                }
-                $tree[] = $category;
+            $nextVisited = $visited;
+            if ($id > 0) {
+                $nextVisited[$id] = true;
             }
+            $children = self::buildLevel($byParent, $id, $nextVisited);
+            if ($children) {
+                $category['children'] = $children;
+            }
+            $tree[] = $category;
         }
 
         return $tree;

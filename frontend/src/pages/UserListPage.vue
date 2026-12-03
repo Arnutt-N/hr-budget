@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { Plus, Shield } from '@lucide/vue'
 import { useRouter } from 'vue-router'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
@@ -20,18 +21,33 @@ import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
 import type { User, UpdateUser } from '@/types/user'
-import { useUserList, useCreateUser, useUpdateUser, useDeleteUser } from '@/queries/useUsers'
+import { useUserPage, useCreateUser, useUpdateUser, useDeleteUser } from '@/queries/useUsers'
+import { useAuthStore } from '@/stores/auth'
+import { useMyPermissions } from '@/queries/usePermissions'
 
 const toast = useToast()
 const confirmDelete = useDeleteConfirm()
 const router = useRouter()
+const auth = useAuthStore()
+const { data: myPermissions } = useMyPermissions()
 
-const { data: users, isLoading, isError, error } = useUserList()
+const page = ref(1)
+const perPage = 10
+const { data: userPage, isLoading, isError, error } = useUserPage(page, perPage)
+const users = computed(() => userPage.value?.rows ?? [])
+const totalUsers = computed(() => userPage.value?.total ?? 0)
+// PrimeVue pages are 0-based; the API contract is 1-based.
+function onPage(event: { page: number }): void {
+  page.value = event.page + 1
+}
 const createMutation = useCreateUser()
 const updateMutation = useUpdateUser()
 const deleteMutation = useDeleteUser()
 
-const roleOptions = ['admin', 'editor', 'viewer']
+const isSuperAdmin = computed(
+  () => auth.user?.role === 'admin' || myPermissions.value?.is_super_admin === true,
+)
+const roleOptions = computed(() => (isSuperAdmin.value ? ['admin', 'editor', 'viewer'] : ['editor', 'viewer']))
 
 const showDialog = ref(false)
 const editingId = ref<number | null>(null)
@@ -113,6 +129,7 @@ function onDelete(user: User): void {
     accept: async () => {
       try {
         await deleteMutation.mutateAsync(user.id)
+        page.value = 1
         toast.add({ severity: 'success', summary: 'ลบผู้ใช้สำเร็จ', life: 3000 })
       } catch (e: unknown) {
         const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
@@ -132,35 +149,41 @@ function roleSeverity(r: string): string {
 <template>
   <div>
     <PageHeader title="จัดการผู้ใช้">
-      <Button label="เพิ่มผู้ใช้" icon="pi pi-plus" @click="openCreate" />
+      <Button label="เพิ่มผู้ใช้" @click="openCreate">
+        <template #icon><Plus aria-hidden="true" class="h-4 w-4 shrink-0" /></template>
+      </Button>
     </PageHeader>
 
     <QueryErrorState v-if="isError" :error="error" />
 
     <div class="table-scroll" v-else>
     <DataTable
-      :value="users ?? []"
+      :value="users"
       :loading="isLoading"
+      lazy
       paginator
-      :rows="10"
+      :rows="perPage"
+      :first="(page - 1) * perPage"
+      :total-records="totalUsers"
       data-key="id"
       class="overflow-hidden rounded-lg border border-dark-border shadow"
+      @page="onPage"
     >
       <template #empty>
         <ListEmptyState message="ยังไม่มีข้อมูลผู้ใช้" />
       </template>
 
-      <Column field="email" header="อีเมล" sortable>
+      <Column field="email" header="อีเมล">
         <template #body="{ data }">
           <span class="text-sm">{{ data.email }}</span>
         </template>
       </Column>
-      <Column field="name" header="ชื่อ" sortable>
+      <Column field="name" header="ชื่อ">
         <template #body="{ data }">
           <span class="font-medium">{{ data.name }}</span>
         </template>
       </Column>
-      <Column field="role" header="บทบาท" sortable>
+      <Column field="role" header="บทบาท">
         <template #body="{ data }">
           <Tag :value="data.role" :severity="roleSeverity(data.role)" />
         </template>
@@ -177,9 +200,10 @@ function roleSeverity(r: string): string {
               label="สิทธิ์"
               size="small"
               text
-              icon="pi pi-shield"
               @click="router.push(`/users/${data.id}/access-grants`)"
-            />
+            >
+              <template #icon><Shield aria-hidden="true" class="h-4 w-4 shrink-0" /></template>
+            </Button>
             <Button label="แก้ไข" size="small" text @click="openEdit(data)" />
             <Button label="ลบ" size="small" text severity="danger" @click="onDelete(data)" />
           </div>

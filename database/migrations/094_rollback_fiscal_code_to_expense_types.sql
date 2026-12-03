@@ -9,9 +9,10 @@
 --   4. DROP COLUMN fiscal_code
 --
 -- Idempotent: the column-existence flag from information_schema gates every
--- statement, including the DELETE and UPDATEs. Once the first run drops the
--- column, a second run executes only no-op DO 0 statements instead of hitting
--- error 1054 on a missing fiscal_code column.
+-- statement that touches fiscal_code. Once the first run drops the column, a
+-- second run executes only no-op DO 0 statements instead of hitting error 1054.
+-- The schema_migrations DELETE at the end runs unconditionally (it does not
+-- reference fiscal_code).
 -- ============================================================================
 
 SET NAMES 'utf8mb4' COLLATE 'utf8mb4_unicode_ci';

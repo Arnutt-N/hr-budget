@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, toRef } from 'vue'
+import { Check, X } from '@lucide/vue'
 import { useToast } from 'primevue/usetoast'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
@@ -146,8 +147,12 @@ async function onReject(): Promise<void> {
     <!-- Actions (visibility by permission; backend enforces level + scope) -->
     <div v-if="canAct" class="border-t border-dark-border pt-4">
       <div v-if="!rejectMode" class="flex flex-wrap gap-2">
-        <Button label="อนุมัติขั้นนี้" icon="pi pi-check" severity="success" :loading="busy" @click="onApprove" />
-        <Button label="ปฏิเสธ" icon="pi pi-times" severity="danger" outlined :disabled="busy" @click="rejectMode = true" />
+        <Button label="อนุมัติขั้นนี้" severity="success" :loading="busy" @click="onApprove">
+          <template #icon><Check aria-hidden="true" class="h-4 w-4 shrink-0" /></template>
+        </Button>
+        <Button label="ปฏิเสธ" severity="danger" outlined :disabled="busy" @click="rejectMode = true">
+          <template #icon><X aria-hidden="true" class="h-4 w-4 shrink-0" /></template>
+        </Button>
       </div>
       <div v-else class="space-y-2">
         <label for="chain-rej-reason" class="block text-sm font-medium text-red-400">เหตุผลการปฏิเสธ *</label>

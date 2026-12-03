@@ -6,6 +6,7 @@ import MonthlyExpenditureChart from '@/components/MonthlyExpenditureChart.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import { useDashboardSummary, useMonthlyChart } from '@/queries/useDashboard'
+import { numberFormats } from '@/lib/chart'
 
 const summaryQuery = useDashboardSummary()
 const chartQuery = useMonthlyChart()
@@ -16,7 +17,7 @@ const pageSubtitle = computed(() =>
     : 'สรุปสถานะงบประมาณประจำปี',
 )
 
-const baht = new Intl.NumberFormat('th-TH', { style: 'currency', currency: 'THB' })
+const { baht } = numberFormats
 
 const cards = computed(() => {
   const s = summaryQuery.data.value

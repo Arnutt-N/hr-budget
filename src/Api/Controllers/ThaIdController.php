@@ -23,8 +23,7 @@ use App\Services\ThaIdConfig;
  *
  * login/callback are browser navigations (not XHR) so they emit redirects, not
  * JSON, and do NOT run CORS. On success they mint BOTH the SPA JWT cookie and a
- * PHP session — a strict superset of the legacy mock, so ThaID users keep access
- * to the remaining session-based legacy pages (/budgets, /files).
+ * PHP session; the session carries the ThaID OAuth state between the two legs.
  *
  * OAuth state/PKCE-verifier live in $_SESSION between login() and callback().
  * This survives the cross-site DOPA→callback top-level GET ONLY because the

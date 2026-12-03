@@ -9,7 +9,7 @@
     "preview": "vite preview --port 5174",
     "typecheck": "vue-tsc --noEmit",
     "test:unit": "vitest run",
-    "verify": "npm run typecheck && npm run build"
+    "verify": "npm run typecheck && npm run test:unit && npm run build"
   },
   "dependencies": {
     "@lucide/vue": "^1.17.0",
@@ -19,7 +19,6 @@
     "chart.js": "^4.5.1",
     "dayjs": "^1.11.21",
     "pinia": "^2.3.0",
-    "primeicons": "^7.0.0",
     "primevue": "^4.5.5",
     "tailwindcss-primeui": "^0.6.1",
     "vee-validate": "^4.15.1",

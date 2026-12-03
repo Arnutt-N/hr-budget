@@ -26,15 +26,37 @@ class AccessGrantRepository
         );
     }
 
-    /** All grants (active or not) for a user — for management UI. */
+    /** All grants (active or not) for a user, for the management UI. */
     public function findByUser(int $userId): array
     {
         return Database::query(
-            "SELECT g.*, r.code AS role_code, r.name_th AS role_name_th
+            "SELECT g.*, r.code AS role_code, r.name_th AS role_name_th,
+                    r.is_system AS role_is_system, r.is_active AS role_is_active
              FROM user_access_grants g
              JOIN roles r ON r.id = g.role_id
              WHERE g.user_id = ? ORDER BY g.id",
             [$userId]
+        );
+    }
+
+    /**
+     * Active grants of active roles that carry the given permission code.
+     * @return array<int,array>
+     */
+    public function findActiveByUserWithPermission(int $userId, string $permission): array
+    {
+        return Database::query(
+            "SELECT g.*
+             FROM user_access_grants g
+             JOIN roles r ON r.id = g.role_id AND r.is_active = 1
+             WHERE g.user_id = ? AND g.is_active = 1
+               AND EXISTS (
+                   SELECT 1 FROM role_permissions rp
+                   JOIN permissions p ON p.id = rp.permission_id
+                   WHERE rp.role_id = r.id AND p.code = ?
+               )
+             ORDER BY g.id",
+            [$userId, $permission]
         );
     }
 
