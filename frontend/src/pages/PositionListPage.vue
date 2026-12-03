@@ -21,7 +21,7 @@ import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
 import { formatThaiDate } from '@/lib/date'
 import type { Position, EmployeeCategory } from '@/types/position'
 import {
-  usePositionList,
+  usePositionPage,
   useCreatePosition,
   useUpdatePosition,
   useDeletePosition,
@@ -51,7 +51,15 @@ watch(searchText, (value) => {
   }, 300)
 })
 onBeforeUnmount(() => clearTimeout(searchTimer))
-const { data: positions, isLoading, isError, error } = usePositionList(filters)
+const page = ref(1)
+const perPage = 10
+const { data: positionPage, isLoading, isError, error } = usePositionPage(filters, page, perPage)
+const positions = computed(() => positionPage.value?.rows ?? [])
+const totalPositions = computed(() => positionPage.value?.total ?? 0)
+// PrimeVue pages are 0-based; the API contract is 1-based.
+function onPage(event: { page: number }): void {
+  page.value = event.page + 1
+}
 const { data: organizations } = useOrganizationList()
 const createMutation = useCreatePosition()
 const updateMutation = useUpdatePosition()
@@ -392,12 +400,16 @@ function confirmDeleteAllowance(allowanceId: number): void {
 
     <div class="table-scroll" v-else>
     <DataTable
-      :value="positions ?? []"
+      :value="positions"
       :loading="isLoading"
+      lazy
       paginator
-      :rows="10"
+      :rows="perPage"
+      :first="(page - 1) * perPage"
+      :total-records="totalPositions"
       data-key="id"
       class="overflow-hidden rounded-lg border border-dark-border shadow"
+      @page="onPage"
     >
       <template #empty>
         <ListEmptyState message="ยังไม่มีข้อมูลอัตรากำลัง" />

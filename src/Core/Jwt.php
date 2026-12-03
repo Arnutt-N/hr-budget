@@ -135,12 +135,50 @@ final class Jwt
      * already-issued cookie. The cutoff is stored in milliseconds so a token
      * issued right after the revocation is not caught by it.
      */
-    public static function revokeUser(int $userId, int $before = 0, ?string $dir = null): void
+    public static function revokeUser(int $userId, int $before = 0, ?string $dir = null): string
     {
         $cutoffMs = $before > 0 ? $before * 1000 : (int) floor(microtime(true) * 1000);
         $path = self::userRevokePath($userId, $dir);
-        $ok = @file_put_contents($path, (string) $cutoffMs, LOCK_EX);
+        $payload = (string) $cutoffMs;
+        $ok = @file_put_contents($path, $payload, LOCK_EX);
         if ($ok === false) {
+            throw new \RuntimeException('JWT revocation store is not writable: ' . dirname($path));
+        }
+        return $payload;
+    }
+
+    /** Snapshot the current user marker so a failed DB write can restore it. */
+    public static function snapshotUserRevocation(int $userId, ?string $dir = null): ?string
+    {
+        $path = self::userRevokePath($userId, $dir);
+        if (!is_file($path)) {
+            return null;
+        }
+        $content = @file_get_contents($path);
+        return $content === false ? null : $content;
+    }
+
+    /** Restore a marker snapshot after a failed write, or remove a new marker. */
+    public static function restoreUserRevocation(
+        int $userId,
+        ?string $snapshot,
+        ?string $expectedCurrent = null,
+        ?string $dir = null,
+    ): void {
+        $path = self::userRevokePath($userId, $dir);
+        if ($expectedCurrent !== null) {
+            $current = @file_get_contents($path);
+            if ($current !== $expectedCurrent) {
+                return;
+            }
+        }
+        if ($snapshot === null) {
+            if (is_file($path) && !@unlink($path)) {
+                throw new \RuntimeException('JWT revocation store is not writable: ' . dirname($path));
+            }
+            return;
+        }
+        if (@file_put_contents($path, $snapshot, LOCK_EX) === false) {
             throw new \RuntimeException('JWT revocation store is not writable: ' . dirname($path));
         }
     }

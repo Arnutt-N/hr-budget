@@ -157,6 +157,27 @@ class JwtTest extends TestCase
         }
     }
 
+    /** @test */
+    public function restore_does_not_erase_a_newer_user_revocation(): void
+    {
+        $dir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'jwt_restore_' . bin2hex(random_bytes(4));
+        mkdir($dir);
+        try {
+            Jwt::revokeUser(7, 100, $dir);
+            $snapshot = Jwt::snapshotUserRevocation(7, $dir);
+            $staged = Jwt::revokeUser(7, 200, $dir);
+            $newer = Jwt::revokeUser(7, 300, $dir);
+            Jwt::restoreUserRevocation(7, $snapshot, $staged, $dir);
+
+            $this->assertSame($newer, Jwt::snapshotUserRevocation(7, $dir));
+        } finally {
+            foreach (glob($dir . '/*') ?: [] as $file) {
+                @unlink($file);
+            }
+            @rmdir($dir);
+        }
+    }
+
     /**
      * Force the next Jwt::config() rebuild to pick up $_ENV['JWT_SECRET'],
      * expect the safety assertion to throw, then restore everything.

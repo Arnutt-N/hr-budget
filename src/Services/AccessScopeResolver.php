@@ -26,6 +26,9 @@ final class AccessScopeResolver
     private array $cache = [];
 
     /** @var array<string,array{hasAll:bool,orgIds:array<int,int>,anchorOrgId:?int}> */
+    private static array $sharedPermissionCache = [];
+
+    /** @var array<string,array{hasAll:bool,orgIds:array<int,int>,anchorOrgId:?int}> */
     private array $permissionCache = [];
 
     public function __construct(
@@ -36,6 +39,7 @@ final class AccessScopeResolver
     public function clearCache(): void
     {
         self::$sharedCache = [];
+        self::$sharedPermissionCache = [];
         $this->cache = [];
         $this->permissionCache = [];
     }
@@ -185,8 +189,13 @@ final class AccessScopeResolver
      */
     public function resolveForPermission(int $userId, string $permission): array
     {
+        $useShared = get_class($this->grants) === AccessGrantRepository::class;
         $key = Database::connectionGeneration() . ':' . $userId . ':' . $permission;
-        if (isset($this->permissionCache[$key])) {
+        if ($useShared) {
+            if (isset(self::$sharedPermissionCache[$key])) {
+                return self::$sharedPermissionCache[$key];
+            }
+        } elseif (isset($this->permissionCache[$key])) {
             return $this->permissionCache[$key];
         }
 
@@ -200,12 +209,18 @@ final class AccessScopeResolver
             }
         }
         $rootOrgIds = array_values(array_unique($rootOrgIds));
-
-        return $this->permissionCache[$key] = [
+        $resolved = [
             'hasAll' => $hasAll,
             'orgIds' => $hasAll ? [] : $this->expandDescendants($rootOrgIds),
             'anchorOrgId' => $rootOrgIds[0] ?? null,
         ];
+
+        if ($useShared) {
+            self::$sharedPermissionCache[$key] = $resolved;
+        } else {
+            $this->permissionCache[$key] = $resolved;
+        }
+        return $resolved;
     }
 
     /** True if the user holds the given permission (super admin always true). */

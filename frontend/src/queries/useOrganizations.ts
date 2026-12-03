@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
+import { computed, toValue, type MaybeRef } from 'vue'
 import type { CreateOrganization, UpdateOrganization } from '@/types/organization'
 import {
   fetchOrganizations,
@@ -24,6 +25,19 @@ export function useOrganizationList() {
       )
     },
     staleTime: 5 * 60 * 1000,
+  })
+}
+
+export function useOrganizationPage(page: MaybeRef<number>, perPage = 10) {
+  return useQuery({
+    queryKey: computed(() => ['organizations', 'page', toValue(page), perPage]),
+    queryFn: async () => {
+      const res = await fetchOrganizations(toValue(page), perPage)
+      return {
+        rows: requireData(res, 'โหลดข้อมูลไม่สำเร็จ'),
+        total: Number(res.meta?.total ?? 0),
+      }
+    },
   })
 }
 

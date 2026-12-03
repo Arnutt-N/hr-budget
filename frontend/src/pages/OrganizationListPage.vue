@@ -20,7 +20,7 @@ import ListEmptyState from '@/components/ListEmptyState.vue'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
 import type { Organization } from '@/types/organization'
 import {
-  useOrganizationList,
+  useOrganizationPage,
   useCreateOrganization,
   useUpdateOrganization,
   useDeleteOrganization,
@@ -29,7 +29,15 @@ import {
 const toast = useToast()
 const confirmDelete = useDeleteConfirm()
 
-const { data: organizations, isLoading, isError, error } = useOrganizationList()
+const page = ref(1)
+const perPage = 10
+const { data: organizationPage, isLoading, isError, error } = useOrganizationPage(page, perPage)
+const organizations = computed(() => organizationPage.value?.rows ?? [])
+const totalOrganizations = computed(() => organizationPage.value?.total ?? 0)
+// PrimeVue pages are 0-based; the API contract is 1-based.
+function onPage(event: { page: number }): void {
+  page.value = event.page + 1
+}
 const createMutation = useCreateOrganization()
 const updateMutation = useUpdateOrganization()
 const deleteMutation = useDeleteOrganization()
@@ -129,12 +137,16 @@ function onDelete(org: Organization): void {
 
     <div class="table-scroll" v-else>
     <DataTable
-      :value="organizations ?? []"
+      :value="organizations"
       :loading="isLoading"
+      lazy
       paginator
-      :rows="10"
+      :rows="perPage"
+      :first="(page - 1) * perPage"
+      :total-records="totalOrganizations"
       data-key="id"
       class="overflow-hidden rounded-lg border border-dark-border shadow"
+      @page="onPage"
     >
       <template #empty>
         <ListEmptyState message="ยังไม่มีข้อมูลหน่วยงาน" />

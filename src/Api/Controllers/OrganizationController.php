@@ -93,9 +93,16 @@ final class OrganizationController
                 return;
             }
 
-            $this->service->update($user['role'] ?? 'viewer', (int) $id, $dto);
-            $item = $this->service->findById((int) $id);
-            ApiResponse::ok($item);
+            $result = $this->service->update($user['role'] ?? 'viewer', (int) $id, $dto);
+            if ($result === null) {
+                ApiResponse::notFound('ไม่พบหน่วยงาน');
+                return;
+            }
+            if ($result === false) {
+                ApiResponse::error('ไม่สามารถแก้ไขหน่วยงานได้', 422);
+                return;
+            }
+            ApiResponse::ok($this->service->findById((int) $id));
         } catch (\Throwable $e) {
             error_log("[OrganizationController::update] {$e->getMessage()}");
             ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);
@@ -111,8 +118,19 @@ final class OrganizationController
         }
 
         try {
-            $this->service->delete($user['role'] ?? 'viewer', (int) $id);
+            $result = $this->service->delete($user['role'] ?? 'viewer', (int) $id);
+            if ($result === null) {
+                ApiResponse::notFound('ไม่พบหน่วยงาน');
+                return;
+            }
+            if ($result === false) {
+                ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+                return;
+            }
             ApiResponse::noContent();
+        } catch (\PDOException $e) {
+            error_log("[OrganizationController::delete] {$e->getMessage()}");
+            ApiResponse::error('ไม่สามารถลบหน่วยงานได้ เนื่องจากมีข้อมูลที่เกี่ยวข้องอยู่', 409);
         } catch (\Throwable $e) {
             error_log("[OrganizationController::delete] {$e->getMessage()}");
             ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);

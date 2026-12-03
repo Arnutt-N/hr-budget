@@ -35,6 +35,9 @@ final class AccessGrantService
         if ($scope['isSuperAdmin']) {
             return $targetGrants;
         }
+        if (!$this->visibility->canManage($actor, $targetUserId)) {
+            return [];
+        }
 
         $manage = $this->visibility->resolveManageScope($actor);
         if ($manage['hasAll']) {
@@ -92,7 +95,7 @@ final class AccessGrantService
                 return ['ok' => false, 'error' => 'forbidden_out_of_scope'];
             }
         }
-        if (!$isSuper && !$this->visibility->canManage($actor, $targetUserId, false)) {
+        if (!$isSuper && !$this->visibility->canManage($actor, $targetUserId)) {
             return ['ok' => false, 'error' => 'forbidden_target'];
         }
         // category/region grants are super-admin-only until Phase 3 wiring.

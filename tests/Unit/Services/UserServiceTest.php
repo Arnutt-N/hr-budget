@@ -452,4 +452,41 @@ final class UserServiceTest extends RbacSqliteTestCase
         $this->assertSame('update_conflict', $result['error']);
         $this->assertFalse(Jwt::isUserRevoked($target['id'], 0, $this->jwtDir));
     }
+
+    public function test_update_fails_closed_when_the_marker_store_is_unwritable(): void
+    {
+        $admin = $this->makeAdmin();
+        $target = $this->makeUser();
+        $notADir = tempnam(sys_get_temp_dir(), 'jwt_block_');
+        $this->assertNotFalse($notADir);
+
+        try {
+            $result = (new UserService(jwtDir: $notADir))->update($admin, $target['id'], new UpdateUserDto(password: 'newpass'));
+
+            $this->assertFalse($result['ok']);
+            $this->assertSame('revoke_failed', $result['error']);
+            $row = Database::queryOne('SELECT password FROM users WHERE id = ?', [$target['id']]);
+            $this->assertSame('x', $row['password']);
+        } finally {
+            @unlink($notADir);
+        }
+    }
+
+    public function test_delete_fails_closed_when_the_marker_store_is_unwritable(): void
+    {
+        $admin = $this->makeAdmin();
+        $target = $this->makeUser();
+        $notADir = tempnam(sys_get_temp_dir(), 'jwt_block_');
+        $this->assertNotFalse($notADir);
+
+        try {
+            $result = (new UserService(jwtDir: $notADir))->delete($admin, $target['id']);
+
+            $this->assertFalse($result['ok']);
+            $this->assertSame('revoke_failed', $result['error']);
+            $this->assertNotNull(Database::queryOne('SELECT id FROM users WHERE id = ?', [$target['id']]));
+        } finally {
+            @unlink($notADir);
+        }
+    }
 }

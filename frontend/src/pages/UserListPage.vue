@@ -21,7 +21,7 @@ import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
 import type { User, UpdateUser } from '@/types/user'
-import { useUserList, useCreateUser, useUpdateUser, useDeleteUser } from '@/queries/useUsers'
+import { useUserPage, useCreateUser, useUpdateUser, useDeleteUser } from '@/queries/useUsers'
 import { useAuthStore } from '@/stores/auth'
 import { useMyPermissions } from '@/queries/usePermissions'
 
@@ -31,7 +31,15 @@ const router = useRouter()
 const auth = useAuthStore()
 const { data: myPermissions } = useMyPermissions()
 
-const { data: users, isLoading, isError, error } = useUserList()
+const page = ref(1)
+const perPage = 10
+const { data: userPage, isLoading, isError, error } = useUserPage(page, perPage)
+const users = computed(() => userPage.value?.rows ?? [])
+const totalUsers = computed(() => userPage.value?.total ?? 0)
+// PrimeVue pages are 0-based; the API contract is 1-based.
+function onPage(event: { page: number }): void {
+  page.value = event.page + 1
+}
 const createMutation = useCreateUser()
 const updateMutation = useUpdateUser()
 const deleteMutation = useDeleteUser()
@@ -149,12 +157,16 @@ function roleSeverity(r: string): string {
 
     <div class="table-scroll" v-else>
     <DataTable
-      :value="users ?? []"
+      :value="users"
       :loading="isLoading"
+      lazy
       paginator
-      :rows="10"
+      :rows="perPage"
+      :first="(page - 1) * perPage"
+      :total-records="totalUsers"
       data-key="id"
       class="overflow-hidden rounded-lg border border-dark-border shadow"
+      @page="onPage"
     >
       <template #empty>
         <ListEmptyState message="ยังไม่มีข้อมูลผู้ใช้" />

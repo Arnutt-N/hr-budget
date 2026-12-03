@@ -57,6 +57,17 @@ class AccessGrantServiceTest extends RbacSqliteTestCase
     }
 
     /** @test */
+    public function non_super_cannot_list_grants_of_an_unmanageable_target(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $actor = $this->orgAdminActor($org);
+        $legacyAdmin = $this->makeUser('admin');
+        $this->grant($legacyAdmin['id'], 'viewer', 'organization', $org);
+
+        $this->assertSame([], $this->service->listForUser($actor, $legacyAdmin['id']));
+    }
+
+    /** @test */
     public function non_super_can_list_grants_of_user_within_subtree(): void
     {
         $org = $this->makeOrg(null, 0);
@@ -106,6 +117,7 @@ class AccessGrantServiceTest extends RbacSqliteTestCase
         $child = $this->makeOrg($org, 1);
         $actor = $this->orgAdminActor($org);
         $target = $this->makeUser();
+        $this->grant($target['id'], 'viewer', 'organization', $org);
         $dto = new AssignGrantDto($this->roleId('viewer'), 'organization', $child);
 
         $result = $this->service->assign($actor, $target['id'], $dto);
@@ -251,8 +263,9 @@ class AccessGrantServiceTest extends RbacSqliteTestCase
         $actor = $this->orgAdminActor($orgA);
         $this->grant($actor['id'], 'viewer', 'all', null);
         $target = $this->makeUser();
+        $this->grant($target['id'], 'viewer', 'organization', $orgA);
 
-        $result = $this->service->assign($actor, $target['id'], new AssignGrantDto($this->roleId('viewer'), 'organization', $orgA));
+        $result = $this->service->assign($actor, $target['id'], new AssignGrantDto($this->roleId('executive'), 'organization', $orgA));
 
         $this->assertTrue($result['ok']);
     }
@@ -329,6 +342,19 @@ class AccessGrantServiceTest extends RbacSqliteTestCase
         $this->assertFalse($result['ok']);
         $this->assertSame('forbidden_target', $result['error']);
         $this->assertNotNull(Database::queryOne('SELECT id FROM user_access_grants WHERE id = ?', [$legacyGrantId]));
+    }
+
+    /** @test */
+    public function org_admin_cannot_grant_to_an_unmanaged_hidden_user(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $actor = $this->orgAdminActor($org);
+        $target = $this->makeUser();
+
+        $result = $this->service->assign($actor, $target['id'], new AssignGrantDto($this->roleId('viewer'), 'organization', $org));
+
+        $this->assertFalse($result['ok']);
+        $this->assertSame('forbidden_target', $result['error']);
     }
 
     /** @test */

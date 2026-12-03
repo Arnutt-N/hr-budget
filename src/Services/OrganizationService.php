@@ -106,7 +106,7 @@ final class OrganizationService
         return $id;
     }
 
-    public function update(string $role, int $id, UpdateOrganizationDto $dto): bool
+    public function update(string $role, int $id, UpdateOrganizationDto $dto): ?bool
     {
         if ($role !== 'admin') {
             return false;
@@ -114,7 +114,7 @@ final class OrganizationService
 
         $existing = $this->repo->findById($id);
         if ($existing === null) {
-            return false;
+            return null;
         }
 
         $updateData = [];
@@ -211,11 +211,15 @@ final class OrganizationService
         return false;
     }
 
-    public function delete(string $role, int $id): void
+    public function delete(string $role, int $id): ?bool
     {
-        if ($role !== 'admin' || !$this->repo->delete($id)) {
-            throw new \RuntimeException('ไม่พบหน่วยงาน');
+        if ($role !== 'admin') {
+            return false;
+        }
+        if (!$this->repo->delete($id)) {
+            return null;
         }
         $this->resolver->clearCache();
+        return true;
     }
 }

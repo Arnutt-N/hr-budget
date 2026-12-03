@@ -36,6 +36,7 @@ final class VaultServiceTest extends TestCase
                 description TEXT,
                 is_system INTEGER DEFAULT 0,
                 created_by INTEGER NOT NULL,
+                system_root_key TEXT,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP,
                 updated_at TEXT DEFAULT CURRENT_TIMESTAMP
             )
@@ -423,11 +424,11 @@ final class VaultServiceTest extends TestCase
     public function initialize_year_creates_one_root_per_category_under_a_unique_constraint(): void
     {
         $this->seedCategories();
-        $this->pdo->exec('CREATE UNIQUE INDEX uq_vault_system_root ON folders (fiscal_year, budget_category_id, CASE WHEN is_system = 1 AND parent_id IS NULL THEN 1 ELSE NULL END)');
+        $this->pdo->exec('CREATE UNIQUE INDEX uq_vault_system_root ON folders (system_root_key)');
 
         try {
             $this->service()->initializeYear(2569, 1, 'admin');
-            $this->pdo->exec("INSERT INTO folders (name, fiscal_year, budget_category_id, is_system, created_by) VALUES ('ซ้ำ', 2569, 2, 1, 1)");
+            $this->pdo->exec("INSERT INTO folders (name, fiscal_year, budget_category_id, is_system, created_by, system_root_key) VALUES ('ซ้ำ', 2569, 2, 1, 1, '2569:2')");
             $this->fail('expected unique constraint to reject a second root');
         } catch (\PDOException) {
             // expected
@@ -525,6 +526,24 @@ final class VaultServiceTest extends TestCase
     }
 
     /** @test */
+    public function delete_folder_does_not_unlink_a_blob_outside_its_subtree(): void
+    {
+        $svc = $this->service();
+        $keep = $svc->createFolder(new CreateFolderDto(name: 'keep', fiscalYear: 2569), 1, 'admin');
+        $keepId = (int) $keep['folder']['id'];
+        $remove = $svc->createFolder(new CreateFolderDto(name: 'remove', fiscalYear: 2569), 1, 'admin');
+        $removeId = (int) $remove['folder']['id'];
+        $stored = 'keep-' . bin2hex(random_bytes(4)) . '.pdf';
+        $full = $this->makeDiskFile('uploads/test-tmp/vault/' . $stored);
+        $this->makeFile($keepId, $stored);
+
+        $result = $svc->deleteFolder($removeId, 'admin');
+
+        $this->assertTrue($result['success']);
+        $this->assertFileExists($full);
+    }
+
+    /** @test */
     public function delete_folder_removes_a_blob_written_after_the_snapshot(): void
     {
         $svc = $this->service();
@@ -533,7 +552,7 @@ final class VaultServiceTest extends TestCase
         $stored = 'late-' . bin2hex(random_bytes(4)) . '.pdf';
         $full = null;
 
-        $relative = 'uploads/test-tmp/vault/' . $stored;
+        $relative = 'uploads/vault/' . $id . '/' . $stored;
         $this->pdo->sqliteCreateFunction('late_blob', function () use (&$full, $relative, $id): int {
             $full = dirname(__DIR__, 3) . '/public/' . $relative;
             if (!is_dir(dirname($full))) mkdir(dirname($full), 0755, true);

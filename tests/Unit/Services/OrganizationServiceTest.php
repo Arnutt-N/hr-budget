@@ -125,4 +125,21 @@ final class OrganizationServiceTest extends TestCase
 
         $this->assertTrue($service->update('admin', 5, new UpdateOrganizationDto(nameTh: 'ใหม่')));
     }
+
+    public function testUpdateReturnsNullForAMissingOrganization(): void
+    {
+        $repo = $this->createMock(OrganizationRepository::class);
+        $repo->method('findById')->willReturn(null);
+        $repo->expects($this->never())->method('update');
+
+        $this->assertNull((new OrganizationService($repo))->update('admin', 5, new UpdateOrganizationDto(nameTh: 'ใหม่')));
+    }
+
+    public function testDeleteReturnsNullForAMissingOrganization(): void
+    {
+        $repo = $this->createMock(OrganizationRepository::class);
+        $repo->method('delete')->willReturn(false);
+
+        $this->assertNull((new OrganizationService($repo))->delete('admin', 5));
+    }
 }

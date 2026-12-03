@@ -206,16 +206,20 @@ final class UserService
 
         $deactivated = $dto->isActive === false;
         $needsRevocation = $dto->password !== null || $deactivated || $roleChanged;
+        $marker = $needsRevocation ? Jwt::snapshotUserRevocation($id, $this->jwtDir) : null;
+        $staged = $needsRevocation ? $this->revokeSessions($id) : null;
+        if ($needsRevocation && $staged === null) {
+            return ['ok' => false, 'error' => 'revoke_failed'];
+        }
         try {
             $ok = $this->repo->update($id, $updateData);
         } catch (\PDOException) {
+            $this->restoreSessions($id, $marker, $staged);
             return ['ok' => false, 'error' => 'update_conflict'];
         }
         if (!$ok) {
+            $this->restoreSessions($id, $marker, $staged);
             return ['ok' => false, 'error' => 'update_failed'];
-        }
-        if ($needsRevocation && !$this->revokeSessions($id)) {
-            return ['ok' => false, 'error' => 'revoke_failed'];
         }
 
         return ['ok' => true];
@@ -245,16 +249,20 @@ final class UserService
             return ['ok' => false, 'error' => 'forbidden'];
         }
 
+        $marker = Jwt::snapshotUserRevocation($targetId, $this->jwtDir);
+        $staged = $this->revokeSessions($targetId);
+        if ($staged === null) {
+            return ['ok' => false, 'error' => 'revoke_failed'];
+        }
         try {
             $deleted = $this->repo->delete($targetId);
         } catch (\PDOException) {
+            $this->restoreSessions($targetId, $marker, $staged);
             return ['ok' => false, 'error' => 'delete_conflict'];
         }
         if (!$deleted) {
+            $this->restoreSessions($targetId, $marker, $staged);
             return ['ok' => false, 'error' => 'delete_failed'];
-        }
-        if (!$this->revokeSessions($targetId)) {
-            return ['ok' => false, 'error' => 'revoke_failed'];
         }
 
         $this->resolver->clearCache();
@@ -280,15 +288,26 @@ final class UserService
         return true;
     }
 
-    /** Revoke after a successful write so a failed write never logs out the target. */
-    private function revokeSessions(int $userId): bool
+    /** Stage the marker before the write, then restore it if the write fails. */
+    private function revokeSessions(int $userId): ?string
     {
         try {
-            Jwt::revokeUser($userId, 0, $this->jwtDir);
-            return true;
+            return Jwt::revokeUser($userId, 0, $this->jwtDir);
         } catch (\Throwable $e) {
             error_log("[UserService::revokeSessions] {$e->getMessage()}");
-            return false;
+            return null;
+        }
+    }
+
+    private function restoreSessions(int $userId, ?string $marker, ?string $staged): void
+    {
+        if ($staged === null) {
+            return;
+        }
+        try {
+            Jwt::restoreUserRevocation($userId, $marker, $staged, $this->jwtDir);
+        } catch (\Throwable $e) {
+            error_log("[UserService::restoreSessions] {$e->getMessage()}");
         }
     }
 }

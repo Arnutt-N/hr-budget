@@ -10,7 +10,7 @@ import {
   type PositionFilters,
 } from '@/api/positions'
 import type { Ref } from 'vue'
-import { computed } from 'vue'
+import { computed, toValue, type MaybeRef } from 'vue'
 import { requireData, requireOk } from '@/composables/useApi'
 import { collectPages } from '@/lib/collectPages'
 
@@ -30,6 +30,20 @@ export function usePositionList(filters: Ref<PositionFilters>) {
       return collectPages(firstRows, totalPages, async (page) =>
         requireData(await fetchPositions(snapshot, page), 'โหลดข้อมูลไม่สำเร็จ'),
       )
+    },
+  })
+}
+
+export function usePositionPage(filters: Ref<PositionFilters>, page: MaybeRef<number>, perPage = 10) {
+  return useQuery({
+    queryKey: computed(() => [...QUERY_KEY, 'page', filters.value, toValue(page), perPage]),
+    staleTime: 5 * 60 * 1000,
+    queryFn: async () => {
+      const res = await fetchPositions({ ...filters.value }, toValue(page), perPage)
+      return {
+        rows: requireData(res, 'โหลดข้อมูลไม่สำเร็จ'),
+        total: Number(res.meta?.total ?? 0),
+      }
     },
   })
 }

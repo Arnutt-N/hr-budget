@@ -82,7 +82,10 @@ export function useDeleteFolder() {
       const res = await deleteFolder(id)
       requireOk(res, 'ลบโฟลเดอร์ไม่สำเร็จ')
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: FOLDERS_KEY }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: FILES_KEY })
+      void qc.invalidateQueries({ queryKey: FOLDERS_KEY })
+    },
   })
 }
 

@@ -32,11 +32,7 @@ final class FileRepository
         );
     }
 
-    /**
-     * @param array<int,int> $folderIds
-     * @return array<int,array<string,mixed>>
-     */
-    /** @param array<int,int> $folderIds */
+    /** @param array<int,int> $folderIds @return list<string> */
     public function deleteByFolderIds(array $folderIds): array
     {
         $folderIds = array_values(array_unique(array_map('intval', $folderIds)));
@@ -52,13 +48,14 @@ final class FileRepository
         return $paths;
     }
 
-    /** @return list<string> */
-    public function findOrphanedPaths(): array
+    public function pathExists(string $webPath): bool
     {
-        return array_map(
-            static fn (array $row): string => (string) $row['file_path'],
-            Database::query('SELECT file_path FROM files WHERE folder_id IS NOT NULL AND folder_id NOT IN (SELECT id FROM folders)')
-        );
+        return Database::queryOne('SELECT 1 FROM files WHERE file_path = ? LIMIT 1', [$webPath]) !== null;
+    }
+
+    public function folderExists(int $folderId): bool
+    {
+        return Database::queryOne('SELECT 1 FROM folders WHERE id = ? LIMIT 1', [$folderId]) !== null;
     }
 
     public function findById(int $id): ?array

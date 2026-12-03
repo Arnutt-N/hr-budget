@@ -159,10 +159,10 @@ final class VaultService
             return ['success' => false, 'error' => 'ไม่พบโฟลเดอร์', 'status' => 404];
         }
 
+        $folderIds = [];
         Database::beginTransaction();
         try {
             $nodes = $this->folders->findSubtreeNodes($id);
-            $folderIds = [];
 
             foreach ($nodes as $node) {
                 if ($node['is_system'] !== 0) {
@@ -172,23 +172,37 @@ final class VaultService
                 $folderIds[] = $node['id'];
             }
 
-            $blobs = $this->files->deleteByFolderIds($folderIds);
+            $blobPaths = $this->files->deleteByFolderIds($folderIds);
             $deleted = $this->folders->delete($id);
             if ($deleted === 0) {
                 Database::rollback();
                 return ['success' => false, 'error' => 'ไม่พบโฟลเดอร์', 'status' => 404];
             }
-            $blobs = [...$blobs, ...$this->files->findOrphanedPaths()];
             Database::commit();
         } catch (\Throwable $e) {
             Database::rollback();
             throw $e;
         }
 
-        foreach ($blobs as $webPath) {
-            $full = FileService::containedPath($webPath);
-            if ($full !== null && is_file($full)) {
-                unlink($full);
+        foreach ($blobPaths as $webPath) {
+            if (!$this->files->pathExists($webPath)) {
+                $full = FileService::containedPath($webPath);
+                if ($full !== null && is_file($full)) {
+                    unlink($full);
+                }
+            }
+        }
+        foreach ($folderIds as $folderId) {
+            $dir = FileService::containedPath(self::UPLOAD_BASE . '/' . $folderId);
+            if ($dir === null || !is_dir($dir)) {
+                continue;
+            }
+            if (!$this->files->folderExists($folderId)) {
+                foreach (glob($dir . DIRECTORY_SEPARATOR . '*') ?: [] as $file) {
+                    if (is_file($file)) {
+                        unlink($file);
+                    }
+                }
             }
         }
 

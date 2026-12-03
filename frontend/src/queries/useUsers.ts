@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
+import { computed, toValue, type MaybeRef } from 'vue'
 import type { CreateUser, UpdateUser } from '@/types/user'
 import { fetchUsers, createUser, updateUser, deleteUser } from '@/api/users'
 import { requireData, requireOk } from '@/composables/useApi'
@@ -17,6 +18,19 @@ export function useUserList() {
       return collectPages(rows, totalPages, async (page) =>
         requireData(await fetchUsers(page, USER_PAGE_SIZE), 'โหลดข้อมูลไม่สำเร็จ'),
       )
+    },
+  })
+}
+
+export function useUserPage(page: MaybeRef<number>, perPage = 10) {
+  return useQuery({
+    queryKey: computed(() => ['users', 'page', toValue(page), perPage]),
+    queryFn: async () => {
+      const res = await fetchUsers(toValue(page), perPage)
+      return {
+        rows: requireData(res, 'โหลดข้อมูลไม่สำเร็จ'),
+        total: Number(res.meta?.total ?? 0),
+      }
     },
   })
 }
