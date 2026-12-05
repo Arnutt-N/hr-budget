@@ -92,6 +92,9 @@ jobs:
             -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='hr_budget_test';")
           echo "Tables loaded into hr_budget_test: $tables"
           [ "$tables" -gt 0 ] || { echo "Schema import produced 0 tables." >&2; exit 1; }
+          # The tracked snapshot predates migration 101, so replay it here.
+          mysql -h127.0.0.1 -P3306 -uroot -proot --default-character-set=utf8mb4 hr_budget_test < database/migrations/101_vault_permissions.sql
+          mysql -h127.0.0.1 -P3306 -uroot -proot hr_budget_test < tests/ci/vault_permissions_check.sql
 
       - name: Materialize config/database.php from env
         # config/database.php is gitignored (user-specific creds in local dev),
@@ -139,8 +142,6 @@ jobs:
         # Static analysis runs WITHOUT a database — it must not depend on the
         # MySQL service. Level 3 is intentionally conservative; bump it after
         # the legacy `App\Core\Model` static property access is consolidated.
-        # Pre-existing issues are captured in phpstan-baseline.neon so CI only
-        # fails on NEW static-analysis regressions.
         run: vendor/bin/phpstan analyse --memory-limit=512M --no-progress
 
       - name: Composer audit
@@ -254,6 +255,11 @@ jobs:
           # import silently lands in `hr_budget` instead — strip the header the
           # way the "Create test schema" step does if you ever change it.
           mysql -h127.0.0.1 -P3306 -uroot -proot hr_budget < database/hr_budget_only.sql
+
+      - name: Apply vault permission seed
+        run: |
+          mysql -h127.0.0.1 -P3306 -uroot -proot --default-character-set=utf8mb4 hr_budget < database/migrations/101_vault_permissions.sql
+          mysql -h127.0.0.1 -P3306 -uroot -proot hr_budget < tests/ci/vault_permissions_check.sql
 
       - name: Load fiscal report fixture
         # Idempotent; seeds years 2569/2570 and the 090 expense type that

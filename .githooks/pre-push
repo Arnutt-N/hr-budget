@@ -1,15 +1,19 @@
 #!/bin/sh
 # Tracked pre-push gate. Enable per clone with:
 #   git config core.hooksPath .githooks
-# Blocks direct pushes to main, then runs dependency audit + backend verify +
-# frontend verify (typecheck + Vitest + build). --no-verify still bypasses.
+# Blocks direct pushes to main, then checks deploy artifacts and runs dependency
+# audit + backend and frontend verification. --no-verify still bypasses.
 main_ref='refs/heads/main'
 root=$(git rev-parse --show-toplevel) || exit 1
+set --
 while read -r local_ref local_sha remote_ref remote_sha; do
   if [ "$local_ref" = "$main_ref" ] || [ "$remote_ref" = "$main_ref" ]; then
     echo "Direct push to main is blocked. Create a feature branch and open a PR." >&2
     exit 1
   fi
+  case "$local_sha" in
+    *[!0]*) set -- "$@" "$local_sha" ;;
+  esac
 done
 
 laragon=${LARAGON:-/c/laragon}
@@ -76,6 +80,15 @@ if command -v "$php_bin" >/dev/null 2>&1; then
       exit(1);
     }
   ') || exit 1
+fi
+
+# Isolate the disposable Git repo. Main-rejection fixtures exit before reaching this block.
+(
+  git_env=$(git rev-parse --local-env-vars) && unset $git_env &&
+  cd "$root" && "$node_bin" --test tests/scripts/check-deploy-artifact.test.mjs < /dev/null
+) || exit 1
+if [ "$#" -gt 0 ]; then
+  (cd "$root" && "$node_bin" scripts/check-deploy-artifact.mjs --git "$@") || exit 1
 fi
 
 (cd "$root" && composer_cmd audit --no-interaction < /dev/null) || exit 1

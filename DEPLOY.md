@@ -73,7 +73,11 @@ required: the Vue Router base equals the Vite build base
   cd frontend
   $env:VITE_BASE='/hr-budget/public/app/'; $env:VITE_API_BASE_URL='/hr-budget/public'
   npm run build   # → ../public/app  (commit this artifact)
+  cd ..
+  node scripts/check-deploy-artifact.mjs
+  node scripts/check-deploy-artifact.mjs --git (git rev-parse HEAD)
   ```
+
 
 ## Troubleshooting
 
@@ -85,6 +89,3 @@ required: the Vue Router base equals the Vite build base
 | SPA loads blank, assets 404 at `/Program Files/Git/...` | SPA built in Git Bash (MSYS mangling) | rebuild in PowerShell (above), commit `public/app/` |
 | API calls 404 / hit the domain root | SPA built without `VITE_API_BASE_URL` | rebuild with `VITE_API_BASE_URL=/hr-budget/public` |
 | `No matching DirectoryIndex` at domain root | hitting `/` not `/hr-budget/public/app/` | use the full app URL |
-
-To see the real error behind a bare 500: set `APP_DEBUG=true` in `.env`
-temporarily, reload, then set it back to `false`.
