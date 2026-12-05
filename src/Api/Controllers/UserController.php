@@ -149,20 +149,16 @@ final class UserController
                 return;
             case 'duplicate_email':
                 ApiResponse::error('ไม่สามารถบันทึกผู้ใช้ได้ อาจมีอีเมลนี้อยู่แล้ว', 422);
-                return;
             case 'delete_conflict':
             case 'update_conflict':
                 ApiResponse::error('ไม่สามารถบันทึกผู้ใช้ได้ เนื่องจากมีข้อมูลที่เกี่ยวข้องอยู่', 409);
-                return;
             case 'cannot_self_demote':
             case 'cannot_self_change_role':
             case 'cannot_self_deactivate':
             case 'cannot_self_delete':
                 ApiResponse::error('ไม่สามารถเปลี่ยนแปลงสิทธิ์หรือสถานะของตนเองได้', 422);
-                return;
             case 'revoke_failed':
                 ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);
-                return;
             default:
                 ApiResponse::error('ดำเนินการไม่สำเร็จ', 422);
         }

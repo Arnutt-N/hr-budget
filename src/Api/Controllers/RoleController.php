@@ -127,19 +127,14 @@ final class RoleController
                 return;
             case 'role_in_use':
                 ApiResponse::error('บทบาทนี้ยังมีผู้ใช้ที่ถูกมอบสิทธิ์อยู่ ต้องถอนสิทธิ์ก่อนลบ', 409);
-                return;
             case 'duplicate_code':
                 ApiResponse::error('มีรหัสบทบาทนี้อยู่แล้ว', 422);
-                return;
             case 'cannot_disable_system_role':
                 ApiResponse::error('ไม่สามารถปิดบทบาทระบบได้', 422);
-                return;
             case 'cannot_modify_system_role_permissions':
                 ApiResponse::error('ไม่สามารถแก้สิทธิ์ของบทบาทระบบได้', 422);
-                return;
             case 'cannot_delete_system_role':
                 ApiResponse::error('ไม่สามารถลบบทบาทระบบได้', 422);
-                return;
             default:
                 ApiResponse::error('ดำเนินการไม่สำเร็จ', 422);
         }

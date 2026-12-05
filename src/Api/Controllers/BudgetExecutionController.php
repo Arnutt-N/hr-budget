@@ -81,6 +81,21 @@ final class BudgetExecutionController
      */
     private function streamXlsx(array $rows, int $fiscalYear): void
     {
+        $spreadsheet = $this->buildSpreadsheet($rows, $fiscalYear);
+        $filename = sprintf('budget_execution_%d.xlsx', $fiscalYear);
+        if (!headers_sent()) {
+            header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+            header('Content-Disposition: attachment; filename="' . $filename . '"');
+            header('X-Content-Type-Options: nosniff');
+            header('Cache-Control: max-age=0');
+        }
+        (new Xlsx($spreadsheet))->save('php://output');
+        exit;
+    }
+
+    /** @param array<int,array<string,mixed>> $rows */
+    private function buildSpreadsheet(array $rows, int $fiscalYear): Spreadsheet
+    {
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('Budget Execution');
@@ -142,15 +157,7 @@ final class BudgetExecutionController
                 ->applyFromArray(['borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN]]]);
         }
 
-        $filename = sprintf('budget_execution_%d.xlsx', $fiscalYear);
-        if (!headers_sent()) {
-            header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-            header('Content-Disposition: attachment; filename="' . $filename . '"');
-            header('X-Content-Type-Options: nosniff');
-            header('Cache-Control: max-age=0');
-        }
-        (new Xlsx($spreadsheet))->save('php://output');
-        exit;
+        return $spreadsheet;
     }
 
     /** Fiscal year (Buddhist era) from ?year=, else config default. */
@@ -162,7 +169,7 @@ final class BudgetExecutionController
         }
 
         $config = require __DIR__ . '/../../../config/app.php';
-        return (int) ($config['fiscal_year']['current'] ?? 2569);
+        return (int) ($config['fiscal_year']['current'] ?? throw new \RuntimeException('Missing fiscal year configuration'));
     }
 
     /** Optional organization filter from ?org=; null when absent/invalid/0. */

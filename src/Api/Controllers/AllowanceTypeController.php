@@ -65,7 +65,6 @@ final class AllowanceTypeController
             $ok = $this->service->update($user['role'] ?? 'viewer', (int) $id, $dto);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถแก้ไขชนิดเงินเพิ่มได้', 422);
-                return;
             }
 
             ApiResponse::ok($this->service->findById((int) $id));
@@ -90,7 +89,6 @@ final class AllowanceTypeController
             $id = $this->service->create($user['role'] ?? 'viewer', $dto);
             if ($id === null) {
                 ApiResponse::error('ไม่สามารถสร้างชนิดเงินเพิ่มได้ (รหัสซ้ำ)', 422);
-                return;
             }
 
             ApiResponse::created($this->service->findById($id));
@@ -108,7 +106,6 @@ final class AllowanceTypeController
             $ok = $this->service->delete($user['role'] ?? 'viewer', (int) $id);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถลบชนิดเงินเพิ่มได้', 422);
-                return;
             }
             ApiResponse::noContent();
         } catch (\Throwable $e) {
@@ -154,7 +151,6 @@ final class AllowanceTypeController
             $rateId = $this->rateService->create($user['role'] ?? 'viewer', $dto);
             if ($rateId === null) {
                 ApiResponse::error('ไม่สามารถบันทึกอัตราได้ (type ไม่มีจริง หรือเกิดวงจร derived)', 422);
-                return;
             }
 
             ApiResponse::created($this->rateService->listByType((int) $id));
@@ -179,7 +175,6 @@ final class AllowanceTypeController
             $ok = $this->rateService->update($user['role'] ?? 'viewer', (int) $rateId, $dto);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถแก้ไขอัตราได้ (ไม่พบ หรือเกิดวงจร derived)', 422);
-                return;
             }
 
             ApiResponse::ok($this->rateService->listByType((int) $id));

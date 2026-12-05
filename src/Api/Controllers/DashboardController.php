@@ -37,11 +37,13 @@ final class DashboardController
 
     public function chartData(): void
     {
-        AuthMiddleware::require();
+        $user = AuthMiddleware::require();
 
         try {
             $fiscalYear = $this->resolveFiscalYear();
-            ApiResponse::ok($this->service->monthlyExpenditure($fiscalYear));
+            $scope = $this->resolver->resolve($user);
+            $orgIds = $scope['hasAll'] ? null : $scope['orgIds'];
+            ApiResponse::ok($this->service->monthlyExpenditure($fiscalYear, $orgIds));
         } catch (\Throwable $e) {
             error_log("[DashboardController::chartData] {$e->getMessage()}");
             ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);
@@ -59,6 +61,6 @@ final class DashboardController
         }
 
         $config = require __DIR__ . '/../../../config/app.php';
-        return (int) ($config['fiscal_year']['current'] ?? 2569);
+        return (int) ($config['fiscal_year']['current'] ?? throw new \RuntimeException('Missing fiscal year configuration'));
     }
 }

@@ -53,7 +53,6 @@ final class PersonnelAllowanceController
             $id = $this->service->create($user['role'] ?? 'viewer', $dto);
             if ($id === null) {
                 ApiResponse::error('ไม่สามารถบันทึกการรับจริงได้ (อัตราหรือชนิดเงินเพิ่มไม่มีจริง)', 422);
-                return;
             }
 
             ApiResponse::created($this->service->list(1, 50, []));
@@ -78,7 +77,6 @@ final class PersonnelAllowanceController
             $ok = $this->service->update($user['role'] ?? 'viewer', (int) $id, $dto);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถแก้ไขการรับจริงได้', 422);
-                return;
             }
 
             ApiResponse::ok($this->service->list(1, 50, []));
@@ -96,7 +94,6 @@ final class PersonnelAllowanceController
             $ok = $this->service->delete($user['role'] ?? 'viewer', (int) $id);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถลบการรับจริงได้', 422);
-                return;
             }
             ApiResponse::noContent();
         } catch (\Throwable $e) {

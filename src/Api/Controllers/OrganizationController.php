@@ -48,7 +48,6 @@ final class OrganizationController
             $id = $this->service->create($user['role'] ?? 'viewer', $dto);
             if ($id === null) {
                 ApiResponse::error('ไม่สามารถสร้างหน่วยงานได้ อาจมีรหัสนี้อยู่แล้ว', 422);
-                return;
             }
 
             $item = $this->service->findById($id);
@@ -100,7 +99,6 @@ final class OrganizationController
             }
             if ($result === false) {
                 ApiResponse::error('ไม่สามารถแก้ไขหน่วยงานได้', 422);
-                return;
             }
             ApiResponse::ok($this->service->findById((int) $id));
         } catch (\PDOException $e) {

@@ -31,7 +31,6 @@ final class DisbursementRecordController
             $record = $this->service->createOrFetchRecord($user['role'] ?? 'viewer', $user, $dto);
             if ($record === null) {
                 ApiResponse::error('ไม่สามารถสร้างรายการบันทึกได้ ตรวจสอบรอบบันทึกหรือกิจกรรม', 422);
-                return;
             }
 
             ApiResponse::created($record);
@@ -69,7 +68,6 @@ final class DisbursementRecordController
             $detail = $this->service->saveRecordItems($user['role'] ?? 'viewer', $user, (int) $id, $dto);
             if ($detail === null) {
                 ApiResponse::error('ไม่สามารถบันทึกยอดได้ ตรวจสอบรายการหรือสถานะ', 422);
-                return;
             }
 
             ApiResponse::ok($detail);

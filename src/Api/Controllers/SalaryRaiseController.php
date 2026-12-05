@@ -42,7 +42,6 @@ final class SalaryRaiseController
             $id = $this->service->create($user['role'] ?? 'viewer', $dto);
             if ($id === null) {
                 ApiResponse::error('ไม่สามารถสร้างรอบเลื่อนได้ (อาจมีรอบเดือน/ปีนี้อยู่แล้ว)', 422);
-                return;
             }
 
             ApiResponse::created($this->service->listRounds());
@@ -70,7 +69,6 @@ final class SalaryRaiseController
             $ok = $this->service->setIncludeInBudget($user['role'] ?? 'viewer', (int) $id, $include);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถอัปเดตสวิตช์ได้', 422);
-                return;
             }
 
             ApiResponse::ok($this->service->listRounds());
@@ -116,7 +114,6 @@ final class SalaryRaiseController
             $ok = $this->service->markProgress($user['role'] ?? 'viewer', (int) $id, $organizationId, $status, $docNo);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถบันทึกสถานะได้ (รอบ/หน่วยงานไม่มีจริง หรือสถานะไม่ถูกต้อง)', 422);
-                return;
             }
 
             ApiResponse::ok($this->service->listProgress((int) $id));
@@ -134,7 +131,6 @@ final class SalaryRaiseController
             $created = $this->service->seedProgressForAllOrganizations($user['role'] ?? 'viewer', (int) $id);
             if ($created === null) {
                 ApiResponse::error('ไม่สามารถสร้างแถวติดตามได้', 422);
-                return;
             }
 
             ApiResponse::ok([

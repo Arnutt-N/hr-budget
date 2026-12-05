@@ -57,7 +57,6 @@ final class PositionController
             $id = $this->service->create($user['role'] ?? 'viewer', $dto);
             if ($id === null) {
                 ApiResponse::error('ไม่สามารถสร้างอัตรากำลังได้ อาจมีเลขถือจ่ายนี้อยู่แล้ว', 422);
-                return;
             }
 
             ApiResponse::created($this->service->findById($id));
@@ -100,7 +99,6 @@ final class PositionController
             $ok = $this->service->update($user['role'] ?? 'viewer', (int) $id, $dto);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถแก้ไขอัตรากำลังได้ อาจมีเลขถือจ่ายซ้ำหรือไม่พบอัตรา', 422);
-                return;
             }
 
             ApiResponse::ok($this->service->findById((int) $id));
@@ -118,7 +116,6 @@ final class PositionController
             $ok = $this->service->delete($user['role'] ?? 'viewer', (int) $id);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถลบอัตรากำลังได้', 422);
-                return;
             }
             ApiResponse::noContent();
         } catch (\Throwable $e) {
@@ -160,7 +157,6 @@ final class PositionController
             $versionId = $this->service->createVersion($user['role'] ?? 'viewer', (int) $id, $dto);
             if ($versionId === null) {
                 ApiResponse::error('ไม่สามารถเพิ่มเวอร์ชันได้', 422);
-                return;
             }
 
             $versions = $this->service->listVersions((int) $id);
@@ -186,7 +182,6 @@ final class PositionController
             $ok = $this->service->updateVersion($user['role'] ?? 'viewer', (int) $id, (int) $versionId, $dto);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถแก้ไขเวอร์ชันได้ (ช่วงเวลาอาจซ้อนกับเวอร์ชันอื่น)', 422);
-                return;
             }
 
             $versions = $this->service->listVersions((int) $id);

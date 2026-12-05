@@ -6,7 +6,6 @@
  */
 
 // Report errors into PHP's log, but do NOT display them to end users.
-// APP_DEBUG (read after .env loads below) can opt-in to on-screen display.
 error_reporting(E_ALL);
 ini_set('display_errors', '0');
 ini_set('log_errors', '1');
@@ -42,13 +41,6 @@ define('BASE_URL', $protocol . '://' . $host . $basePath);
 
 // Set timezone
 date_default_timezone_set($_ENV['APP_TIMEZONE'] ?? 'Asia/Bangkok');
-
-// Opt-in to on-screen errors ONLY when explicitly in debug mode.
-// Accept common truthy forms ("true", "1") from .env.
-$__debug = filter_var($_ENV['APP_DEBUG'] ?? false, FILTER_VALIDATE_BOOLEAN);
-if ($__debug) {
-    ini_set('display_errors', '1');
-}
 
 // Apply CORS middleware for /api/* requests (must run BEFORE Auth::init
 // because Auth starts a session and sends Set-Cookie which complicates preflight).

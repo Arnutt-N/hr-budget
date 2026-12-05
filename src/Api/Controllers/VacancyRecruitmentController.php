@@ -53,7 +53,6 @@ final class VacancyRecruitmentController
             $id = $this->service->create($user['role'] ?? 'viewer', $dto);
             if ($id === null) {
                 ApiResponse::error('ไม่สามารถบันทึกหลักฐานได้ (อัตราหรือปีงบไม่มีจริง)', 422);
-                return;
             }
 
             ApiResponse::created($this->service->list(1, 50, []));
@@ -78,7 +77,6 @@ final class VacancyRecruitmentController
             $ok = $this->service->update($user['role'] ?? 'viewer', (int) $id, $dto);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถแก้ไขหลักฐานได้', 422);
-                return;
             }
 
             ApiResponse::ok($this->service->list(1, 50, []));
@@ -96,7 +94,6 @@ final class VacancyRecruitmentController
             $ok = $this->service->delete($user['role'] ?? 'viewer', (int) $id);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถลบหลักฐานได้', 422);
-                return;
             }
             ApiResponse::noContent();
         } catch (\Throwable $e) {

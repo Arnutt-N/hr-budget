@@ -46,7 +46,6 @@ final class DisbursementSessionController
             $session = $this->service->createOrFetchSession($user['role'] ?? 'viewer', $user, $dto);
             if ($session === null) {
                 ApiResponse::error('ไม่สามารถสร้างรอบบันทึกได้ ตรวจสอบสิทธิ์หรือหน่วยงาน', 422);
-                return;
             }
 
             ApiResponse::created($session);
@@ -77,7 +76,6 @@ final class DisbursementSessionController
             $ok = $this->service->deleteSession($user['role'] ?? 'viewer', $user, (int) $id);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถลบได้ ตรวจสอบสิทธิ์หรือรอบบันทึก', 422);
-                return;
             }
 
             ApiResponse::noContent();
