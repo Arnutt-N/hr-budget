@@ -37,9 +37,12 @@ export const useDisbursementWizard = defineStore('disbursementWizard', () => {
     step.value = nextStep
   }
 
-  /** Step 2 result: store the created record and advance to Step 3. */
+  /** Step 2 result: store the created record and advance to Step 3.
+   * Switching records discards the previous draft: each record's amounts
+   * are bound to its own record id (seeded from its detail). */
   function setRecord(r: DisbursementRecord, nextStep = 3): void {
     record.value = r
+    amounts.value = {}
     step.value = nextStep
   }
 

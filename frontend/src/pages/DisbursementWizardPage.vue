@@ -182,12 +182,18 @@ const leafItems = computed<ExpenseItem[]>(() => {
 // activity re-prefills, while navigating back/forward within one record keeps edits.
 const seededRecordId = ref(0)
 
+// A record's draft is usable only once its detail has loaded AND the
+// amounts have been seeded for that record id (no stale cross-record map).
+const detailSeeded = computed(
+  () => !!recordDetail && seededRecordId.value === recordId.value,
+)
+
 // Once the tree + record detail are both loaded, seed the amounts map for
 // every active item, prefilling from existing trackings. Re-seeds per record.
 watch(
   [expenseTree, recordDetail],
   ([tree, detail]) => {
-    if (!tree || !detail || wizard.step !== 3) return
+    if (!tree || !detail) return
     if (seededRecordId.value === detail.record.id) return
     seededRecordId.value = detail.record.id
     const next: Record<number, SaveTrackingItem> = {}
@@ -249,6 +255,10 @@ function updateAmount(
 
 function goToStep3Summary(): void {
   errorMsg.value = ''
+  if (!detailSeeded.value) {
+    errorMsg.value = 'กรุณารอข้อมูลรายการของกิจกรรมนี้ก่อน'
+    return
+  }
   wizard.goToStep(4)
 }
 
@@ -275,6 +285,10 @@ const selectedActivityName = computed(() => {
 // ---- Step 4: save ----
 async function submitFinal(): Promise<void> {
   errorMsg.value = ''
+  if (!detailSeeded.value) {
+    errorMsg.value = 'ไม่พบรายการที่จะบันทึก'
+    return
+  }
   if (!wizard.record) {
     errorMsg.value = 'ไม่พบรายการที่จะบันทึก'
     return
@@ -554,7 +568,9 @@ const AMOUNT_FIELDS: { key: keyof Omit<SaveTrackingItem, 'expense_item_id'>; lab
           <button
             type="button"
             @click="goToStep3Summary"
-            class="rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700"
+            :disabled="!detailSeeded"
+            :title="!detailSeeded ? 'รายการยังไม่ถูกต้อง' : undefined"
+            class="rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-50"
           >
             ถัดไป
           </button>
@@ -625,7 +641,7 @@ const AMOUNT_FIELDS: { key: keyof Omit<SaveTrackingItem, 'expense_item_id'>; lab
           <button
             type="button"
             @click="submitFinal"
-            :disabled="saveRecordMut.isPending.value || recordFailed"
+            :disabled="saveRecordMut.isPending.value || recordFailed || !detailSeeded"
             :title="!saveRecordMut.isPending.value && recordFailed ? 'บันทึกไม่สำเร็จ – ดูข้อผิดพลาดด้านบน' : undefined"
             class="rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-50"
           >
