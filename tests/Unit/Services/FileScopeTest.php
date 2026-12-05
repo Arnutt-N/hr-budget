@@ -11,8 +11,7 @@ use App\Services\FileService;
  * Phase 9. A file attached to a request is listable/downloadable by the request
  * owner, an admin, or anyone whose granted org subtree contains the request's
  * org. Ungranted non-owners see nothing. WRITE paths are owner/admin-only for
- * request attachments; vault files (request_id NULL/0) follow the VaultService
- * policies — read = any authenticated user, mutate (delete) = admin|editor.
+ * request attachments. Vault files must use the vault endpoints instead.
  */
 class FileScopeTest extends RbacSqliteTestCase
 {
@@ -252,21 +251,21 @@ class FileScopeTest extends RbacSqliteTestCase
     }
 
     /** @test */
-    public function editor_can_delete_vault_file(): void
+    public function editor_cannot_delete_vault_file_through_attachment_service(): void
     {
         $f = $this->makeVaultFile();
         $editor = $this->makeUser('editor');
 
-        $this->assertTrue($this->service->delete($f, $editor['id'], 'editor'));
+        $this->assertFalse($this->service->delete($f, $editor['id'], 'editor'));
     }
 
     /** @test */
-    public function admin_can_delete_vault_file(): void
+    public function admin_cannot_delete_vault_file_through_attachment_service(): void
     {
         $f = $this->makeVaultFile();
         $admin = $this->makeAdmin();
 
-        $this->assertTrue($this->service->delete($f, $admin['id'], 'admin'));
+        $this->assertFalse($this->service->delete($f, $admin['id'], 'admin'));
     }
 
     // ---- download-info scoping ----
@@ -291,7 +290,7 @@ class FileScopeTest extends RbacSqliteTestCase
     }
 
     /** @test */
-    public function viewer_can_download_vault_file_but_not_others_request_attachment(): void
+    public function viewer_cannot_download_vault_file_or_others_request_attachment(): void
     {
         $org = $this->makeOrg(null, 0);
         $owner = $this->makeUser('viewer');
@@ -303,8 +302,7 @@ class FileScopeTest extends RbacSqliteTestCase
         $vault = $this->makeVaultFile();
 
         $vaultInfo = $this->service->getDownloadInfo($vault, $stranger['id'], 'viewer');
-        $this->assertNotNull($vaultInfo);
-        $this->assertSame('vault.pdf', $vaultInfo['name']);
+        $this->assertNull($vaultInfo);
         $this->assertNull($this->service->getDownloadInfo($attached, $stranger['id'], 'viewer'));
     }
 }

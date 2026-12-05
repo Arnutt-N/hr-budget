@@ -50,7 +50,6 @@ final class AuthController
                 header('Retry-After: 60');
             }
             ApiResponse::error('พยายามเข้าสู่ระบบบ่อยเกินไป กรุณารอสักครู่', 429);
-            return;
         }
 
         $result = $this->service->authenticate($dto->email, $dto->password);
@@ -103,7 +102,6 @@ final class AuthController
         AuthCookie::clear();
         if ($revokeFailed) {
             ApiResponse::error('ออกจากระบบแล้ว แต่การเพิกถอนโทเค็นไม่สำเร็จ กรุณาแจ้งผู้ดูแลระบบ', 500);
-            return;
         }
         ApiResponse::noContent();
     }

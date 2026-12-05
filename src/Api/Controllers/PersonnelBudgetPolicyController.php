@@ -43,7 +43,6 @@ final class PersonnelBudgetPolicyController
             $id = $this->service->create($user['role'] ?? 'viewer', $dto);
             if ($id === null) {
                 ApiResponse::error('ไม่สามารถสร้างนโยบายได้ (ปีงบไม่มีจริง หรือมีนโยบายของปีนี้อยู่แล้ว)', 422);
-                return;
             }
 
             ApiResponse::created($this->service->findById($id));
@@ -68,7 +67,6 @@ final class PersonnelBudgetPolicyController
             $ok = $this->service->update($user['role'] ?? 'viewer', (int) $id, $dto);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถแก้ไขนโยบายได้', 422);
-                return;
             }
 
             ApiResponse::ok($this->service->findById((int) $id));

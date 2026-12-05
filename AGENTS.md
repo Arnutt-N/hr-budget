@@ -29,10 +29,10 @@ MySQL/MariaDB. Deployed under Laragon at the subdirectory `/hr_budget/public/`.
 # Frontend = Vue 3 SPA in frontend/ (Vite dev server on :5174)
 cd frontend && npm run dev
 cd frontend && npm run build           # DEFAULT build → frontend/dist (base '/'), the CI artifact
-# Deploy build → public/app/ (tracked, served by PHP) with the subdirectory base:
-cd frontend && VITE_BASE=/hr_budget/public/app/ VITE_API_BASE_URL=/hr_budget/public npm run build   # bash
-#   PowerShell: $env:VITE_BASE='/hr_budget/public/app/'; $env:VITE_API_BASE_URL='/hr_budget/public'; npm run build
-#   VITE_API_BASE_URL is required for subdirectory deploys; without it the SPA calls /api/v1 at root.
+# Local Laragon smoke build from frontend/ (PowerShell):
+# $env:VITE_BASE='/hr_budget/public/app/'; $env:VITE_API_BASE_URL='/hr_budget/public'; npm run build
+# Back at the repo root: node scripts/check-deploy-artifact.mjs --local
+# Use DEPLOY.md for the production build that belongs in the commit.
 
 # PHP tests (PHPUnit 10.5)
 vendor/bin/phpunit --testsuite Unit
@@ -197,7 +197,7 @@ Separate from the web MVC side, API routes are registered at the top of `routes/
 
 ### Fiscal year conventions
 
-- Buddhist calendar, `config/app.php > fiscal_year.current = 2569` (= 2026 CE)
+- Buddhist calendar, `config/app.php > fiscal_year.current = 2570` (= 2027 CE)
 - Year boundary: October 1 → September 30 (`start_month=10`, `end_month=9`)
 - Most budget queries scope by `fiscal_year_id`; avoid assuming Gregorian year in date math
 
@@ -228,8 +228,7 @@ remote `main`.
 ### Static analysis status
 
 - **`vendor/bin/phpstan` IS wired**, exposed via `composer analyse`, included in
-  `.github/workflows/ci.yml` as a DB-independent step (PR #39). Pre-existing findings are
-  captured in `phpstan-baseline.neon`.
+  `.github/workflows/ci.yml` as a DB-independent step (PR #39). The current configuration has no baseline.
 - **`composer audit` IS wired in CI**, a blocking step in `.github/workflows/ci.yml`
   (backend job, after PHPStan, `--no-interaction`). Still not part of `composer verify`
   locally and not a composer script (a script named `audit` would recurse with the native
@@ -341,7 +340,7 @@ supported surface.
 
 - **No migration framework.** Files in `database/migrations/` are hand-written SQL applied via
   the runners in that directory (`run_migrations.bat` / `run_migrations.sh`, shell out to
-  `mysql` CLI). Range currently `001`–`098`.
+  `mysql` CLI). Range currently `001`–`101`.
 - **Number collisions exist:** `022_*` (two files), `023_*` (two files), `024_*` (two files).
   Several numbers are skipped (`005`, `006`, `020`, `030`, `039`, `042–049`, `055–059`).
   **Check the directory before adding a new one, don't just increment the highest existing number.**

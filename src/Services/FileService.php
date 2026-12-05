@@ -125,19 +125,18 @@ final class FileService
         }
 
         $requestId = (int) $file['request_id'];
-        if ($requestId > 0) {
-            $request = Database::queryOne("SELECT created_by, org_id FROM budget_requests WHERE id = ?", [$requestId]);
-            if ($request === null) {
-                // Stale attachment whose parent request is gone: only admins may read it.
-                if ($role !== 'admin') {
-                    return null;
-                }
-            } elseif (!$this->canReadRequest($userId, $role, $request)) {
+        if ($requestId <= 0) {
+            return null;
+        }
+        $request = Database::queryOne("SELECT created_by, org_id FROM budget_requests WHERE id = ?", [$requestId]);
+        if ($request === null) {
+            // Stale attachment whose parent request is gone: only admins may read it.
+            if ($role !== 'admin') {
                 return null;
             }
+        } elseif (!$this->canReadRequest($userId, $role, $request)) {
+            return null;
         }
-        // request_id NULL/0 = vault file → readable by any authenticated user
-        // (VaultService read policy), so no extra check falls through here.
 
         $full = self::containedPath((string) $file['file_path']);
         if ($full === null || !is_file($full)) {
@@ -159,31 +158,26 @@ final class FileService
         }
 
         $requestId = (int) $file['request_id'];
-        if ($requestId > 0) {
-            $request = Database::queryOne("SELECT created_by, request_status FROM budget_requests WHERE id = ?", [$requestId]);
-            if ($request === null) {
-                // Stale attachment: parent request gone → admin only.
-                if ($role !== 'admin') {
-                    return false;
-                }
-            } elseif ($role !== 'admin' && (int) $request['created_by'] !== $userId) {
+        if ($requestId <= 0) {
+            return false;
+        }
+        $request = Database::queryOne("SELECT created_by, request_status FROM budget_requests WHERE id = ?", [$requestId]);
+        if ($request === null) {
+            // Stale attachment: parent request gone → admin only.
+            if ($role !== 'admin') {
                 return false;
             }
-            // Mirror upload(): attachments are immutable once the request
-            // leaves the editable state, so approved evidence cannot vanish.
-            // Admins keep override authority (evidence correction after a
-            // mistaken approval).
-            if ($role !== 'admin'
-                && $request !== null
-                && !in_array((string) ($request['request_status'] ?? ''), self::EDITABLE_STATUSES, true)
-            ) {
-                return false;
-            }
-        } elseif (!in_array($role, ['admin', 'editor'], true)) {
-            // Vault file (request_id NULL/0): the request-attachment ownership
-            // check cannot apply, so fall back to the vault mutate policy
-            // (admin|editor) — otherwise any viewer could delete vault blobs
-            // through this endpoint, bypassing VaultService's gate.
+        } elseif ($role !== 'admin' && (int) $request['created_by'] !== $userId) {
+            return false;
+        }
+        // Mirror upload(): attachments are immutable once the request
+        // leaves the editable state, so approved evidence cannot vanish.
+        // Admins keep override authority (evidence correction after a
+        // mistaken approval).
+        if ($role !== 'admin'
+            && $request !== null
+            && !in_array((string) ($request['request_status'] ?? ''), self::EDITABLE_STATUSES, true)
+        ) {
             return false;
         }
 

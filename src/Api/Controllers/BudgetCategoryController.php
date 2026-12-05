@@ -68,7 +68,6 @@ final class BudgetCategoryController
             $id = $this->service->create($user['role'] ?? 'viewer', $dto);
             if ($id === null) {
                 ApiResponse::error('ไม่สามารถสร้างหมวดงบประมาณได้', 422);
-                return;
             }
 
             $item = $this->service->findById($id);
@@ -116,7 +115,6 @@ final class BudgetCategoryController
             $ok = $this->service->update($user['role'] ?? 'viewer', (int) $id, $dto);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถแก้ไขหมวดงบประมาณได้', 422);
-                return;
             }
 
             $item = $this->service->findById((int) $id);
@@ -139,7 +137,6 @@ final class BudgetCategoryController
             $ok = $this->service->delete($user['role'] ?? 'viewer', (int) $id);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถลบหมวดงบประมาณได้', 422);
-                return;
             }
             ApiResponse::noContent();
         } catch (\Throwable $e) {
@@ -182,7 +179,6 @@ final class BudgetCategoryController
             $id = $this->service->createItem($user['role'] ?? 'viewer', (int) $categoryId, $dto);
             if ($id === null) {
                 ApiResponse::error('ไม่สามารถสร้างรายการได้', 422);
-                return;
             }
 
             $item = $this->service->listItems((int) $categoryId);
@@ -212,7 +208,6 @@ final class BudgetCategoryController
             $ok = $this->service->updateItem($user['role'] ?? 'viewer', (int) $itemId, $dto, (int) $categoryId);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถแก้ไขรายการได้', 422);
-                return;
             }
 
             $items = $this->service->listItems((int) $categoryId);
@@ -235,7 +230,6 @@ final class BudgetCategoryController
             $ok = $this->service->deleteItem($user['role'] ?? 'viewer', (int) $itemId, (int) $categoryId);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถลบรายการได้', 422);
-                return;
             }
             ApiResponse::noContent();
         } catch (\Throwable $e) {
@@ -256,7 +250,6 @@ final class BudgetCategoryController
             $ok = $this->service->restoreItem($user['role'] ?? 'viewer', (int) $itemId, (int) $categoryId);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถกู้คืนรายการได้', 422);
-                return;
             }
 
             $items = $this->service->listItems((int) $categoryId);

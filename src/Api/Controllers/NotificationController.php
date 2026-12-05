@@ -56,7 +56,6 @@ final class NotificationController
             $ok = $this->service->markRead((int) $id, (int) $user['id']);
             if (!$ok) {
                 ApiResponse::error('ไม่พบการแจ้งเตือน', 404);
-                return;
             }
             ApiResponse::ok(['marked_read' => true]);
         } catch (\Throwable $e) {

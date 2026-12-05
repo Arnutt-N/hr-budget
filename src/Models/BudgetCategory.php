@@ -8,6 +8,7 @@
 namespace App\Models;
 
 use App\Core\Database;
+use App\Core\TreeBuilder;
 
 class BudgetCategory
 {
@@ -43,35 +44,7 @@ class BudgetCategory
      */
     public static function buildTree(array $categories, ?int $parentId = null, array $visited = []): array
     {
-        $byParent = [];
-        foreach ($categories as $category) {
-            $key = $category['parent_id'] !== null ? (int) $category['parent_id'] : 0;
-            $byParent[$key][] = $category;
-        }
-
-        return self::buildLevel($byParent, $parentId, $visited);
-    }
-
-    private static function buildLevel(array $byParent, ?int $parentId, array $visited): array
-    {
-        $tree = [];
-        foreach ($byParent[$parentId ?? 0] ?? [] as $category) {
-            $id = (int) ($category['id'] ?? 0);
-            if ($id > 0 && isset($visited[$id])) {
-                continue;
-            }
-            $nextVisited = $visited;
-            if ($id > 0) {
-                $nextVisited[$id] = true;
-            }
-            $children = self::buildLevel($byParent, $id, $nextVisited);
-            if ($children) {
-                $category['children'] = $children;
-            }
-            $tree[] = $category;
-        }
-
-        return $tree;
+        return TreeBuilder::build($categories, $parentId, $visited);
     }
 
     /**

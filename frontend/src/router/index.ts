@@ -3,6 +3,7 @@ import { buildDocumentTitle } from '@/lib/routeTitle'
 import { useAuthStore } from '@/stores/auth'
 import { queryClient } from '@/lib/queryClient'
 import { myPermissionsQueryOptions } from '@/queries/usePermissions'
+import { vaultCapabilitiesQueryOptions } from '@/queries/useVault'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -97,7 +98,6 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/pages/NotificationListPage.vue'),
         meta: { title: 'การแจ้งเตือน' },
       },
-      // Document vault (authed — read for all, mutate gated to admin/editor in-page)
       {
         path: 'vault',
         name: 'vault',
@@ -256,6 +256,15 @@ router.beforeEach(async (to) => {
 
   if (to.meta.requiresAdmin && auth.user?.role !== 'admin') {
     return { name: 'dashboard' }
+  }
+
+  if (to.name === 'vault') {
+    try {
+      const capabilities = await queryClient.fetchQuery(vaultCapabilitiesQueryOptions)
+      if (capabilities.read !== true) return { name: 'dashboard' }
+    } catch {
+      return { name: 'dashboard' }
+    }
   }
 
   // Delegated RBAC: an org_admin holding user.manage / role.manage may open

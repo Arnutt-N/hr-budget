@@ -1,7 +1,12 @@
 import { apiFetch } from '@/composables/useApi'
 import { apiUrl } from '@/api/base'
+
 import type { ApiResponse } from '@/types/api'
 import type { VaultFolder, VaultFile, FolderListResponse, VaultYear } from '@/types/vault'
+
+export function fetchVaultCapabilities() {
+  return apiFetch<{ read: boolean; write: boolean }>('/vault/capabilities')
+}
 
 export interface CreateFolderPayload {
   name: string

@@ -16,6 +16,7 @@ return [
     'budget_sheet' => '16002',
     'activity_file' => $sourceDir . '/16002_กิจกรรมหลัก.xls',
     'activity_sheet' => 'report',
+    // 16002_รหัสงบประมาณ.xlsx uses FY 2569, also used for its activity workbook.
     'fiscal_year' => 2569,
     'dry_run' => false,
     'verbose' => false,

@@ -281,7 +281,6 @@ final class UserService
         if ($targetRole === 'admin') {
             return false;
         }
-        // A legacy viewer cannot create or promote an editor who can mutate Vault files.
         if (($actor['role'] ?? 'viewer') === 'viewer' && $targetRole === 'editor') {
             return false;
         }

@@ -28,14 +28,15 @@ final class AnalyticsQueryDto
         public readonly string $dimension = 'year',
     ) {}
 
-    public static function fromQueryString(): self
+    /** @param array{current?: int}|null $fiscalYearConfig */
+    public static function fromQueryString(?array $fiscalYearConfig = null): self
     {
         $yearParam = $_GET['fiscal_year'] ?? null;
         if ($yearParam !== null && ctype_digit((string) $yearParam)) {
             $fiscalYear = (int) $yearParam;
         } else {
-            $config = require __DIR__ . '/../../config/app.php';
-            $fiscalYear = (int) ($config['fiscal_year']['current'] ?? 2569);
+            $fiscalYearConfig ??= (require __DIR__ . '/../../config/app.php')['fiscal_year'] ?? [];
+            $fiscalYear = (int) ($fiscalYearConfig['current'] ?? throw new \RuntimeException('Missing fiscal year configuration'));
         }
 
         $dimension = $_GET['dimension'] ?? 'year';

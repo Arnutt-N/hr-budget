@@ -80,19 +80,14 @@ final class AccessGrantController
                 return;
             case 'org_not_found':
                 ApiResponse::error('ไม่พบหน่วยงานที่ระบุ', 422);
-                return;
             case 'grant_failed':
                 ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);
-                return;
             case 'role_not_found':
                 ApiResponse::error('ไม่พบบทบาทที่ระบุ', 422);
-                return;
             case 'role_inactive':
                 ApiResponse::error('บทบาทนี้ถูกปิดใช้งานอยู่', 422);
-                return;
             case 'duplicate_grant':
                 ApiResponse::error('มีการมอบสิทธิ์นี้อยู่แล้ว', 422);
-                return;
             case 'forbidden_self_grant':
             case 'forbidden_self_revoke':
             case 'forbidden_target':

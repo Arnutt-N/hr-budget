@@ -99,13 +99,10 @@ final class ApprovalChainController
                 return;
             case 'not_in_chain':
                 ApiResponse::error('คำขอยังไม่เข้าสายอนุมัติ', 422);
-                return;
             case 'not_pending':
                 ApiResponse::error('คำขอไม่อยู่ในสถานะรออนุมัติ', 422);
-                return;
             case 'no_level_config':
                 ApiResponse::error('ไม่พบการตั้งค่าระดับอนุมัติ', 422);
-                return;
             case 'forbidden_self_approve':
                 ApiResponse::forbidden('ไม่อนุญาตให้อนุมัติคำขอของตนเอง');
                 return;
@@ -115,7 +112,6 @@ final class ApprovalChainController
                 return;
             case 'stale_level':
                 ApiResponse::error('คำขอได้รับการดำเนินการแล้ว กรุณาตรวจสอบสถานะใหม่', 422);
-                return;
             default:
                 ApiResponse::error('ดำเนินการไม่สำเร็จ', 422);
         }

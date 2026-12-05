@@ -17,8 +17,7 @@ use App\Repositories\ExpenseStructureRepository;
  * Orchestrates the monthly disbursement tracking flow:
  *   session (org + fy + month) → activities → record (per activity) → trackings.
  *
- * Role/org gating: non-admin users may only act within their own organization,
- * so the client-supplied organization_id is ignored for them (security control).
+ * Role/org gating: non-admin access is limited to granted organizations.
  * All multi-write operations run inside a DB transaction.
  */
 final class DisbursementService
@@ -34,13 +33,10 @@ final class DisbursementService
     ) {}
 
     /**
-     * Org ids a non-admin user may READ (Phase 10 additive scope): their own org
-     * UNION any org inside a granted subtree. Returns null when there is no
+     * Org ids a non-admin user may read, including granted subtrees. Returns null when there is no
      * restriction at all (super admin, or an org-wide 'all' grant). Returns an
      * empty array when the user may read nothing.
      *
-     * READ-only — write paths keep the stricter own-org rule (resolveOrgId /
-     * canAccessOrg) so a subtree viewer can see but not mutate child-org data.
      *
      * @param array<string,mixed> $user
      * @return array<int,int>|null
@@ -51,24 +47,18 @@ final class DisbursementService
             return null;
         }
 
-        $scope = $this->scopeResolver->resolve($user);
+        $scope = $this->scopeResolver->resolveForPermission((int) ($user['id'] ?? 0), 'disbursement.view');
         if ($scope['hasAll']) {
             return null;
         }
 
-        $ids = $scope['orgIds'];
-        $ownOrg = (int) ($user['org_id'] ?? $user['organization_id'] ?? 0);
-        if ($ownOrg > 0) {
-            $ids[] = $ownOrg;
-        }
-
-        return array_values(array_unique(array_map('intval', $ids)));
+        return array_values(array_unique(array_map('intval', $scope['orgIds'])));
     }
 
     /**
      * Object-level READ guard mirroring readableOrgIds(): true when the target
-     * org is within the user's readable set (own org ∪ granted subtree), or when
-     * there is no restriction (admin / 'all' grant).
+     * org is within the user's readable set (granted subtree for
+     * disbursement.view), or when there is no restriction (admin / 'all' grant).
      *
      * @param array<string,mixed> $user
      */
@@ -92,30 +82,19 @@ final class DisbursementService
             return $requestedOrgId;
         }
 
-        $ownOrg = (int) ($user['org_id'] ?? $user['organization_id'] ?? 0);
-        $scope = $this->scopeResolver->resolve($user);
-
-        if ($requestedOrgId > 0 && (
-            $scope['hasAll']
-            || in_array($requestedOrgId, $scope['orgIds'], true)
-            || ($ownOrg > 0 && $requestedOrgId === $ownOrg)
-        )) {
-            return $requestedOrgId;
+        if ($requestedOrgId > 0) {
+            return $this->canAccessOrg($role, $user, $requestedOrgId) ? $requestedOrgId : 0;
         }
 
-        if ($ownOrg > 0) {
-            return $ownOrg;
-        }
-
-        return $scope['orgIds'][0] ?? 0;
+        $scope = $this->scopeResolver->resolveForPermission((int) ($user['id'] ?? 0), 'disbursement.record');
+        return $scope['anchorOrgId'] ?? 0;
     }
 
     /**
      * Object-level ownership guard (BOLA/IDOR defense).
      *
-     * Admins may act on any organization. A non-admin may act on rows belonging
-     * to their own organization or an organization within their RBAC scope.
-     * READ paths use canReadOrg (subtree-aware, Phase 10).
+     * Admins may act on any organization. A non-admin may act on rows whose
+     * organization the grant for the permission covers.
      */
     private function isUniqueConflict(\PDOException $e): bool
     {
@@ -137,17 +116,13 @@ final class DisbursementService
             return false;
         }
 
-        $ownOrg = (int) ($user['org_id'] ?? $user['organization_id'] ?? 0);
-        if ($ownOrg > 0 && $targetOrgId === $ownOrg) {
-            return true;
-        }
-
-        $scope = $this->scopeResolver->resolve($user);
+        $scope = $this->scopeResolver->resolveForPermission((int) ($user['id'] ?? 0), 'disbursement.record');
         return $scope['hasAll'] || in_array($targetOrgId, $scope['orgIds'], true);
     }
 
     /**
-     * List sessions with filters + pagination. Non-admin is scoped to own org.
+     * List sessions with filters + pagination. Non-admin is scoped to the
+     * organizations their disbursement.view grant covers.
      *
      * @return array{data: array<int,array<string,mixed>>, meta: array{total:int,page:int,per_page:int,total_pages:int}}
      */
@@ -155,8 +130,8 @@ final class DisbursementService
     {
         $filters = $query->toFilters();
 
-        // Scope reads to the viewer's own org ∪ granted subtree
-        // (additive). null = no restriction (admin / 'all'); [] = deny-all.
+        // Scope reads to the organizations the disbursement.view grant covers.
+        // null = no restriction (admin / 'all'); [] = deny-all.
         $readable = $this->readableOrgIds($role, $user);
         if ($readable !== null) {
             $filters['organization_ids'] = $readable;
@@ -178,7 +153,7 @@ final class DisbursementService
 
     /**
      * Create-or-fetch a session for (org, fy, month). Idempotent.
-     * Non-admin org is forced to the user's own org.
+     * Non-admin org is restricted to the granted scope.
      */
     public function createOrFetchSession(string $role, array $user, CreateDisbursementSessionDto $dto): ?array
     {
@@ -216,8 +191,8 @@ final class DisbursementService
     }
 
     /**
-     * Fetch a single session. Non-admin may read sessions in their own org or a
-     * granted subtree (Phase 10). Returns null when the session is missing OR
+     * Fetch a single session. Non-admin may read sessions in the granted
+     * subtree for disbursement.view. Returns null when the session is missing OR
      * access is denied (callers map null → notFound, never leaking existence).
      */
     public function getSession(string $role, array $user, int $id): ?array
@@ -270,8 +245,8 @@ final class DisbursementService
 
     /**
      * Activities selectable for this session (with has-record markers).
-     * Non-admin may list activities for a session in their own org or a granted
-     * subtree (Phase 10).
+     * Non-admin may list activities for a session in the granted
+     * subtree for disbursement.view.
      *
      * @return array<int,array<string,mixed>>|null null if session missing or denied
      */
@@ -298,7 +273,8 @@ final class DisbursementService
     /**
      * Create-or-fetch a record for (session, activity). Idempotent.
      * Returns null when the session does not exist or ownership is denied
-     * (non-admin: the target session must belong to the caller's own org).
+     * (non-admin: the target session must be inside the disbursement.record
+     * grant).
      */
     public function createOrFetchRecord(string $role, array $user, CreateDisbursementRecordDto $dto): ?array
     {
@@ -333,8 +309,8 @@ final class DisbursementService
     /**
      * Full record detail: record + session + activity + existing tracking
      * amounts keyed by expense_item_id (each with computed `remaining`).
-     * Non-admin may read a record whose parent session is in their own org or a
-     * granted subtree (Phase 10). Returns null when missing OR access is denied.
+     * Non-admin may read a record whose parent session is in the granted
+     * subtree for disbursement.view. Returns null when missing OR access is denied.
      */
     public function getRecordDetail(string $role, array $user, int $recordId): ?array
     {

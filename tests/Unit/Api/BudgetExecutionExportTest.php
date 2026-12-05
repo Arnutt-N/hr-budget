@@ -5,9 +5,6 @@ declare(strict_types=1);
 namespace Tests\Unit\Api;
 
 use App\Api\Controllers\BudgetExecutionController;
-use PhpOffice\PhpSpreadsheet\Spreadsheet;
-use PhpOffice\PhpSpreadsheet\Style\Border;
-use PhpOffice\PhpSpreadsheet\Style\Fill;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -56,33 +53,8 @@ final class BudgetExecutionExportTest extends TestCase
     /** @param array<int,array<string,mixed>> $rows */
     private function buildSheet(array $rows): \PhpOffice\PhpSpreadsheet\Worksheet\Worksheet
     {
-        $spreadsheet = new Spreadsheet();
-        $sheet = $spreadsheet->getActiveSheet();
-        $sheet->setTitle('Budget Execution');
-
-        $rowNum = 2;
-        foreach ($rows as $r) {
-            $sheet->setCellValueExplicit('A' . $rowNum, (string) $r['org_name'], \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
-            $sheet->setCellValueExplicit('B' . $rowNum, (string) $r['project_name'], \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
-            $sheet->setCellValueExplicit('C' . $rowNum, (string) $r['activity_name'], \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
-            $sheet->setCellValue('D' . $rowNum, $r['allocated']);
-            $sheet->setCellValue('E' . $rowNum, $r['transfer']);
-            $sheet->setCellValue('F' . $rowNum, $r['net_budget']);
-            $sheet->setCellValue('G' . $rowNum, $r['disbursed']);
-            $sheet->setCellValue('H' . $rowNum, $r['po']);
-            $sheet->setCellValue('I' . $rowNum, $r['pending']);
-            $sheet->setCellValue('J' . $rowNum, $r['total_used']);
-            $sheet->setCellValue('K' . $rowNum, $r['balance']);
-            $sheet->setCellValue('L' . $rowNum, ((float) $r['used_percent']) / 100);
-
-            $sheet->getStyle('D' . $rowNum . ':K' . $rowNum)->getNumberFormat()->setFormatCode('#,##0.00');
-            $sheet->getStyle('L' . $rowNum)->getNumberFormat()->setFormatCode('0.0%');
-            $sheet->getStyle('A' . $rowNum . ':L' . $rowNum)
-                ->applyFromArray(['borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN]]]);
-
-            $rowNum++;
-        }
-
-        return $sheet;
+        $method = new \ReflectionMethod(BudgetExecutionController::class, 'buildSpreadsheet');
+        $spreadsheet = $method->invoke(new BudgetExecutionController(), $rows, 2569);
+        return $spreadsheet->getActiveSheet();
     }
 }

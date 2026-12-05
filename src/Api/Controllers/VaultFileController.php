@@ -8,18 +8,23 @@ use App\Api\Middleware\AuthMiddleware;
 use App\Api\Responses\ApiResponse;
 use App\Core\Download;
 use App\Services\VaultService;
+use App\Services\VaultAccessPolicy;
 
 final class VaultFileController
 {
     public function __construct(
-        private readonly VaultService $service = new VaultService()
+        private readonly VaultService $service = new VaultService(),
+        private readonly VaultAccessPolicy $policy = new VaultAccessPolicy(),
     ) {}
 
     public function download(string $id): void
     {
-        AuthMiddleware::require();
+        $user = AuthMiddleware::require();
 
         try {
+            if (!$this->policy->allows($user, 'vault.view')) {
+                ApiResponse::forbidden('ไม่มีสิทธิ์ดำเนินการ');
+            }
             $info = $this->service->getDownloadInfo((int) $id);
             if ($info === null) {
                 ApiResponse::notFound('ไม่พบไฟล์');
@@ -39,10 +44,12 @@ final class VaultFileController
         $user = AuthMiddleware::require();
 
         try {
-            $result = $this->service->deleteFile((int) $id, $user['role'] ?? 'viewer');
+            if (!$this->policy->allows($user, 'vault.manage')) {
+                ApiResponse::forbidden('ไม่มีสิทธิ์ดำเนินการ');
+            }
+            $result = $this->service->deleteFile((int) $id, true);
             if (!$result['success']) {
                 ApiResponse::error($result['error'], $result['status'] ?? 422);
-                return;
             }
 
             ApiResponse::noContent();

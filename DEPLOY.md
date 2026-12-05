@@ -43,6 +43,15 @@ then fill:
 
 Create a MySQL database in Plesk, then load the schema + a safe seed.
 
+### Vault access rollout
+
+Migration 101 seeds a read-only `vault_reader` role and assigns it to nobody.
+The vault stays closed to non-admin users until a `super_admin` grants it,
+and a `super_admin` is the only role that keeps vault access automatically.
+Before release, decide who may read the vault and assign `vault_reader` at
+scope `all` through the user access-grants screen. Without an active
+`super_admin`, nobody can open the vault after this migration.
+
 > ⚠️ The production `hr_budget` DB holds **real MoJ budget figures**
 > (`budget_allocations`, `budget_monthly_snapshots`). Do NOT export real
 > financial data to this public host — ship **schema + reference/demo data only**
@@ -73,7 +82,11 @@ required: the Vue Router base equals the Vite build base
   cd frontend
   $env:VITE_BASE='/hr-budget/public/app/'; $env:VITE_API_BASE_URL='/hr-budget/public'
   npm run build   # → ../public/app  (commit this artifact)
+  cd ..
+  node scripts/check-deploy-artifact.mjs
+  node scripts/check-deploy-artifact.mjs --git (git rev-parse HEAD)
   ```
+
 
 ## Troubleshooting
 
@@ -85,6 +98,3 @@ required: the Vue Router base equals the Vite build base
 | SPA loads blank, assets 404 at `/Program Files/Git/...` | SPA built in Git Bash (MSYS mangling) | rebuild in PowerShell (above), commit `public/app/` |
 | API calls 404 / hit the domain root | SPA built without `VITE_API_BASE_URL` | rebuild with `VITE_API_BASE_URL=/hr-budget/public` |
 | `No matching DirectoryIndex` at domain root | hitting `/` not `/hr-budget/public/app/` | use the full app URL |
-
-To see the real error behind a bare 500: set `APP_DEBUG=true` in `.env`
-temporarily, reload, then set it back to `false`.

@@ -48,7 +48,6 @@ final class BudgetTargetController
             $id = $this->service->create($user['role'] ?? 'viewer', $dto, $actorId);
             if ($id === null) {
                 ApiResponse::error('ไม่สามารถสร้างเป้าหมายได้', 422);
-                return;
             }
 
             $item = $this->service->findById($id);
@@ -92,7 +91,6 @@ final class BudgetTargetController
             $ok = $this->service->update($user['role'] ?? 'viewer', (int) $id, $dto);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถแก้ไขเป้าหมายได้', 422);
-                return;
             }
 
             $item = $this->service->findById((int) $id);
@@ -111,7 +109,6 @@ final class BudgetTargetController
             $ok = $this->service->delete($user['role'] ?? 'viewer', (int) $id);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถลบเป้าหมายได้', 422);
-                return;
             }
             ApiResponse::noContent();
         } catch (\Throwable $e) {

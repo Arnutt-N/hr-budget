@@ -31,7 +31,6 @@ final class FileController
             $result = $this->service->upload((int) $requestId, $dto, (int) $user['id'], $user['role'] ?? 'viewer');
             if (!$result['success']) {
                 ApiResponse::error($result['error'], 422);
-                return;
             }
 
             ApiResponse::created($result['file']);
@@ -81,7 +80,6 @@ final class FileController
             $ok = $this->service->delete((int) $id, (int) $user['id'], $user['role'] ?? 'viewer');
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถลบไฟล์ได้', 422);
-                return;
             }
             ApiResponse::noContent();
         } catch (\Throwable $e) {

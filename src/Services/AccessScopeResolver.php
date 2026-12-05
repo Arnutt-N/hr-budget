@@ -19,6 +19,12 @@ use App\Repositories\AccessGrantRepository;
  */
 final class AccessScopeResolver
 {
+    /**
+     * Global read-only role that carries only vault.view. Its scope=all grant
+     * must not widen org-scope visibility for every other permission.
+     */
+    private const VAULT_READER_ROLE = 'vault_reader';
+
     /** @var array<string,array<string,mixed>> */
     private static array $sharedCache = [];
 
@@ -116,6 +122,10 @@ final class AccessScopeResolver
         $regionRefs = [];
 
         foreach ($grants as $g) {
+            if (($g['role_code'] ?? null) === self::VAULT_READER_ROLE) {
+                continue;
+            }
+
             $ref = $g['scope_ref_id'] !== null ? (int) $g['scope_ref_id'] : null;
             switch ($g['scope_type']) {
                 case 'all':

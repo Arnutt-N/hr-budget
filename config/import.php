@@ -16,6 +16,7 @@ return [
     // ============================================
     // Import Settings
     // ============================================
+    // budget_structure2schema.csv is a historical FY 2569 dataset.
     'fiscal_year' => 2569,
     
     // ============================================

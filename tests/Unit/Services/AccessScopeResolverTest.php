@@ -64,6 +64,25 @@ class AccessScopeResolverTest extends RbacSqliteTestCase
         $this->assertSame([], $scope['orgIds']);
     }
 
+    public function test_vault_reader_keeps_existing_organization_scope(): void
+    {
+        $organization = $this->makeOrg(null, 0);
+        $user = $this->makeUser('viewer');
+        $this->pdo->exec("INSERT INTO roles (code, is_system) VALUES ('vault_reader', 1)");
+        $this->pdo->exec("INSERT INTO permissions (code, resource) VALUES ('vault.view', 'vault')");
+        $this->pdo->exec("INSERT INTO role_permissions (role_id, permission_id)
+            SELECT r.id, p.id FROM roles r, permissions p WHERE r.code = 'vault_reader' AND p.code = 'vault.view'");
+        $this->grant($user['id'], 'viewer', 'organization', $organization);
+        $this->grant($user['id'], 'vault_reader', 'all', null);
+
+        $scope = $this->resolver->resolve($user);
+
+        $this->assertFalse($scope['hasAll']);
+        $this->assertSame([$organization], $scope['orgIds']);
+        $this->assertTrue($this->resolver->resolveForPermission($user['id'], 'vault.view')['hasAll']);
+        $this->assertFalse($this->resolver->resolveForPermission($user['id'], 'vault.manage')['hasAll']);
+    }
+
     /** @test */
     public function user_without_grants_sees_nothing(): void
     {

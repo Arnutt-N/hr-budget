@@ -53,7 +53,6 @@ final class PositionAllowanceController
             $id = $this->service->create($user['role'] ?? 'viewer', $dto);
             if ($id === null) {
                 ApiResponse::error('ไม่สามารถเพิ่มสิทธิ์ได้ (อัตราหรือชนิดเงินเพิ่มไม่มีจริง)', 422);
-                return;
             }
 
             ApiResponse::created($this->service->listByPosition((int) $positionId));
@@ -78,7 +77,6 @@ final class PositionAllowanceController
             $ok = $this->service->update($user['role'] ?? 'viewer', (int) $positionId, (int) $id, $dto);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถแก้ไขสิทธิ์ได้', 422);
-                return;
             }
 
             ApiResponse::ok($this->service->listByPosition((int) $positionId));
@@ -96,7 +94,6 @@ final class PositionAllowanceController
             $ok = $this->service->delete($user['role'] ?? 'viewer', (int) $positionId, (int) $id);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถลบสิทธิ์ได้', 422);
-                return;
             }
             ApiResponse::noContent();
         } catch (\Throwable $e) {

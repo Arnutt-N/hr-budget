@@ -263,6 +263,7 @@ Router::get('/api/v1/files/{id}/download', [ApiFileController::class, 'download'
 Router::delete('/api/v1/files/{id}', [ApiFileController::class, 'delete']);
 
 // Document Vault — static / more-specific routes BEFORE parameterized {id}
+Router::get('/api/v1/vault/capabilities', [ApiVaultFolderController::class, 'capabilities']);
 Router::get('/api/v1/vault/years', [ApiVaultFolderController::class, 'years']);
 Router::post('/api/v1/vault/years', [ApiVaultFolderController::class, 'initialize']);
 Router::get('/api/v1/vault/folders/tree', [ApiVaultFolderController::class, 'tree']);

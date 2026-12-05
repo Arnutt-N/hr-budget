@@ -1,3 +1,4 @@
+import { fetchAllPages } from '@/lib/fetchAllPages'
 import { computed, ref } from 'vue'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
 import type { CreateFiscalYear, FiscalYear, UpdateFiscalYear } from '@/types/fiscal-year'
@@ -8,7 +9,7 @@ import {
   deleteFiscalYear,
   setCurrentFiscalYear,
 } from '@/api/fiscalYears'
-import { requireData, requireOk } from '@/composables/useApi'
+import { requireOk } from '@/composables/useApi'
 
 const QUERY_KEY = ['fiscal-years'] as const
 const REPORT_YEARS_KEY = ['fiscal-code-report-years'] as const
@@ -24,8 +25,7 @@ export function useFiscalYearList() {
   return useQuery({
     queryKey: QUERY_KEY,
     queryFn: async () => {
-      const res = await fetchFiscalYears()
-      return requireData(res, 'โหลดข้อมูลไม่สำเร็จ')
+      return fetchAllPages(fetchFiscalYears)
     },
     staleTime: 5 * 60 * 1000,
   })

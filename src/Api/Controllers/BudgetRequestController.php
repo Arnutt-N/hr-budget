@@ -49,7 +49,6 @@ final class BudgetRequestController
             $id = $this->service->create((int) $user['id'], $dto, (string) ($user['role'] ?? 'staff'));
             if ($id === null) {
                 ApiResponse::error('ไม่สามารถสร้างคำขอได้', 500);
-                return;
             }
 
             $request = $this->service->findById(
@@ -104,7 +103,6 @@ final class BudgetRequestController
 
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถแก้ไขคำขอได้ อาจเป็นเพราะสถานะไม่อนุญาต', 422);
-                return;
             }
 
             $request = $this->service->findById(
@@ -133,7 +131,6 @@ final class BudgetRequestController
 
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถลบคำขอได้', 422);
-                return;
             }
 
             ApiResponse::noContent();
@@ -151,7 +148,6 @@ final class BudgetRequestController
             $ok = $this->service->submit((int) $user['id'], (int) $id);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถส่งอนุมัติได้ อาจเป็นเพราะสถานะไม่อนุญาต', 422);
-                return;
             }
 
             $request = $this->service->findById(
@@ -182,7 +178,6 @@ final class BudgetRequestController
             $ok = $this->service->approve((int) $user['id'], $user['role'] ?? 'staff', (int) $id, $dto);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถอนุมัติได้ ตรวจสอบสิทธิ์หรือสถานะคำขอ', 422);
-                return;
             }
 
             $request = $this->service->findById(
@@ -213,7 +208,6 @@ final class BudgetRequestController
             $ok = $this->service->reject((int) $user['id'], $user['role'] ?? 'staff', (int) $id, $dto);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถปฏิเสธได้ ตรวจสอบสิทธิ์หรือสถานะคำขอ', 422);
-                return;
             }
 
             $request = $this->service->findById(

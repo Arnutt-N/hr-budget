@@ -97,7 +97,7 @@ final class VaultServiceTest extends TestCase
     {
         $dto = new CreateFolderDto(name: 'งบกลาง', fiscalYear: 2569);
 
-        $result = $this->service()->createFolder($dto, 1, 'admin');
+        $result = $this->service()->createFolder($dto, 1, true);
 
         $this->assertTrue($result['success']);
         $this->assertSame('งบกลาง', $result['folder']['name']);
@@ -110,7 +110,7 @@ final class VaultServiceTest extends TestCase
     {
         $dto = new CreateFolderDto(name: 'x', fiscalYear: 2569);
 
-        $result = $this->service()->createFolder($dto, 1, 'viewer');
+        $result = $this->service()->createFolder($dto, 1, false);
 
         $this->assertFalse($result['success']);
         $this->assertStringContainsString('สิทธิ์', $result['error']);
@@ -120,10 +120,10 @@ final class VaultServiceTest extends TestCase
     public function child_folder_inherits_parent_fiscal_year(): void
     {
         $svc = $this->service();
-        $root = $svc->createFolder(new CreateFolderDto(name: 'ราก', fiscalYear: 2569), 1, 'admin');
+        $root = $svc->createFolder(new CreateFolderDto(name: 'ราก', fiscalYear: 2569), 1, true);
         $rootId = (int) $root['folder']['id'];
 
-        $child = $svc->createFolder(new CreateFolderDto(name: 'ลูก', parentId: $rootId), 1, 'editor');
+        $child = $svc->createFolder(new CreateFolderDto(name: 'ลูก', parentId: $rootId), 1, true);
 
         $this->assertTrue($child['success']);
         $this->assertSame(2569, (int) $child['folder']['fiscal_year']);
@@ -138,7 +138,7 @@ final class VaultServiceTest extends TestCase
         );
         $id = (int) $this->pdo->lastInsertId();
 
-        $result = $this->service()->deleteFolder($id, 'admin');
+        $result = $this->service()->deleteFolder($id, true);
 
         $this->assertFalse($result['success']);
         $this->assertStringContainsString('ระบบ', $result['error']);
@@ -148,10 +148,10 @@ final class VaultServiceTest extends TestCase
     public function delete_non_system_folder_as_editor_succeeds(): void
     {
         $svc = $this->service();
-        $created = $svc->createFolder(new CreateFolderDto(name: 'ลบได้', fiscalYear: 2569), 1, 'admin');
+        $created = $svc->createFolder(new CreateFolderDto(name: 'ลบได้', fiscalYear: 2569), 1, true);
         $id = (int) $created['folder']['id'];
 
-        $result = $svc->deleteFolder($id, 'editor');
+        $result = $svc->deleteFolder($id, true);
 
         $this->assertTrue($result['success']);
         $this->assertNull(Database::queryOne("SELECT id FROM folders WHERE id = ?", [$id]));
@@ -161,8 +161,8 @@ final class VaultServiceTest extends TestCase
     public function list_folders_returns_roots_for_year(): void
     {
         $svc = $this->service();
-        $svc->createFolder(new CreateFolderDto(name: 'A', fiscalYear: 2569), 1, 'admin');
-        $svc->createFolder(new CreateFolderDto(name: 'B', fiscalYear: 2568), 1, 'admin');
+        $svc->createFolder(new CreateFolderDto(name: 'A', fiscalYear: 2569), 1, true);
+        $svc->createFolder(new CreateFolderDto(name: 'B', fiscalYear: 2568), 1, true);
 
         $roots = $svc->listFolders(2569, null);
 
@@ -174,9 +174,9 @@ final class VaultServiceTest extends TestCase
     public function breadcrumb_returns_root_to_current_order(): void
     {
         $svc = $this->service();
-        $root = $svc->createFolder(new CreateFolderDto(name: 'ราก', fiscalYear: 2569), 1, 'admin');
+        $root = $svc->createFolder(new CreateFolderDto(name: 'ราก', fiscalYear: 2569), 1, true);
         $rootId = (int) $root['folder']['id'];
-        $child = $svc->createFolder(new CreateFolderDto(name: 'ลูก', parentId: $rootId), 1, 'admin');
+        $child = $svc->createFolder(new CreateFolderDto(name: 'ลูก', parentId: $rootId), 1, true);
         $childId = (int) $child['folder']['id'];
 
         $crumb = $svc->breadcrumb($childId);
@@ -210,9 +210,9 @@ final class VaultServiceTest extends TestCase
     public function years_returns_distinct_descending(): void
     {
         $svc = $this->service();
-        $svc->createFolder(new CreateFolderDto(name: 'A', fiscalYear: 2569), 1, 'admin');
-        $svc->createFolder(new CreateFolderDto(name: 'B', fiscalYear: 2568), 1, 'admin');
-        $svc->createFolder(new CreateFolderDto(name: 'C', fiscalYear: 2569), 1, 'admin');
+        $svc->createFolder(new CreateFolderDto(name: 'A', fiscalYear: 2569), 1, true);
+        $svc->createFolder(new CreateFolderDto(name: 'B', fiscalYear: 2568), 1, true);
+        $svc->createFolder(new CreateFolderDto(name: 'C', fiscalYear: 2569), 1, true);
 
         $values = array_map(static fn ($r) => (int) $r['fiscal_year'], $svc->years());
 
@@ -237,7 +237,7 @@ final class VaultServiceTest extends TestCase
     /** @test */
     public function delete_file_as_viewer_is_denied(): void
     {
-        $result = $this->service()->deleteFile(1, 'viewer');
+        $result = $this->service()->deleteFile(1, false);
 
         $this->assertFalse($result['success']);
         $this->assertStringContainsString('สิทธิ์', $result['error']);
@@ -252,7 +252,7 @@ final class VaultServiceTest extends TestCase
         );
         $id = (int) $this->pdo->lastInsertId();
 
-        $result = $this->service()->deleteFile($id, 'admin');
+        $result = $this->service()->deleteFile($id, true);
 
         $this->assertTrue($result['success']);
         $this->assertNull(Database::queryOne("SELECT id FROM files WHERE id = ?", [$id]));
@@ -268,7 +268,7 @@ final class VaultServiceTest extends TestCase
         $this->pdo->exec("UPDATE folders SET parent_id = 999 WHERE id = {$systemId}");
         $this->pdo->exec("INSERT INTO folders (id, name, fiscal_year, is_system, created_by) VALUES (999, 'ผู้ใช้', 2569, 0, 1)");
 
-        $result = $this->service()->deleteFolder(999, 'admin');
+        $result = $this->service()->deleteFolder(999, true);
 
         $this->assertFalse($result['success']);
         $this->assertSame(422, $result['status']);
@@ -280,7 +280,7 @@ final class VaultServiceTest extends TestCase
     public function delete_folder_keeps_blobs_when_db_delete_fails(): void
     {
         $svc = $this->service();
-        $created = $svc->createFolder(new CreateFolderDto(name: 'x', fiscalYear: 2569), 1, 'admin');
+        $created = $svc->createFolder(new CreateFolderDto(name: 'x', fiscalYear: 2569), 1, true);
         $id = (int) $created['folder']['id'];
         $stored = 'keep-' . bin2hex(random_bytes(4)) . '.pdf';
         $full = $this->makeDiskFile('uploads/test-tmp/vault/' . $stored);
@@ -293,7 +293,7 @@ final class VaultServiceTest extends TestCase
         $this->pdo->exec('ALTER TABLE folders RENAME TO folders_hidden');
 
         try {
-            $svc->deleteFolder($id, 'admin');
+            $svc->deleteFolder($id, true);
             $this->fail('expected exception');
         } catch (\Throwable) {
             // expected
@@ -312,7 +312,7 @@ final class VaultServiceTest extends TestCase
         $this->pdo->exec("INSERT INTO folders (id, name, fiscal_year, is_system, created_by, parent_id) VALUES (1000, 'b', 2569, 0, 1, 999)");
         $this->pdo->exec('UPDATE folders SET parent_id = 1000 WHERE id = 999');
 
-        $result = $this->service()->deleteFolder(999, 'admin');
+        $result = $this->service()->deleteFolder(999, true);
 
         $this->assertTrue($result['success']);
         $this->assertNull(Database::queryOne('SELECT id FROM folders WHERE id = 999'));
@@ -351,7 +351,7 @@ final class VaultServiceTest extends TestCase
         $id = $this->makeFile(null, $stored);
 
         $service = $this->service();
-        $result = $service->deleteFile($id, 'admin');
+        $result = $service->deleteFile($id, true);
 
         $this->assertFalse($result['success']);
         $this->assertSame(404, $result['status']);
@@ -404,7 +404,7 @@ final class VaultServiceTest extends TestCase
     {
         $this->seedCategories();
 
-        $result = $this->service()->initializeYear(2569, 1, 'admin');
+        $result = $this->service()->initializeYear(2569, 1, true);
 
         $this->assertTrue($result['success']);
         $this->assertSame(2, $result['created']); // inactive category is skipped
@@ -427,7 +427,7 @@ final class VaultServiceTest extends TestCase
         $this->pdo->exec('CREATE UNIQUE INDEX uq_vault_system_root ON folders (system_root_key)');
 
         try {
-            $this->service()->initializeYear(2569, 1, 'admin');
+            $this->service()->initializeYear(2569, 1, true);
             $this->pdo->exec("INSERT INTO folders (name, fiscal_year, budget_category_id, is_system, created_by, system_root_key) VALUES ('ซ้ำ', 2569, 2, 1, 1, '2569:2')");
             $this->fail('expected unique constraint to reject a second root');
         } catch (\PDOException) {
@@ -443,8 +443,8 @@ final class VaultServiceTest extends TestCase
         $this->seedCategories();
         $svc = $this->service();
 
-        $first = $svc->initializeYear(2569, 1, 'admin');
-        $second = $svc->initializeYear(2569, 1, 'admin');
+        $first = $svc->initializeYear(2569, 1, true);
+        $second = $svc->initializeYear(2569, 1, true);
 
         $this->assertSame(2, $first['created']);
         $this->assertSame(0, $second['created']); // already scaffolded → no duplicates
@@ -456,7 +456,7 @@ final class VaultServiceTest extends TestCase
     {
         $this->seedCategories();
 
-        $result = $this->service()->initializeYear(2569, 1, 'viewer');
+        $result = $this->service()->initializeYear(2569, 1, false);
 
         $this->assertFalse($result['success']);
         $this->assertSame(403, $result['status']);
@@ -468,7 +468,7 @@ final class VaultServiceTest extends TestCase
     {
         $this->seedCategories();
 
-        $result = $this->service()->initializeYear(0, 1, 'admin');
+        $result = $this->service()->initializeYear(0, 1, true);
 
         $this->assertFalse($result['success']);
         $this->assertSame(422, $result['status']);
@@ -491,7 +491,7 @@ final class VaultServiceTest extends TestCase
              ('หมวดปิด', 1, 0)"
         );
 
-        $result = $this->service()->initializeYear(2569, 1, 'admin');
+        $result = $this->service()->initializeYear(2569, 1, true);
 
         $this->assertTrue($result['success']);
         $this->assertSame(1, $result['created']); // only the active level-1 row
@@ -501,9 +501,9 @@ final class VaultServiceTest extends TestCase
     public function delete_folder_removes_nested_blobs_via_batch_subtree_lookup(): void
     {
         $svc = $this->service();
-        $root = $svc->createFolder(new CreateFolderDto(name: 'parent', fiscalYear: 2569), 1, 'admin');
+        $root = $svc->createFolder(new CreateFolderDto(name: 'parent', fiscalYear: 2569), 1, true);
         $rootId = (int) $root['folder']['id'];
-        $child = $svc->createFolder(new CreateFolderDto(name: 'child', parentId: $rootId), 1, 'admin');
+        $child = $svc->createFolder(new CreateFolderDto(name: 'child', parentId: $rootId), 1, true);
         $childId = (int) $child['folder']['id'];
 
         $storedRoot = 'root-' . bin2hex(random_bytes(4)) . '.pdf';
@@ -518,7 +518,7 @@ final class VaultServiceTest extends TestCase
         $this->assertSame(1, (int) $roots[0]['subfolder_count']);
         $this->assertSame(1, (int) $roots[0]['file_count']);
 
-        $result = $svc->deleteFolder($rootId, 'admin');
+        $result = $svc->deleteFolder($rootId, true);
 
         $this->assertTrue($result['success']);
         $this->assertFileDoesNotExist($fullRoot);
@@ -529,15 +529,15 @@ final class VaultServiceTest extends TestCase
     public function delete_folder_does_not_unlink_a_blob_outside_its_subtree(): void
     {
         $svc = $this->service();
-        $keep = $svc->createFolder(new CreateFolderDto(name: 'keep', fiscalYear: 2569), 1, 'admin');
+        $keep = $svc->createFolder(new CreateFolderDto(name: 'keep', fiscalYear: 2569), 1, true);
         $keepId = (int) $keep['folder']['id'];
-        $remove = $svc->createFolder(new CreateFolderDto(name: 'remove', fiscalYear: 2569), 1, 'admin');
+        $remove = $svc->createFolder(new CreateFolderDto(name: 'remove', fiscalYear: 2569), 1, true);
         $removeId = (int) $remove['folder']['id'];
         $stored = 'keep-' . bin2hex(random_bytes(4)) . '.pdf';
         $full = $this->makeDiskFile('uploads/test-tmp/vault/' . $stored);
         $this->makeFile($keepId, $stored);
 
-        $result = $svc->deleteFolder($removeId, 'admin');
+        $result = $svc->deleteFolder($removeId, true);
 
         $this->assertTrue($result['success']);
         $this->assertFileExists($full);
@@ -547,7 +547,7 @@ final class VaultServiceTest extends TestCase
     public function delete_folder_keeps_a_blob_whose_row_survives_the_folder_delete(): void
     {
         $svc = $this->service();
-        $folder = $svc->createFolder(new CreateFolderDto(name: 'victim', fiscalYear: 2569), 1, 'admin');
+        $folder = $svc->createFolder(new CreateFolderDto(name: 'victim', fiscalYear: 2569), 1, true);
         $id = (int) $folder['folder']['id'];
         $stored = 'late-' . bin2hex(random_bytes(4)) . '.pdf';
         $full = null;
@@ -567,7 +567,7 @@ final class VaultServiceTest extends TestCase
         });
         $this->pdo->exec('CREATE TRIGGER late_upload AFTER DELETE ON folders BEGIN SELECT late_blob(); END');
 
-        $result = $svc->deleteFolder($id, 'admin');
+        $result = $svc->deleteFolder($id, true);
 
         $this->assertTrue($result['success']);
         $this->assertNotNull($full);

@@ -112,6 +112,6 @@ final class FiscalCodeReportController
         }
 
         $config = require __DIR__ . '/../../../config/app.php';
-        return (int) ($config['fiscal_year']['current'] ?? 2569);
+        return (int) ($config['fiscal_year']['current'] ?? throw new \RuntimeException('Missing fiscal year configuration'));
     }
 }

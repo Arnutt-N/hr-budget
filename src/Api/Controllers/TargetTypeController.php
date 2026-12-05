@@ -47,7 +47,6 @@ final class TargetTypeController
             $id = $this->service->create($user['role'] ?? 'viewer', $dto);
             if ($id === null) {
                 ApiResponse::error('ไม่สามารถสร้างประเภทเป้าหมายได้ อาจมีรหัสนี้อยู่แล้ว', 422);
-                return;
             }
 
             $item = $this->service->findById($id);
@@ -91,7 +90,6 @@ final class TargetTypeController
             $ok = $this->service->update($user['role'] ?? 'viewer', (int) $id, $dto);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถแก้ไขประเภทเป้าหมายได้', 422);
-                return;
             }
 
             $item = $this->service->findById((int) $id);
@@ -110,7 +108,6 @@ final class TargetTypeController
             $ok = $this->service->delete($user['role'] ?? 'viewer', (int) $id);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถลบประเภทเป้าหมายได้', 422);
-                return;
             }
             ApiResponse::noContent();
         } catch (\Throwable $e) {

@@ -86,3 +86,5 @@
 097_backfill_fiscal_code_columns.sql
 098_perf_indexes.sql
 099_vault_system_root.sql
+100_drop_legacy_transaction_index.sql
+101_vault_permissions.sql
