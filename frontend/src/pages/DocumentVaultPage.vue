@@ -15,11 +15,11 @@ import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
 import Tag from 'primevue/tag'
-import { useAuthStore } from '@/stores/auth'
 import { vaultFileDownloadUrl } from '@/api/vault'
 import { useSelectedFiscalYear } from '@/queries/useFiscalYears'
 import {
   useVaultYears,
+  useVaultCapabilities,
   useVaultFolders,
   useVaultFiles,
   useCreateFolder,
@@ -32,17 +32,18 @@ import type { VaultFolder, VaultFile, Breadcrumb } from '@/types/vault'
 import { formatSize } from '@/lib/format'
 import FormField from '@/components/FormField.vue'
 
-const auth = useAuthStore()
 const confirmDeletePrompt = useDeleteConfirm()
 const toast = useToast()
 
-const canMutate = computed(() => ['admin', 'editor'].includes(auth.user?.role ?? ''))
+const { data: capabilities, isPending: capabilitiesLoading, isError: capabilitiesError, error: capabilitiesErr } = useVaultCapabilities()
+const canRead = computed(() => !capabilitiesError.value && capabilities.value?.read === true)
+const canMutate = computed(() => canRead.value && capabilities.value?.write === true)
 
 // Default to the DB's current fiscal year (is_current), not the local clock.
 const { current: currentFiscalYear, selected: year } = useSelectedFiscalYear()
 const currentFolderId = ref<number | null>(null)
 
-const { data: years } = useVaultYears()
+const { data: years } = useVaultYears(canRead)
 const yearOptions = computed(() => {
   const list = (years.value ?? []).map((y) => y.fiscal_year)
   if (!list.includes(currentFiscalYear.value)) list.unshift(currentFiscalYear.value)
@@ -54,9 +55,9 @@ const {
   isLoading: foldersLoading,
   isError: foldersError,
   error: foldersErr,
-} = useVaultFolders(year, currentFolderId)
+} = useVaultFolders(year, currentFolderId, canRead)
 
-const { data: files, isLoading: filesLoading } = useVaultFiles(currentFolderId)
+const { data: files, isLoading: filesLoading } = useVaultFiles(currentFolderId, canRead)
 
 const folders = computed<VaultFolder[]>(() => folderData.value?.folders ?? [])
 const breadcrumb = computed<Breadcrumb[]>(() => folderData.value?.breadcrumb ?? [])
@@ -196,7 +197,7 @@ function confirmDeleteFile(file: VaultFile): void {
   <div>
     <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
       <h1 class="text-2xl font-bold text-white">คลังเอกสาร</h1>
-      <div class="flex items-center gap-2">
+      <div v-if="canRead" class="flex items-center gap-2">
         <Select
           v-model="year"
           :options="yearOptions"
@@ -235,7 +236,7 @@ function confirmDeleteFile(file: VaultFile): void {
     </div>
 
     <!-- Breadcrumb -->
-    <nav class="mb-4 flex flex-wrap items-center gap-1 text-sm" aria-label="breadcrumb">
+    <nav v-if="canRead" class="mb-4 flex flex-wrap items-center gap-1 text-sm" aria-label="breadcrumb">
       <span v-if="breadcrumb.length === 0" aria-current="page" class="font-medium text-dark-text">
         คลังเอกสาร (ปีงบ {{ year }})
       </span>
@@ -262,7 +263,10 @@ function confirmDeleteFile(file: VaultFile): void {
       </template>
     </nav>
 
-    <QueryErrorState v-if="foldersError" :error="foldersErr" />
+    <QueryErrorState v-if="capabilitiesError" :error="capabilitiesErr" />
+    <p v-else-if="capabilitiesLoading" role="status" class="text-dark-muted">กำลังโหลดสิทธิ์คลังเอกสาร…</p>
+    <p v-else-if="!canRead" role="status" class="text-dark-muted">คุณไม่มีสิทธิ์อ่านคลังเอกสาร</p>
+    <QueryErrorState v-else-if="foldersError" :error="foldersErr" />
 
     <template v-else>
       <!-- Folders grid -->
@@ -354,6 +358,7 @@ function confirmDeleteFile(file: VaultFile): void {
             <template #body="{ data }">
               <div class="flex justify-end gap-1">
                 <a
+                  v-if="canRead"
                   :href="vaultFileDownloadUrl(data.id)"
                   class="p-button p-button-text p-button-sm p-button-secondary"
                   aria-label="ดาวน์โหลดไฟล์"
@@ -380,7 +385,7 @@ function confirmDeleteFile(file: VaultFile): void {
     </template>
 
     <!-- Create folder dialog -->
-    <Dialog v-model:visible="showDialog" header="สร้างโฟลเดอร์ใหม่" modal class="w-full max-w-md">
+    <Dialog v-if="canMutate" v-model:visible="showDialog" header="สร้างโฟลเดอร์ใหม่" modal class="w-full max-w-md">
       <form class="space-y-4" @submit.prevent="onSave">
         <FormField id="folder-name" label="ชื่อโฟลเดอร์" :error="errors.name">
           <InputText id="folder-name" v-model.trim="name" maxlength="255" :invalid="!!errors.name" :aria-describedby="errors.name ? 'folder-name-error' : undefined" fluid />

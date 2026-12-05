@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Repositories;
 
 use App\Core\Database;
+use App\Core\TreeBuilder;
 
 /**
  * Document-vault folder data access. Ports the legacy App\Models\Folder
@@ -166,32 +167,7 @@ final class FolderRepository
     /** Recursive nest of a flat folder list (cycle-safe, mirrors legacy Folder::buildTree). */
     private function buildTree(array $folders, ?int $parentId, array $visited = []): array
     {
-        $byParent = [];
-        foreach ($folders as $folder) {
-            $key = $folder['parent_id'] !== null ? (int) $folder['parent_id'] : 0;
-            $byParent[$key][] = $folder;
-        }
-
-        return $this->buildLevel($byParent, $parentId, $visited);
-    }
-
-    private function buildLevel(array $byParent, ?int $parentId, array $visited): array
-    {
-        $tree = [];
-        foreach ($byParent[$parentId ?? 0] ?? [] as $folder) {
-            $id = (int) ($folder['id'] ?? 0);
-            if ($id > 0 && isset($visited[$id])) {
-                continue;
-            }
-            $nextVisited = $visited;
-            if ($id > 0) {
-                $nextVisited[$id] = true;
-            }
-            $folder['children'] = $this->buildLevel($byParent, $id, $nextVisited);
-            $tree[] = $folder;
-        }
-
-        return $tree;
+        return TreeBuilder::build($folders, $parentId, $visited, true);
     }
 
     /**

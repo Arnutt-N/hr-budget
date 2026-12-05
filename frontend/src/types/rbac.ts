@@ -73,6 +73,10 @@ export interface MyPermissions {
   has_all_orgs: boolean
   permissions: string[]
   organization_ids: number[]
+  disbursement_record_scope: {
+    has_all_orgs: boolean
+    organization_ids: number[]
+  }
 }
 
 /** A configured approval-chain level (approval_levels). */

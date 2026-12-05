@@ -9,25 +9,43 @@ use App\Api\Responses\ApiResponse;
 use App\Dtos\CreateFileDto;
 use App\Dtos\CreateFolderDto;
 use App\Services\VaultService;
+use App\Services\VaultAccessPolicy;
 
 final class VaultFolderController
 {
     public function __construct(
-        private readonly VaultService $service = new VaultService()
+        private readonly VaultService $service = new VaultService(),
+        private readonly VaultAccessPolicy $policy = new VaultAccessPolicy(),
     ) {}
+
+    public function capabilities(): void
+    {
+        $user = AuthMiddleware::require();
+        ApiResponse::ok([
+            'read' => $this->policy->allows($user, 'vault.view'),
+            'write' => $this->policy->allows($user, 'vault.manage'),
+        ]);
+    }
+
+    private function authorize(array $user, string $permission): void
+    {
+        if (!$this->policy->allows($user, $permission)) {
+            ApiResponse::forbidden('ไม่มีสิทธิ์ดำเนินการ');
+        }
+    }
 
     public function listFolders(): void
     {
-        AuthMiddleware::require();
+        $user = AuthMiddleware::require();
 
         try {
+            $this->authorize($user, 'vault.view');
             $year = (int) ($_GET['year'] ?? 0);
             $parent = isset($_GET['parent']) && $_GET['parent'] !== '' ? (int) $_GET['parent'] : null;
 
             // A root listing needs a fiscal year; a child listing is keyed by parent.
             if ($parent === null && $year <= 0) {
                 ApiResponse::error('กรุณาระบุปีงบประมาณ', 400);
-                return;
             }
 
             ApiResponse::ok([
@@ -42,13 +60,13 @@ final class VaultFolderController
 
     public function tree(): void
     {
-        AuthMiddleware::require();
+        $user = AuthMiddleware::require();
 
         try {
+            $this->authorize($user, 'vault.view');
             $year = (int) ($_GET['year'] ?? 0);
             if ($year <= 0) {
                 ApiResponse::error('กรุณาระบุปีงบประมาณ', 400);
-                return;
             }
 
             ApiResponse::ok($this->service->tree($year));
@@ -60,9 +78,10 @@ final class VaultFolderController
 
     public function years(): void
     {
-        AuthMiddleware::require();
+        $user = AuthMiddleware::require();
 
         try {
+            $this->authorize($user, 'vault.view');
             ApiResponse::ok($this->service->years());
         } catch (\Throwable $e) {
             error_log("[VaultFolderController::years] {$e->getMessage()}");
@@ -80,16 +99,15 @@ final class VaultFolderController
         $user = AuthMiddleware::require();
 
         try {
+            $this->authorize($user, 'vault.manage');
             $year = $this->readYearFromBody();
             if ($year <= 0) {
                 ApiResponse::error('กรุณาระบุปีงบประมาณ', 400);
-                return;
             }
 
-            $result = $this->service->initializeYear($year, (int) $user['id'], $user['role'] ?? 'viewer');
+            $result = $this->service->initializeYear($year, (int) $user['id'], true);
             if (!$result['success']) {
                 ApiResponse::error($result['error'], $result['status'] ?? 422);
-                return;
             }
 
             ApiResponse::created(['fiscal_year' => $year, 'created' => $result['created']]);
@@ -118,6 +136,7 @@ final class VaultFolderController
         $user = AuthMiddleware::require();
 
         try {
+            $this->authorize($user, 'vault.manage');
             $dto = CreateFolderDto::fromRequest();
             $errors = $dto->validate();
             if (!empty($errors)) {
@@ -125,10 +144,9 @@ final class VaultFolderController
                 return;
             }
 
-            $result = $this->service->createFolder($dto, (int) $user['id'], $user['role'] ?? 'viewer');
+            $result = $this->service->createFolder($dto, (int) $user['id'], true);
             if (!$result['success']) {
                 ApiResponse::error($result['error'], $result['status'] ?? 422);
-                return;
             }
 
             ApiResponse::created($result['folder']);
@@ -143,10 +161,10 @@ final class VaultFolderController
         $user = AuthMiddleware::require();
 
         try {
-            $result = $this->service->deleteFolder((int) $id, $user['role'] ?? 'viewer');
+            $this->authorize($user, 'vault.manage');
+            $result = $this->service->deleteFolder((int) $id, true);
             if (!$result['success']) {
                 ApiResponse::error($result['error'], $result['status'] ?? 422);
-                return;
             }
 
             ApiResponse::noContent();
@@ -158,9 +176,10 @@ final class VaultFolderController
 
     public function listFiles(string $folderId): void
     {
-        AuthMiddleware::require();
+        $user = AuthMiddleware::require();
 
         try {
+            $this->authorize($user, 'vault.view');
             ApiResponse::ok($this->service->listFiles((int) $folderId));
         } catch (\Throwable $e) {
             error_log("[VaultFolderController::listFiles] {$e->getMessage()}");
@@ -173,6 +192,7 @@ final class VaultFolderController
         $user = AuthMiddleware::require();
 
         try {
+            $this->authorize($user, 'vault.manage');
             $dto = CreateFileDto::fromUpload();
             $errors = $dto->validate();
             if (!empty($errors)) {
@@ -180,10 +200,9 @@ final class VaultFolderController
                 return;
             }
 
-            $result = $this->service->upload((int) $folderId, $dto, (int) $user['id'], $user['role'] ?? 'viewer');
+            $result = $this->service->upload((int) $folderId, $dto, (int) $user['id'], true);
             if (!$result['success']) {
                 ApiResponse::error($result['error'], $result['status'] ?? 422);
-                return;
             }
 
             ApiResponse::created($result['file']);

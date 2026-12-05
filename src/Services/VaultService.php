@@ -13,13 +13,8 @@ use App\Repositories\FolderRepository;
 /**
  * Document-vault orchestration: per-fiscal-year folder tree + file storage.
  *
- * Authorization (this pass): read = any authenticated user (parity with the
- * legacy web vault); mutations (create/delete folder, upload/delete file) =
- * role admin|editor. System folders (is_system=1) cannot be deleted.
- *
- * Org-scoping is intentionally deferred: folders/files carry an organization_id
- * column but visibility is currently open to all authenticated users (legacy
- * parity). Tightening to per-org visibility is a tracked follow-up.
+ * Vault contents are shared; controllers require a global permission because
+ * existing rows do not consistently identify their owning organization.
  *
  * Files are stored under public/uploads/vault/<folderId>/ — the path is derived
  * from the integer folder id only, so no user-controlled string ever reaches
@@ -31,7 +26,6 @@ use App\Repositories\FolderRepository;
 final class VaultService
 {
     private const UPLOAD_BASE = 'uploads/vault';
-    private const ROLES_MUTATE = ['admin', 'editor'];
 
     public function __construct(
         private readonly FolderRepository $folders = new FolderRepository(),
@@ -65,9 +59,9 @@ final class VaultService
      *
      * @return array{success: bool, created?: int, error?: string, status?: int}
      */
-    public function initializeYear(int $fiscalYear, int $userId, string $role): array
+    public function initializeYear(int $fiscalYear, int $userId, bool $canMutate): array
     {
-        if (!$this->canMutate($role)) {
+        if (!$canMutate) {
             return ['success' => false, 'error' => 'ไม่มีสิทธิ์ดำเนินการ', 'status' => 403];
         }
         if ($fiscalYear <= 0) {
@@ -118,9 +112,9 @@ final class VaultService
     }
 
     /** @return array{success: bool, folder?: array|null, error?: string, status?: int} */
-    public function createFolder(CreateFolderDto $dto, int $userId, string $role): array
+    public function createFolder(CreateFolderDto $dto, int $userId, bool $canMutate): array
     {
-        if (!$this->canMutate($role)) {
+        if (!$canMutate) {
             return ['success' => false, 'error' => 'ไม่มีสิทธิ์ดำเนินการ', 'status' => 403];
         }
 
@@ -148,9 +142,9 @@ final class VaultService
     }
 
     /** @return array{success: bool, error?: string, status?: int} */
-    public function deleteFolder(int $id, string $role): array
+    public function deleteFolder(int $id, bool $canMutate): array
     {
-        if (!$this->canMutate($role)) {
+        if (!$canMutate) {
             return ['success' => false, 'error' => 'ไม่มีสิทธิ์ดำเนินการ', 'status' => 403];
         }
 
@@ -212,9 +206,9 @@ final class VaultService
     }
 
     /** @return array{success: bool, file?: array|null, error?: string, status?: int} */
-    public function upload(int $folderId, CreateFileDto $dto, int $userId, string $role): array
+    public function upload(int $folderId, CreateFileDto $dto, int $userId, bool $canMutate): array
     {
-        if (!$this->canMutate($role)) {
+        if (!$canMutate) {
             return ['success' => false, 'error' => 'ไม่มีสิทธิ์ดำเนินการ', 'status' => 403];
         }
         if ($dto->tmpPath === null || $dto->extension === null) {
@@ -266,9 +260,9 @@ final class VaultService
     }
 
     /** @return array{success: bool, error?: string, status?: int} */
-    public function deleteFile(int $id, string $role): array
+    public function deleteFile(int $id, bool $canMutate): array
     {
-        if (!$this->canMutate($role)) {
+        if (!$canMutate) {
             return ['success' => false, 'error' => 'ไม่มีสิทธิ์ดำเนินการ', 'status' => 403];
         }
 
@@ -311,11 +305,6 @@ final class VaultService
             'name' => (string) $file['original_name'],
             'mime' => (string) ($file['mime_type'] ?? 'application/octet-stream'),
         ];
-    }
-
-    private function canMutate(string $role): bool
-    {
-        return in_array($role, self::ROLES_MUTATE, true);
     }
 
     /** @return array<string,mixed>|null vault rows only; request attachments use FileService. */

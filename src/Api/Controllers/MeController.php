@@ -22,7 +22,11 @@ final class MeController
     public function permissions(): void
     {
         $user = AuthMiddleware::require();
+        $userId = (int) ($user['id'] ?? 0);
         $scope = $this->resolver->resolve($user);
+        $recordScope = $scope['isSuperAdmin']
+            ? ['hasAll' => true, 'orgIds' => []]
+            : $this->resolver->resolveForPermission($userId, 'disbursement.record');
 
         // Expand super-admin wildcard to the concrete catalogue for the UI.
         $perms = $scope['permissions'];
@@ -31,11 +35,15 @@ final class MeController
         }
 
         ApiResponse::ok([
-            'user_id' => (int) ($user['id'] ?? 0),
+            'user_id' => $userId,
             'is_super_admin' => $scope['isSuperAdmin'],
             'has_all_orgs' => $scope['hasAll'],
             'permissions' => $perms,
             'organization_ids' => $scope['orgIds'],
+            'disbursement_record_scope' => [
+                'has_all_orgs' => $recordScope['hasAll'],
+                'organization_ids' => $recordScope['orgIds'],
+            ],
         ]);
     }
 }

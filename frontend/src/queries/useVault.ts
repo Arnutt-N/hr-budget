@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
 import { computed, toValue, type MaybeRef } from 'vue'
 import {
   fetchYears,
+  fetchVaultCapabilities,
   fetchFolders,
   fetchFiles,
   createFolder,
@@ -16,9 +17,19 @@ import { requireData, requireOk } from '@/composables/useApi'
 const FOLDERS_KEY = ['vault', 'folders'] as const
 const FILES_KEY = ['vault', 'files'] as const
 
-export function useVaultYears() {
+export const vaultCapabilitiesQueryOptions = {
+  queryKey: ['vault', 'capabilities'],
+  queryFn: async () => requireData(await fetchVaultCapabilities(), 'โหลดสิทธิ์คลังเอกสารไม่สำเร็จ'),
+}
+
+export function useVaultCapabilities() {
+  return useQuery(vaultCapabilitiesQueryOptions)
+}
+
+export function useVaultYears(canRead: MaybeRef<boolean>) {
   return useQuery({
     queryKey: ['vault', 'years'],
+    enabled: () => toValue(canRead),
     queryFn: async () => {
       const res = await fetchYears()
       return requireData(res, 'โหลดปีงบประมาณไม่สำเร็จ')
@@ -27,19 +38,19 @@ export function useVaultYears() {
 }
 
 /** Folders (roots when parentId is null, children otherwise) + breadcrumb. */
-export function useVaultFolders(year: MaybeRef<number>, parentId: MaybeRef<number | null>) {
+export function useVaultFolders(year: MaybeRef<number>, parentId: MaybeRef<number | null>, canRead: MaybeRef<boolean>) {
   return useQuery({
     queryKey: computed(() => ['vault', 'folders', toValue(year), toValue(parentId)]),
     queryFn: async () => {
       const res = await fetchFolders(toValue(year), toValue(parentId))
       return requireData(res, 'โหลดโฟลเดอร์ไม่สำเร็จ')
     },
-    enabled: () => toValue(year) > 0,
+    enabled: () => toValue(canRead) && toValue(year) > 0,
   })
 }
 
 /** Files in the current folder. Disabled at the root (parentId null). */
-export function useVaultFiles(folderId: MaybeRef<number | null>) {
+export function useVaultFiles(folderId: MaybeRef<number | null>, canRead: MaybeRef<boolean>) {
   return useQuery({
     queryKey: computed(() => ['vault', 'files', toValue(folderId)]),
     queryFn: async () => {
@@ -48,7 +59,7 @@ export function useVaultFiles(folderId: MaybeRef<number | null>) {
       const res = await fetchFiles(id)
       return requireData(res, 'โหลดไฟล์ไม่สำเร็จ')
     },
-    enabled: () => toValue(folderId) !== null,
+    enabled: () => toValue(canRead) && toValue(folderId) !== null,
   })
 }
 

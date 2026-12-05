@@ -14,7 +14,7 @@ import {
 } from '@/queries/useDisbursements'
 import { useFiscalYearList, useFiscalYearOptions } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
-import { useAuthStore } from '@/stores/auth'
+import { useMyPermissions } from '@/queries/usePermissions'
 import { useDisbursementWizard } from '@/stores/disbursementWizard'
 import PageHeader from '@/components/PageHeader.vue'
 import FormField from '@/components/FormField.vue'
@@ -29,10 +29,7 @@ import {
 const router = useRouter()
 const toast = useToast()
 const confirm = useConfirm()
-const auth = useAuthStore()
 const wizard = useDisbursementWizard()
-
-const isAdmin = computed(() => auth.user?.role === 'admin')
 
 // Template scope can't reference the `window` global — expose reload as a binding.
 function reloadPage(): void {
@@ -42,7 +39,20 @@ function reloadPage(): void {
 // ---- Reference data ----
 const { data: fiscalYears } = useFiscalYearList()
 const fiscalYearOptions = useFiscalYearOptions()
-const { data: organizations } = useOrganizationList()
+const {
+  data: organizations,
+  isFetching: organizationsFetching,
+  isError: organizationsFailed,
+  error: organizationsError,
+  refetch: refetchOrganizations,
+} = useOrganizationList()
+const {
+  data: myPermissions,
+  isFetching: permissionsFetching,
+  isError: permissionsFailed,
+  error: permissionsError,
+  refetch: refetchPermissions,
+} = useMyPermissions()
 const { data: expenseTree } = useExpenseStructure()
 
 // ---- Step 1 form ----
@@ -50,6 +60,28 @@ const orgId = ref<number | null>(null)
 const fiscalYear = ref<number>(0)
 const recordMonth = ref<number>(0)
 const errorMsg = ref('')
+
+const organizationsLoading = computed(() => organizationsFetching.value || permissionsFetching.value)
+const organizationOptions = computed(() => {
+  const scope = myPermissions.value?.disbursement_record_scope
+  if (organizationsLoading.value || organizationsFailed.value || permissionsFailed.value || !scope) return []
+
+  return (organizations.value ?? []).filter(
+    (org) =>
+      Number.isInteger(org.id) && org.id > 0 &&
+      (scope.has_all_orgs || scope.organization_ids.includes(org.id)),
+  )
+})
+watch(
+  organizationOptions,
+  (options) => {
+    if (orgId.value === null && options.length === 1) orgId.value = options[0]?.id ?? null
+  },
+  { immediate: true },
+)
+const effectiveOrgId = computed(() =>
+  organizationOptions.value.find((org) => org.id === orgId.value)?.id ?? null,
+)
 
 // Default the fiscal year to the current one once the list arrives.
 watch(
@@ -68,18 +100,20 @@ const saveRecordMut = useSaveRecord()
 
 const canSubmitStep1 = computed(
   () =>
-    (isAdmin.value ? orgId.value !== null && orgId.value > 0 : true) &&
+    effectiveOrgId.value !== null &&
     fiscalYear.value > 0 &&
     recordMonth.value >= 1 &&
     recordMonth.value <= 12,
 )
 
 async function submitStep1(): Promise<void> {
+  const organizationId = effectiveOrgId.value
+  if (organizationId === null || !canSubmitStep1.value || createSessionMut.isPending.value) return
+
   errorMsg.value = ''
   try {
-    // Staff send organization_id 0; the backend overrides it with their own org.
     const session = await createSessionMut.mutateAsync({
-      organization_id: isAdmin.value ? Number(orgId.value) : 0,
+      organization_id: organizationId,
       fiscal_year: fiscalYear.value,
       record_month: recordMonth.value,
     })
@@ -338,25 +372,37 @@ const AMOUNT_FIELDS: { key: keyof Omit<SaveTrackingItem, 'expense_item_id'>; lab
       <!-- STEP 1 -->
       <section v-if="wizard.step === 1" class="space-y-4">
         <h2 class="text-lg font-semibold text-white">ขั้นที่ 1 – เลือกหน่วยงาน ปีงบ และเดือน</h2>
+        <QueryErrorState v-if="permissionsFailed" :error="permissionsError" :retry="() => refetchPermissions()" />
+        <QueryErrorState v-if="organizationsFailed" :error="organizationsError" :retry="() => refetchOrganizations()" />
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <FormField id="wiz-org" labelled-by label="หน่วยงาน">
             <Select
-              v-if="isAdmin"
               aria-labelledby="wiz-org-label"
-              v-model="orgId"
-              :options="[{ id: null, name_th: '-- เลือกหน่วยงาน --' }, ...(organizations ?? [])]"
+              :model-value="effectiveOrgId"
+              @update:model-value="orgId = $event"
+              :options="organizationOptions"
+              :disabled="organizationOptions.length === 0 || createSessionMut.isPending.value"
               optionLabel="name_th"
               optionValue="id"
+              placeholder="เลือกหน่วยงาน"
               class="w-full"
             />
-            <p v-else class="rounded bg-dark-bg px-3 py-2 text-sm text-dark-muted">
-              หน่วยงานของคุณ (กำหนดอัตโนมัติ)
+            <p v-if="organizationsLoading" role="status" class="text-sm text-dark-muted">
+              กำลังโหลดหน่วยงานที่บันทึกได้...
+            </p>
+            <p
+              v-else-if="!organizationsFailed && !permissionsFailed && organizationOptions.length === 0"
+              role="status"
+              class="text-sm text-dark-muted"
+            >
+              ไม่มีหน่วยงานที่คุณสามารถบันทึกการเบิกจ่ายได้
             </p>
           </FormField>
           <FormField id="wiz-fiscal-year" labelled-by label="ปีงบประมาณ">
             <Select
               aria-labelledby="wiz-fiscal-year-label"
               v-model="fiscalYear"
+              :disabled="createSessionMut.isPending.value"
               :options="fiscalYearOptions"
               optionLabel="label"
               optionValue="value"
@@ -367,6 +413,7 @@ const AMOUNT_FIELDS: { key: keyof Omit<SaveTrackingItem, 'expense_item_id'>; lab
             <Select
               aria-labelledby="wiz-month-label"
               v-model="recordMonth"
+              :disabled="createSessionMut.isPending.value"
               :options="[{ label: '-- เลือกเดือน --', value: 0 }, ...MONTH_OPTIONS]"
               optionLabel="label"
               optionValue="value"
