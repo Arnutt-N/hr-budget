@@ -57,8 +57,8 @@ final class DisbursementService
 
     /**
      * Object-level READ guard mirroring readableOrgIds(): true when the target
-     * org is within the user's readable set (own org ∪ granted subtree), or when
-     * there is no restriction (admin / 'all' grant).
+     * org is within the user's readable set (granted subtree for
+     * disbursement.view), or when there is no restriction (admin / 'all' grant).
      *
      * @param array<string,mixed> $user
      */
@@ -121,7 +121,8 @@ final class DisbursementService
     }
 
     /**
-     * List sessions with filters + pagination. Non-admin is scoped to own org.
+     * List sessions with filters + pagination. Non-admin is scoped to the
+     * organizations their disbursement.view grant covers.
      *
      * @return array{data: array<int,array<string,mixed>>, meta: array{total:int,page:int,per_page:int,total_pages:int}}
      */
@@ -129,8 +130,8 @@ final class DisbursementService
     {
         $filters = $query->toFilters();
 
-        // Scope reads to the viewer's own org ∪ granted subtree
-        // (additive). null = no restriction (admin / 'all'); [] = deny-all.
+        // Scope reads to the organizations the disbursement.view grant covers.
+        // null = no restriction (admin / 'all'); [] = deny-all.
         $readable = $this->readableOrgIds($role, $user);
         if ($readable !== null) {
             $filters['organization_ids'] = $readable;
@@ -190,8 +191,8 @@ final class DisbursementService
     }
 
     /**
-     * Fetch a single session. Non-admin may read sessions in their own org or a
-     * granted subtree (Phase 10). Returns null when the session is missing OR
+     * Fetch a single session. Non-admin may read sessions in the granted
+     * subtree for disbursement.view. Returns null when the session is missing OR
      * access is denied (callers map null → notFound, never leaking existence).
      */
     public function getSession(string $role, array $user, int $id): ?array
@@ -244,8 +245,8 @@ final class DisbursementService
 
     /**
      * Activities selectable for this session (with has-record markers).
-     * Non-admin may list activities for a session in their own org or a granted
-     * subtree (Phase 10).
+     * Non-admin may list activities for a session in the granted
+     * subtree for disbursement.view.
      *
      * @return array<int,array<string,mixed>>|null null if session missing or denied
      */
@@ -272,7 +273,8 @@ final class DisbursementService
     /**
      * Create-or-fetch a record for (session, activity). Idempotent.
      * Returns null when the session does not exist or ownership is denied
-     * (non-admin: the target session must belong to the caller's own org).
+     * (non-admin: the target session must be inside the disbursement.record
+     * grant).
      */
     public function createOrFetchRecord(string $role, array $user, CreateDisbursementRecordDto $dto): ?array
     {
@@ -307,8 +309,8 @@ final class DisbursementService
     /**
      * Full record detail: record + session + activity + existing tracking
      * amounts keyed by expense_item_id (each with computed `remaining`).
-     * Non-admin may read a record whose parent session is in their own org or a
-     * granted subtree (Phase 10). Returns null when missing OR access is denied.
+     * Non-admin may read a record whose parent session is in the granted
+     * subtree for disbursement.view. Returns null when missing OR access is denied.
      */
     public function getRecordDetail(string $role, array $user, int $recordId): ?array
     {

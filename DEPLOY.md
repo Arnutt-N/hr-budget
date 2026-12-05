@@ -43,6 +43,15 @@ then fill:
 
 Create a MySQL database in Plesk, then load the schema + a safe seed.
 
+### Vault access rollout
+
+Migration 101 seeds a read-only `vault_reader` role and assigns it to nobody.
+The vault stays closed to non-admin users until a `super_admin` grants it,
+and a `super_admin` is the only role that keeps vault access automatically.
+Before release, decide who may read the vault and assign `vault_reader` at
+scope `all` through the user access-grants screen. Without an active
+`super_admin`, nobody can open the vault after this migration.
+
 > ⚠️ The production `hr_budget` DB holds **real MoJ budget figures**
 > (`budget_allocations`, `budget_monthly_snapshots`). Do NOT export real
 > financial data to this public host — ship **schema + reference/demo data only**
