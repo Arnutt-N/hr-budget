@@ -18,7 +18,7 @@ class DisbursementServiceTest extends TestCase
     private \PDO $pdo;
 
     private const ADMIN = ['id' => 1, 'role' => 'admin', 'organization_id' => 99];
-    private const STAFF = ['id' => 2, 'role' => 'viewer', 'organization_id' => 3];
+    private const STAFF = ['id' => 2, 'role' => 'viewer'];
 
     protected function setUp(): void
     {
@@ -29,7 +29,8 @@ class DisbursementServiceTest extends TestCase
         $this->pdo->exec("
             CREATE TABLE organizations (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name_th TEXT NOT NULL
+                name_th TEXT NOT NULL,
+                parent_id INTEGER
             )
         ");
         $this->pdo->exec("
@@ -152,10 +153,6 @@ class DisbursementServiceTest extends TestCase
             )
         ");
 
-        // Disbursement READ paths resolve RBAC scope via
-        // AccessScopeResolver, which queries these tables. Created empty so an
-        // ungranted viewer resolves to no grants → readable = [own org],
-        // preserving the original own-org behaviour the tests below assert.
         $this->pdo->exec("
             CREATE TABLE roles (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -176,6 +173,10 @@ class DisbursementServiceTest extends TestCase
         ");
 
         $this->seed();
+        $this->pdo->exec("INSERT INTO roles (id, code, name_th) VALUES (1, 'viewer', 'viewer')");
+        $this->pdo->exec("INSERT INTO permissions (id, code) VALUES (1, 'disbursement.view'), (2, 'disbursement.record')");
+        $this->pdo->exec("INSERT INTO role_permissions (role_id, permission_id) VALUES (1, 1), (1, 2)");
+        $this->pdo->exec("INSERT INTO user_access_grants (user_id, role_id, scope_ref_id) VALUES (2, 1, 3), (7, 1, 77)");
     }
 
     protected function tearDown(): void
@@ -186,7 +187,7 @@ class DisbursementServiceTest extends TestCase
     private function seed(): void
     {
         // Orgs: 3 = staff org (กระทรวงยุติธรรม), 99 = some admin-chosen org.
-        $this->pdo->exec("INSERT INTO organizations (id, name_th) VALUES (3, 'กระทรวงยุติธรรม'), (99, 'หน่วยงานทดสอบ')");
+        $this->pdo->exec("INSERT INTO organizations (id, name_th) VALUES (3, 'กระทรวงยุติธรรม'), (77, 'หน่วยงานอื่น'), (99, 'หน่วยงานทดสอบ')");
 
         $this->pdo->exec("INSERT INTO plans (id, name_th) VALUES (15, 'แผนงานบุคลากรภาครัฐ')");
         $this->pdo->exec("INSERT INTO projects (id, plan_id, name_th) VALUES (21, 15, 'ผลผลิตทดสอบ')");
@@ -240,14 +241,13 @@ class DisbursementServiceTest extends TestCase
     }
 
     /** @test */
-    public function non_admin_org_is_overridden_to_own_org(): void
+    public function non_admin_org_is_overridden_to_granted_org(): void
     {
         // Staff (own org 3) tries to create a session for org 99.
         $dto = new CreateDisbursementSessionDto(99, 2569, 11, '2026-01-01');
         $session = $this->service()->createOrFetchSession('viewer', self::STAFF, $dto);
 
-        $this->assertNotNull($session);
-        $this->assertSame(3, $session['organization_id'], 'non-admin org must be forced to own org');
+        $this->assertNull($session);
     }
 
     /** @test */
@@ -256,6 +256,20 @@ class DisbursementServiceTest extends TestCase
         $dto = new CreateDisbursementSessionDto(99, 2569, 11, '2026-01-01');
         $session = $this->service()->createOrFetchSession('viewer', ['id' => 9, 'role' => 'viewer'], $dto);
         $this->assertNull($session);
+    }
+
+    /** @test */
+    public function non_admin_without_org_uses_anchor_org_from_record_grant(): void
+    {
+        $this->pdo->exec("INSERT INTO roles (id, code, name_th) VALUES (2, 'viewer', 'viewer')");
+        $this->pdo->exec("INSERT INTO role_permissions (role_id, permission_id) VALUES (2, 2)");
+        $this->pdo->exec("INSERT INTO user_access_grants (user_id, role_id, scope_type, scope_ref_id) VALUES (8, 2, 'organization', 3)");
+        $user = ['id' => 8, 'role' => 'viewer'];
+        $dto = new CreateDisbursementSessionDto(0, 2569, 11, '2026-01-01');
+        $session = $this->service()->createOrFetchSession('viewer', $user, $dto);
+
+        $this->assertNotNull($session);
+        $this->assertSame(3, (int) $session['organization_id']);
     }
 
     /** @test */
@@ -513,7 +527,31 @@ class DisbursementServiceTest extends TestCase
     // A session/record owned by org 3 (STAFF's own org) must be invisible to a
     // non-admin from a different org, while the owning org and admin succeed.
 
-    private const OTHER_STAFF = ['id' => 7, 'role' => 'viewer', 'organization_id' => 77];
+    private const OTHER_STAFF = ['id' => 7, 'role' => 'viewer'];
+
+    public function test_read_only_grant_cannot_write_or_delete(): void
+    {
+        $this->pdo->exec("INSERT INTO roles (id, code, name_th) VALUES (2, 'read_only', 'reader')");
+        $this->pdo->exec("INSERT INTO role_permissions (role_id, permission_id) VALUES (2, 1)");
+        $this->pdo->exec("INSERT INTO user_access_grants (user_id, role_id, scope_type, scope_ref_id) VALUES (8, 2, 'all', NULL)");
+        $reader = ['id' => 8, 'role' => 'viewer'];
+        [$sid, $rid] = $this->seedOwnedSessionAndRecord();
+        $this->assertNotNull($this->service()->getSession('viewer', $reader, $sid));
+        $this->assertNull($this->service()->createOrFetchSession('viewer', $reader, new CreateDisbursementSessionDto(3, 2569, 12, '2026-01-01')));
+        $this->assertNull($this->service()->createOrFetchRecord('viewer', $reader, new CreateDisbursementRecordDto($sid, 40)));
+        $this->assertNull($this->service()->saveRecordItems('viewer', $reader, $rid, new SaveTrackingItemsDto([new TrackingItemDto(15, '100', '0', '0', '0', '0')])));
+        $this->assertFalse($this->service()->deleteSession('viewer', $reader, $sid));
+    }
+
+    public function test_read_all_grant_does_not_expand_write_grant(): void
+    {
+        $this->pdo->exec("INSERT INTO roles (id, code, name_th) VALUES (2, 'read_only', 'reader')");
+        $this->pdo->exec("INSERT INTO role_permissions (role_id, permission_id) VALUES (2, 1)");
+        $this->pdo->exec("INSERT INTO user_access_grants (user_id, role_id, scope_type, scope_ref_id) VALUES (8, 2, 'all', NULL), (8, 1, 'organization', 3)");
+        $user = ['id' => 8, 'role' => 'viewer'];
+        $this->assertNotNull($this->service()->createOrFetchSession('viewer', $user, new CreateDisbursementSessionDto(3, 2569, 11, '2026-01-01')));
+        $this->assertNull($this->service()->createOrFetchSession('viewer', $user, new CreateDisbursementSessionDto(99, 2569, 11, '2026-01-01')));
+    }
 
     /** Seed an org-3 session + record and return [sessionId, recordId]. */
     private function seedOwnedSessionAndRecord(): array

@@ -6,12 +6,7 @@ namespace Tests\Unit\Services;
 use App\Dtos\DisbursementSessionListQueryDto;
 use App\Services\DisbursementService;
 
-/**
- * Phase 10: disbursement reads honour RBAC subtree grants, additively, mirroring
- * the budget-request scoping from Phase 9. A non-admin sees sessions in their own
- * org PLUS any org within a granted subtree; grants only widen the view. WRITE
- * paths stay own-org and are not exercised here.
- */
+/** Read access follows grants carrying disbursement.view. */
 class DisbursementScopeTest extends DisbursementScopeTestCase
 {
     private DisbursementService $service;
@@ -43,7 +38,7 @@ class DisbursementScopeTest extends DisbursementScopeTestCase
     }
 
     /** @test */
-    public function ungranted_user_sees_only_own_org_sessions(): void
+    public function ungranted_user_sees_no_sessions_even_with_fabricated_org(): void
     {
         $ownOrg = $this->makeOrg(null, 0);
         $otherOrg = $this->makeOrg(null, 0);
@@ -54,12 +49,13 @@ class DisbursementScopeTest extends DisbursementScopeTestCase
 
         $ids = $this->visibleIds('viewer', $user + ['org_id' => $ownOrg]);
 
-        $this->assertSame([$mine], $ids);
+        $this->assertSame([], $ids);
+        $this->assertNotContains($mine, $ids);
         $this->assertNotContains($theirs, $ids);
     }
 
     /** @test */
-    public function org_granted_user_sees_own_plus_subtree(): void
+    public function org_granted_user_sees_granted_subtree_only(): void
     {
         $parent = $this->makeOrg(null, 0);
         $child = $this->makeOrg($parent, 1);   // descendant of parent
@@ -78,7 +74,7 @@ class DisbursementScopeTest extends DisbursementScopeTestCase
 
         $this->assertContains($inChild, $ids);
         $this->assertContains($inParent, $ids);
-        $this->assertContains($own, $ids);
+        $this->assertNotContains($own, $ids);
         $this->assertNotContains($hidden, $ids);
     }
 
