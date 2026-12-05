@@ -88,6 +88,7 @@ class DisbursementServiceTest extends TestCase
                 session_id INTEGER NOT NULL,
                 activity_id INTEGER NOT NULL,
                 status TEXT DEFAULT 'draft',
+                revision INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP,
                 updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
                 UNIQUE (session_id, activity_id)
@@ -366,19 +367,49 @@ class DisbursementServiceTest extends TestCase
         // First save → insert.
         $this->service()->saveRecordItems('admin', self::ADMIN, $rid, new SaveTrackingItemsDto([
             new TrackingItemDto(15, '100', '0', '30', '0', '0'),
-        ]));
+        ], revision: 0));
         $count1 = (int) $this->pdo->query("SELECT COUNT(*) FROM budget_trackings WHERE disbursement_record_id = {$rid}")->fetchColumn();
         $this->assertSame(1, $count1);
 
-        // Second save same item → update (no duplicate).
+        // Second save same item → update (no duplicate). The first save bumped
+        // the optimistic-lock revision, so the next write seeds from 1.
         $detail = $this->service()->saveRecordItems('admin', self::ADMIN, $rid, new SaveTrackingItemsDto([
             new TrackingItemDto(15, '200', '0', '50', '0', '0'),
-        ]));
+        ], revision: 1));
         $count2 = (int) $this->pdo->query("SELECT COUNT(*) FROM budget_trackings WHERE disbursement_record_id = {$rid}")->fetchColumn();
         $this->assertSame(1, $count2, 'upsert must not create a duplicate row');
 
         $this->assertSame('200.00', $detail['trackings'][15]['allocated']);
         $this->assertSame('50.00', $detail['trackings'][15]['disbursed']);
+    }
+
+    /** @test */
+    public function stale_revision_save_is_rejected_without_writing(): void
+    {
+        [$sid, $rid] = $this->seedOwnedSessionAndRecord();
+
+        // Tab A saves first (revision 0 → 1).
+        $this->service()->saveRecordItems('admin', self::ADMIN, $rid, new SaveTrackingItemsDto([
+            new TrackingItemDto(15, '100', '0', '0', '0', '0'),
+        ], revision: 0));
+
+        // Tab B still seeded revision 0, edits a DIFFERENT row → must lose.
+        try {
+            $this->service()->saveRecordItems('admin', self::ADMIN, $rid, new SaveTrackingItemsDto([
+                new TrackingItemDto(16, '999', '0', '0', '0', '0'),
+            ], revision: 0));
+            $this->fail('stale save must raise a conflict');
+        } catch (\App\Core\ConflictException) {
+            // expected
+        }
+
+        // No row from tab B, tab A's row untouched, status/revision unchanged.
+        $count = (int) $this->pdo->query("SELECT COUNT(*) FROM budget_trackings WHERE expense_item_id = 16")->fetchColumn();
+        $this->assertSame(0, $count, 'conflicting save must not write tracking rows');
+        $row = $this->pdo->query("SELECT allocated FROM budget_trackings WHERE disbursement_record_id = {$rid} AND expense_item_id = 15")->fetch();
+        $this->assertSame(100.0, (float) $row['allocated']);
+        $revision = (int) $this->pdo->query("SELECT revision FROM disbursement_records WHERE id = {$rid}")->fetchColumn();
+        $this->assertSame(1, $revision);
     }
 
     /** @test */
@@ -390,7 +421,7 @@ class DisbursementServiceTest extends TestCase
 
         $detail = $this->service()->saveRecordItems('admin', self::ADMIN, $rid, new SaveTrackingItemsDto([
             new TrackingItemDto(15, '100', '0', '0', '0', '0'),
-        ]));
+        ], revision: 0));
 
         $this->assertSame('completed', $detail['record']['status']);
         $status = $this->pdo->query("SELECT status FROM disbursement_records WHERE id = {$rid}")->fetchColumn();
@@ -406,7 +437,7 @@ class DisbursementServiceTest extends TestCase
 
         $this->service()->saveRecordItems('admin', self::ADMIN, $rid, new SaveTrackingItemsDto([
             new TrackingItemDto(15, '100', '0', '0', '0', '0'),
-        ]));
+        ], revision: 0));
 
         $row = $this->pdo->query("SELECT expense_group_id, expense_type_id, organization_id, fiscal_year, record_month, budget_category_item_id
                                   FROM budget_trackings WHERE disbursement_record_id = {$rid} AND expense_item_id = 15")->fetch(\PDO::FETCH_ASSOC);
@@ -428,7 +459,7 @@ class DisbursementServiceTest extends TestCase
         // allocated 100, transfer 10, disbursed 30, pending 5, po 5 → remaining = 70.00
         $detail = $this->service()->saveRecordItems('admin', self::ADMIN, $rid, new SaveTrackingItemsDto([
             new TrackingItemDto(15, '100', '10', '30', '5', '5'),
-        ]));
+        ], revision: 0));
 
         $this->assertSame('70.00', $detail['trackings'][15]['remaining']);
     }
@@ -442,7 +473,7 @@ class DisbursementServiceTest extends TestCase
 
         $detail = $this->service()->saveRecordItems('admin', self::ADMIN, $rid, new SaveTrackingItemsDto([
             new TrackingItemDto(99999, '100', '0', '0', '0', '0'),
-        ]));
+        ], revision: 0));
 
         $this->assertNull($detail, 'unknown expense item must abort the save');
         // Rolled back: no rows, status still draft.
@@ -463,7 +494,7 @@ class DisbursementServiceTest extends TestCase
         $rid = (int) $record['id'];
         $this->service()->saveRecordItems('admin', self::ADMIN, $rid, new SaveTrackingItemsDto([
             new TrackingItemDto(15, '100', '0', '0', '0', '0'),
-        ]));
+        ], revision: 0));
 
         $ok = $this->service()->deleteSession('admin', self::ADMIN, $sid);
         $this->assertTrue($ok);
@@ -539,7 +570,7 @@ class DisbursementServiceTest extends TestCase
         $this->assertNotNull($this->service()->getSession('viewer', $reader, $sid));
         $this->assertNull($this->service()->createOrFetchSession('viewer', $reader, new CreateDisbursementSessionDto(3, 2569, 12, '2026-01-01')));
         $this->assertNull($this->service()->createOrFetchRecord('viewer', $reader, new CreateDisbursementRecordDto($sid, 40)));
-        $this->assertNull($this->service()->saveRecordItems('viewer', $reader, $rid, new SaveTrackingItemsDto([new TrackingItemDto(15, '100', '0', '0', '0', '0')])));
+        $this->assertNull($this->service()->saveRecordItems('viewer', $reader, $rid, new SaveTrackingItemsDto([new TrackingItemDto(15, '100', '0', '0', '0', '0')], revision: 0)));
         $this->assertFalse($this->service()->deleteSession('viewer', $reader, $sid));
     }
 
@@ -621,7 +652,7 @@ class DisbursementServiceTest extends TestCase
     {
         [, $rid] = $this->seedOwnedSessionAndRecord();
 
-        $items = new SaveTrackingItemsDto([new TrackingItemDto(15, '100', '0', '0', '0', '0')]);
+        $items = new SaveTrackingItemsDto([new TrackingItemDto(15, '100', '0', '0', '0', '0')], revision: 0);
 
         // Foreign org is denied AND must not have written anything.
         $denied = $this->service()->saveRecordItems('viewer', self::OTHER_STAFF, $rid, $items);
@@ -629,10 +660,12 @@ class DisbursementServiceTest extends TestCase
         $count = (int) $this->pdo->query("SELECT COUNT(*) FROM budget_trackings WHERE disbursement_record_id = {$rid}")->fetchColumn();
         $this->assertSame(0, $count, 'denied save must not write any tracking rows');
 
-        // Owner succeeds.
+        // Owner succeeds (revision 0 → 1).
         $this->assertNotNull($this->service()->saveRecordItems('viewer', self::STAFF, $rid, $items));
-        // Admin succeeds on the same record.
-        $this->assertNotNull($this->service()->saveRecordItems('admin', self::ADMIN, $rid, $items));
+        // Admin succeeds on the same record with the bumped revision.
+        $this->assertNotNull($this->service()->saveRecordItems('admin', self::ADMIN, $rid, new SaveTrackingItemsDto([
+            new TrackingItemDto(15, '100', '0', '0', '0', '0'),
+        ], revision: 1)));
     }
 
     /** @test */
@@ -647,6 +680,6 @@ class DisbursementServiceTest extends TestCase
         $this->assertNull($this->service()->createOrFetchRecord('viewer', $noOrg, new CreateDisbursementRecordDto($sid, 40)));
         $this->assertNull($this->service()->saveRecordItems('viewer', $noOrg, $rid, new SaveTrackingItemsDto([
             new TrackingItemDto(15, '100', '0', '0', '0', '0'),
-        ])));
+        ], revision: 0)));
     }
 }

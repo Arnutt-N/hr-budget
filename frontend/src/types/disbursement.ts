@@ -39,6 +39,8 @@ export interface DisbursementRecord {
   session_id: number
   activity_id: number
   status: RecordStatus
+  /** Optimistic-lock revision; echoed on save to reject stale tabs. */
+  revision: number
   created_at: string
   updated_at: string
 }
@@ -121,6 +123,8 @@ export interface SaveTrackingItem {
 }
 
 export interface SaveRecordBody {
+  /** Revision the draft was seeded from (409 when someone saved first). */
+  revision: number
   items: SaveTrackingItem[]
 }
 

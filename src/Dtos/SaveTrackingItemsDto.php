@@ -12,15 +12,25 @@ namespace App\Dtos;
  */
 final class SaveTrackingItemsDto
 {
-    /** @param TrackingItemDto[] $items */
+    /**
+     * @param TrackingItemDto[] $items
+     * @param int $revision Optimistic-lock revision the client seeded from;
+     *                      -1 when the request omitted it (validated as missing).
+     */
     public function __construct(
         public readonly array $items,
+        public readonly int $revision = -1,
     ) {}
 
     /** @return array<string,string> */
     public function validate(): array
     {
         $errors = [];
+
+        if ($this->revision < 0) {
+            $errors['revision'] = 'ไม่พบเวอร์ชันข้อมูล กรุณาโหลดหน้าใหม่แล้วบันทึกอีกครั้ง';
+            return $errors;
+        }
 
         if ($this->items === []) {
             $errors['items'] = 'กรุณาระบุรายการอย่างน้อย 1 รายการ';
@@ -57,6 +67,10 @@ final class SaveTrackingItemsDto
             }
         }
 
-        return new self(items: $items);
+        $revision = isset($raw['revision']) && is_numeric($raw['revision'])
+            ? (int) $raw['revision']
+            : -1;
+
+        return new self(items: $items, revision: $revision);
     }
 }

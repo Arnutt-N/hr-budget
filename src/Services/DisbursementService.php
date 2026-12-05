@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Core\ConflictException;
 use App\Core\Database;
 use App\Dtos\CreateDisbursementRecordDto;
 use App\Dtos\CreateDisbursementSessionDto;
@@ -391,6 +392,14 @@ final class DisbursementService
 
         Database::beginTransaction();
         try {
+            // Optimistic lock: bump revision + mark completed only when the
+            // client seeded from the current revision. A stale tab loses here
+            // before any tracking row is touched.
+            if (!$this->recordRepo->markSaved($recordId, $dto->revision)) {
+                Database::rollback();
+                throw new ConflictException('stale disbursement record revision');
+            }
+
             foreach ($dto->items as $item) {
                 $resolved = $resolvedMap[$item->expenseItemId] ?? null;
                 if ($resolved === null) {
@@ -416,8 +425,10 @@ final class DisbursementService
                 ]);
             }
 
-            $this->recordRepo->updateStatus($recordId, 'completed');
             Database::commit();
+        } catch (ConflictException $e) {
+            Database::rollback();
+            throw $e;
         } catch (\Throwable $e) {
             Database::rollback();
             error_log("[DisbursementService::saveRecordItems] {$e->getMessage()}");
@@ -524,6 +535,7 @@ final class DisbursementService
             'session_id' => (int) $row['session_id'],
             'activity_id' => (int) $row['activity_id'],
             'status' => (string) $row['status'],
+            'revision' => (int) ($row['revision'] ?? 0),
             'created_at' => $row['created_at'] ?? null,
             'updated_at' => $row['updated_at'] ?? null,
         ];

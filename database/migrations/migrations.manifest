@@ -88,3 +88,4 @@
 099_vault_system_root.sql
 100_drop_legacy_transaction_index.sql
 101_vault_permissions.sql
+102_add_disbursement_record_revision.sql

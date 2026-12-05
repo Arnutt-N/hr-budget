@@ -16,6 +16,7 @@ import { useFiscalYearList, useFiscalYearOptions } from '@/queries/useFiscalYear
 import { useOrganizationList } from '@/queries/useOrganizations'
 import { useMyPermissions } from '@/queries/usePermissions'
 import { useDisbursementWizard } from '@/stores/disbursementWizard'
+import { HttpError } from '@/composables/useApi'
 import PageHeader from '@/components/PageHeader.vue'
 import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
@@ -140,6 +141,10 @@ async function submitStep2(): Promise<void> {
       activity_id: selectedActivityId.value,
     })
     wizard.setRecord(record)
+    // setRecord cleared the draft; force the seed watcher to reseed even when
+    // the same record id is picked again.
+    seededRecordId.value = 0
+    seededRevision.value = null
   } catch (e) {
     errorMsg.value = e instanceof Error ? e.message : 'ไม่สามารถสร้างรายการได้'
   }
@@ -152,6 +157,7 @@ const {
   isLoading: recordLoading,
   isError: recordFailed,
   error: recordError,
+  refetch: refetchRecord,
 } = useDisbursementRecord(recordId)
 
 const emptyAmount = (expenseItemId: number): SaveTrackingItem => ({
@@ -182,10 +188,20 @@ const leafItems = computed<ExpenseItem[]>(() => {
 // activity re-prefills, while navigating back/forward within one record keeps edits.
 const seededRecordId = ref(0)
 
+// Revision the current draft was seeded from. Snapshot at seed time so a
+// background refetch cannot pair a fresh revision with stale amounts.
+const seededRevision = ref<number | null>(null)
+
+// Set when the save won/lost a concurrent-edit race; draft stays intact.
+const conflictMsg = ref('')
+
 // A record's draft is usable only once its detail has loaded AND the
 // amounts have been seeded for that record id (no stale cross-record map).
 const detailSeeded = computed(
-  () => !!recordDetail && seededRecordId.value === recordId.value,
+  () =>
+    !!recordDetail &&
+    seededRecordId.value === recordId.value &&
+    seededRevision.value !== null,
 )
 
 // Once the tree + record detail are both loaded, seed the amounts map for
@@ -196,6 +212,7 @@ watch(
     if (!tree || !detail) return
     if (seededRecordId.value === detail.record.id) return
     seededRecordId.value = detail.record.id
+    seededRevision.value = detail.record.revision ?? 0
     const next: Record<number, SaveTrackingItem> = {}
     for (const item of leafItems.value) {
       const existing = detail.trackings[item.id]
@@ -285,7 +302,8 @@ const selectedActivityName = computed(() => {
 // ---- Step 4: save ----
 async function submitFinal(): Promise<void> {
   errorMsg.value = ''
-  if (!detailSeeded.value) {
+  conflictMsg.value = ''
+  if (!detailSeeded.value || seededRevision.value === null) {
     errorMsg.value = 'ไม่พบรายการที่จะบันทึก'
     return
   }
@@ -299,11 +317,19 @@ async function submitFinal(): Promise<void> {
     return
   }
   try {
-    await saveRecordMut.mutateAsync({ id: wizard.record.id, body: { items } })
+    await saveRecordMut.mutateAsync({
+      id: wizard.record.id,
+      body: { revision: seededRevision.value, items },
+    })
     toast.add({ severity: 'success', summary: 'บันทึกการเบิกจ่ายสำเร็จ', life: 3000 })
     wizard.reset()
     router.push('/disbursements')
   } catch (e) {
+    if (e instanceof HttpError && e.status === 409) {
+      // Keep the draft: the other user's save must not be silently lost.
+      conflictMsg.value = e.message
+      return
+    }
     errorMsg.value = e instanceof Error ? e.message : 'บันทึกไม่สำเร็จ'
     toast.add({
       severity: 'error',
@@ -312,6 +338,15 @@ async function submitFinal(): Promise<void> {
       life: 5000,
     })
   }
+}
+
+// Conflict recovery: drop the stale draft, refetch, and reseed from the
+// stored values (the watcher re-seeds because seededRecordId is reset).
+async function reloadAfterConflict(): Promise<void> {
+  conflictMsg.value = ''
+  seededRecordId.value = 0
+  seededRevision.value = null
+  await refetchRecord()
 }
 
 function back(): void {
@@ -381,6 +416,18 @@ const AMOUNT_FIELDS: { key: keyof Omit<SaveTrackingItem, 'expense_item_id'>; lab
     </ol>
 
     <QueryErrorState v-if="errorMsg" :error="errorMsg" :retry="reloadPage" />
+
+    <!-- Concurrent-edit conflict: draft is preserved; reload reseeds stored values. -->
+    <div v-if="conflictMsg" role="alert" class="mb-4 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-300">
+      <p>{{ conflictMsg }}</p>
+      <button
+        type="button"
+        @click="reloadAfterConflict"
+        class="mt-2 rounded border border-amber-500/60 px-3 py-1 text-xs font-medium hover:bg-amber-500/20"
+      >
+        โหลดข้อมูลล่าสุด
+      </button>
+    </div>
 
     <div class="rounded-lg bg-dark-card border border-dark-border p-6 shadow">
       <!-- STEP 1 -->

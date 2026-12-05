@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Api\Controllers;
 
 use App\Api\Middleware\AuthMiddleware;
+use App\Core\ConflictException;
 use App\Api\Responses\ApiResponse;
 use App\Dtos\CreateDisbursementRecordDto;
 use App\Dtos\SaveTrackingItemsDto;
@@ -68,9 +69,13 @@ final class DisbursementRecordController
             $detail = $this->service->saveRecordItems($user['role'] ?? 'viewer', $user, (int) $id, $dto);
             if ($detail === null) {
                 ApiResponse::error('ไม่สามารถบันทึกยอดได้ ตรวจสอบรายการหรือสถานะ', 422);
+                return;
             }
 
             ApiResponse::ok($detail);
+        } catch (ConflictException $e) {
+            ApiResponse::error('ข้อมูลนี้ถูกแก้ไขโดยผู้ใช้อื่นแล้ว กรุณาโหลดข้อมูลล่าสุดแล้วบันทึกอีกครั้ง', 409);
+            return;
         } catch (\Throwable $e) {
             error_log("[DisbursementRecordController::update] {$e->getMessage()}");
             ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);

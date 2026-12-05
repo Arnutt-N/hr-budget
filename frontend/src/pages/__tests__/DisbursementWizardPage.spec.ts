@@ -2,8 +2,10 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { computed, nextTick, ref } from 'vue'
 import { mount } from '@vue/test-utils'
-import { createPinia } from 'pinia'
+import { createPinia, setActivePinia } from 'pinia'
 import DisbursementWizardPage from '../DisbursementWizardPage.vue'
+import { useDisbursementWizard } from '@/stores/disbursementWizard'
+import { HttpError } from '@/composables/useApi'
 
 const FISCAL_YEAR = 2569
 const MONTH = 11
@@ -49,12 +51,21 @@ vi.mock('@/queries/useFiscalYears', () => ({
   useFiscalYearList: () => ({ data: ref([{ year: FISCAL_YEAR, is_current: true }]) }),
   useFiscalYearOptions: () => ref([{ label: String(FISCAL_YEAR), value: FISCAL_YEAR }]),
 }))
+const saveRecord = vi.fn()
+const recordDetail = ref<unknown>(undefined)
+const refetchRecord = vi.fn()
 vi.mock('@/queries/useDisbursements', () => ({
   useCreateSession: () => ({ mutateAsync: createSession, isPending: creatingSession }),
   useCreateRecord: () => ({ mutateAsync: vi.fn(), isPending: ref(false) }),
-  useSaveRecord: () => ({ mutateAsync: vi.fn(), isPending: ref(false) }),
+  useSaveRecord: () => ({ mutateAsync: saveRecord, isPending: ref(false) }),
   useSessionActivities: () => ({ data: ref([]), isLoading: ref(false) }),
-  useDisbursementRecord: () => ({ data: ref(undefined), isLoading: ref(false), isError: ref(false), error: ref(null) }),
+  useDisbursementRecord: () => ({
+    data: recordDetail,
+    isLoading: ref(false),
+    isError: ref(false),
+    error: ref(null),
+    refetch: refetchRecord,
+  }),
   useExpenseStructure: () => ({ data: ref([]) }),
 }))
 
@@ -195,5 +206,37 @@ describe('DisbursementWizardPage organization selection', () => {
     await retryButton?.trigger('click')
     expect(refetchOrganizations).toHaveBeenCalledTimes(1)
     expect(createSession).not.toHaveBeenCalled()
+  })
+
+  test('keeps the draft and shows a conflict alert when another user saved first', async () => {
+    recordDetail.value = {
+      record: { id: 42, session_id: 1, activity_id: 100, status: 'draft', revision: 3 },
+      session: { id: 1, organization_id: 1, fiscal_year: FISCAL_YEAR, record_month: MONTH, record_date: '', created_by: null, created_at: '', updated_at: '' },
+      activity: null,
+      trackings: {},
+    }
+    saveRecord.mockRejectedValueOnce(new HttpError('ข้อมูลนี้ถูกแก้ไขโดยผู้ใช้อื่นแล้ว', 409))
+
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    wrapper = mount(DisbursementWizardPage, { global: { plugins: [pinia], stubs: { Select: true, Message: true } } })
+    const wizard = useDisbursementWizard()
+    wizard.setSession({ id: 1, organization_id: 1, fiscal_year: FISCAL_YEAR, record_month: MONTH, record_date: '', created_by: null, created_at: '', updated_at: '' })
+    wizard.setRecord({ id: 42, session_id: 1, activity_id: 100, status: 'draft', revision: 3, created_at: '', updated_at: '' })
+    await nextTick()
+    wizard.setAmounts({ 7: { expense_item_id: 7, allocated: '1', transfer: '0', disbursed: '0', pending: '0', po: '0' } })
+    wizard.goToStep(4)
+    await nextTick()
+
+    const saveButton = wrapper.findAll('button').find((b) => b.text() === 'บันทึก')
+    expect(saveButton).toBeDefined()
+    await saveButton!.trigger('click')
+    await nextTick()
+
+    expect(saveRecord).toHaveBeenCalledWith({ id: 42, body: { revision: 3, items: [expect.objectContaining({ expense_item_id: 7 })] } })
+    expect(wrapper.get('[role="alert"]').text()).toContain('ถูกแก้ไขโดยผู้ใช้อื่น')
+    // draft untouched
+    expect(Object.keys(wizard.amounts)).toHaveLength(1)
+    expect(wizard.record?.id).toBe(42)
   })
 })
