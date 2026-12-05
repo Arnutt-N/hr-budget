@@ -5,6 +5,9 @@
 composer.phar
 /frontend/node_modules/
 /frontend/dist/
+# MSYS toolchains sometimes resolve a tsc build-info redirect to a real file
+# named NUL when run from bash; never commit it.
+/frontend/NUL
 /frontend/.env.local
 /frontend/.env.*.local
 
@@ -59,6 +62,7 @@ __pycache__/
 *.sql
 !database/*.sql
 !database/migrations/*.sql
+!tests/ci/*.sql
 !tests/e2e/fixtures/*.sql
 *.dump
 archives/

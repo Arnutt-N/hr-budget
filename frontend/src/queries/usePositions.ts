@@ -12,7 +12,7 @@ import {
 import type { Ref } from 'vue'
 import { computed, toValue, type MaybeRef } from 'vue'
 import { requireData, requireOk } from '@/composables/useApi'
-import { collectPages } from '@/lib/collectPages'
+import { fetchAllPages } from '@/lib/fetchAllPages'
 
 const QUERY_KEY = ['positions'] as const
 
@@ -22,14 +22,7 @@ export function usePositionList(filters: Ref<PositionFilters>) {
     staleTime: 5 * 60 * 1000,
     queryFn: async () => {
       const snapshot = { ...filters.value }
-      const first = await fetchPositions(snapshot)
-      const firstRows = requireData(first, 'โหลดข้อมูลไม่สำเร็จ')
-      // The server caps per_page at 100, so later pages are fetched in small
-      // batches to keep every position in the table and selects.
-      const totalPages = Number(first.meta?.total_pages ?? 1)
-      return collectPages(firstRows, totalPages, async (page) =>
-        requireData(await fetchPositions(snapshot, page), 'โหลดข้อมูลไม่สำเร็จ'),
-      )
+      return fetchAllPages(async (page) => fetchPositions(snapshot, page))
     },
   })
 }

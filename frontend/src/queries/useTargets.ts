@@ -1,7 +1,8 @@
+import { fetchAllPages } from '@/lib/fetchAllPages'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
 import type { CreateTarget, UpdateTarget } from '@/types/target'
 import { fetchTargets, createTarget, updateTarget, deleteTarget } from '@/api/targets'
-import { requireData, requireOk } from '@/composables/useApi'
+import { requireOk } from '@/composables/useApi'
 
 const QUERY_KEY = ['targets'] as const
 
@@ -10,8 +11,7 @@ export function useTargetList() {
     queryKey: QUERY_KEY,
     staleTime: 5 * 60 * 1000,
     queryFn: async () => {
-      const res = await fetchTargets()
-      return requireData(res, 'โหลดข้อมูลไม่สำเร็จ')
+      return fetchAllPages(fetchTargets)
     },
   })
 }

@@ -16,4 +16,6 @@ export interface DashboardSummary {
 export interface MonthlyChart {
   labels: string[]
   data: number[]
+  unclassified_amount: number
+  unclassified_count: number
 }

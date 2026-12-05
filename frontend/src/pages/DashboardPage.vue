@@ -73,7 +73,7 @@ const hasChartData = computed(() => (chartQuery.data.value?.data ?? []).some((n)
         class="flex h-72 flex-col items-center justify-center gap-2 text-dark-muted"
       >
         <Inbox aria-hidden="true" class="h-10 w-10" />
-        <p class="text-sm">ยังไม่มีข้อมูลการเบิกจ่ายในปีงบนี้</p>
+        <p class="text-sm">ยังไม่มีข้อมูลการเบิกจ่ายที่ระบุเดือนในปีงบนี้</p>
       </div>
       <template v-else>
       <MonthlyExpenditureChart
@@ -91,6 +91,10 @@ const hasChartData = computed(() => (chartQuery.data.value?.data ?? []).some((n)
         </tbody>
       </table>
       </template>
+      <p v-if="(chartQuery.data.value?.unclassified_count ?? 0) > 0 && (chartQuery.data.value?.unclassified_amount ?? 0) > 0" class="mt-4 text-sm text-amber-300" role="status">
+        มี {{ chartQuery.data.value!.unclassified_count }} รายการที่ไม่ระบุเดือนหรือระบุเดือนไม่ถูกต้อง
+        รวม {{ baht.format(chartQuery.data.value!.unclassified_amount) }} บาท จึงไม่แสดงในกราฟ
+      </p>
     </section>
   </div>
 </template>

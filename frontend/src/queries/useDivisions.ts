@@ -1,3 +1,4 @@
+import { fetchAllPages } from '@/lib/fetchAllPages'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
 import type { CreateDivision, UpdateDivision } from '@/types/division'
 import {
@@ -6,7 +7,7 @@ import {
   updateDivision,
   deleteDivision,
 } from '@/api/divisions'
-import { requireData, requireOk } from '@/composables/useApi'
+import { requireOk } from '@/composables/useApi'
 
 const QUERY_KEY = ['divisions'] as const
 
@@ -14,8 +15,7 @@ export function useDivisionList() {
   return useQuery({
     queryKey: QUERY_KEY,
     queryFn: async () => {
-      const res = await fetchDivisions()
-      return requireData(res, 'โหลดข้อมูลไม่สำเร็จ')
+      return fetchAllPages(fetchDivisions)
     },
     staleTime: 5 * 60 * 1000,
   })

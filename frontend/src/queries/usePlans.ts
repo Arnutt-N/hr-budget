@@ -1,7 +1,8 @@
+import { fetchAllPages } from '@/lib/fetchAllPages'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
 import type { CreatePlan, UpdatePlan } from '@/types/plan'
 import { fetchPlans, createPlan, updatePlan, deletePlan } from '@/api/plans'
-import { requireData, requireOk } from '@/composables/useApi'
+import { requireOk } from '@/composables/useApi'
 
 const QUERY_KEY = ['plans'] as const
 
@@ -9,8 +10,7 @@ export function usePlanList() {
   return useQuery({
     queryKey: QUERY_KEY,
     queryFn: async () => {
-      const res = await fetchPlans()
-      return requireData(res, 'โหลดข้อมูลไม่สำเร็จ')
+      return fetchAllPages(fetchPlans)
     },
     staleTime: 5 * 60 * 1000,
   })

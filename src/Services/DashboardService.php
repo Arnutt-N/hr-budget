@@ -6,18 +6,6 @@ namespace App\Services;
 
 use App\Core\Database;
 
-/**
- * Read-only dashboard aggregations for the SPA.
- *
- * Ported from the legacy web App\Controllers\DashboardController:
- *  - summary()            ← getDashboardStats()  (budget_trackings, BE year)
- *  - monthlyExpenditure() ← getChartData()       (budget_transactions, CE year)
- *
- * SQL is kept driver-portable (no MySQL-only YEAR()/MONTH()) so the service is
- * unit-testable against SQLite in-memory. Buddhist-era ↔ Common-era: the
- * budget_transactions.created_at timestamp is stored in CE, so a BE fiscal
- * year maps to the calendar year (fiscalYear - 543).
- */
 final class DashboardService
 {
     /** Thai month labels in fiscal-year order (Oct → Sep). */
@@ -25,8 +13,6 @@ final class DashboardService
         'ต.ค.', 'พ.ย.', 'ธ.ค.', 'ม.ค.', 'ก.พ.', 'มี.ค.',
         'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.',
     ];
-
-    private const BE_CE_OFFSET = 543;
 
     private const FISCAL_START_MONTH = 10; // October
 
@@ -42,16 +28,8 @@ final class DashboardService
      */
     public function summary(int $fiscalYear, ?array $orgIds = null): array
     {
-        $params = [$fiscalYear];
-        $scopeSql = '';
-        if ($orgIds !== null) {
-            if ($orgIds === []) {
-                $scopeSql = ' AND 1=0';
-            } else {
-                $scopeSql = ' AND organization_id IN (' . implode(',', array_fill(0, count($orgIds), '?')) . ')';
-                $params = array_merge($params, array_map('intval', $orgIds));
-            }
-        }
+        [$scopeSql, $scopeParams] = $this->scopeFilter($orgIds);
+        $params = array_merge([$fiscalYear], $scopeParams);
         $row = Database::queryOne(
             "SELECT
                 COALESCE(SUM(allocated), 0) AS allocated,
@@ -90,41 +68,31 @@ final class DashboardService
     }
 
     /**
-     * Monthly expenditure totals bucketed into 12 fiscal months (Oct → Sep).
-     *
-     * The legacy getChartData() filtered by calendar year (YEAR = fiscalYear-543),
-     * which wrongly dropped Oct–Dec of the fiscal year. We instead scan the real
-     * fiscal window: a BE fiscal year Y starts on Oct 1 of CE year (Y-543-1) and
-     * ends Sep 30 of CE year (Y-543). Months are bucketed so October is the first
-     * bar.
-     *
-     * @return array{labels: list<string>, data: list<float>}
+     * @param list<int>|null $orgIds null means all organizations, [] means none.
+     * @return array{labels: list<string>, data: list<float>, unclassified_amount: float, unclassified_count: int}
      */
-    public function monthlyExpenditure(int $fiscalYear): array
+    public function monthlyExpenditure(int $fiscalYear, ?array $orgIds = null): array
     {
-        $ceYear = $fiscalYear - self::BE_CE_OFFSET;
-        $start  = sprintf('%04d-10-01 00:00:00', $ceYear - 1); // fiscal year opens Oct 1 (prior CE year)
-        $end    = sprintf('%04d-10-01 00:00:00', $ceYear);      // closes Sep 30 (exclusive next Oct 1)
-
-        $driver = Database::getInstance()->getAttribute(\PDO::ATTR_DRIVER_NAME);
-        $monthExpr = $driver === 'sqlite'
-            ? "CAST(strftime('%m', created_at) AS INTEGER)"
-            : 'MONTH(created_at)';
-
+        [$scopeSql, $scopeParams] = $this->scopeFilter($orgIds);
         $rows = Database::query(
-            "SELECT {$monthExpr} AS month, SUM(amount) AS total
-             FROM budget_transactions
-             WHERE transaction_type = 'expenditure'
-               AND created_at >= ?
-               AND created_at <  ?
-             GROUP BY month",
-            [$start, $end]
+            "SELECT record_month AS month, SUM(disbursed) AS total, COUNT(*) AS row_count
+             FROM budget_trackings
+             WHERE fiscal_year = ?{$scopeSql}
+             GROUP BY record_month",
+            array_merge([$fiscalYear], $scopeParams)
         );
 
         $data = array_fill(0, 12, 0.0);
+        $unclassifiedAmount = 0.0;
+        $unclassifiedCount = 0;
         foreach ($rows as $r) {
             $month = (int) ($r['month'] ?? 0);
             if ($month < 1 || $month > 12) {
+                $total = (float) ($r['total'] ?? 0);
+                if ($total !== 0.0) {
+                    $unclassifiedAmount += $total;
+                    $unclassifiedCount += (int) ($r['row_count'] ?? 0);
+                }
                 continue;
             }
             $index = ($month - self::FISCAL_START_MONTH + 12) % 12;
@@ -134,6 +102,26 @@ final class DashboardService
         return [
             'labels' => self::MONTH_LABELS,
             'data'   => array_values($data),
+            'unclassified_amount' => $unclassifiedAmount,
+            'unclassified_count' => $unclassifiedCount,
         ];
     }
+    /**
+     * @param list<int>|null $orgIds
+     * @return array{string, list<int>}
+     */
+    private function scopeFilter(?array $orgIds): array
+    {
+        if ($orgIds === null) {
+            return ['', []];
+        }
+        if ($orgIds === []) {
+            return [' AND 1=0', []];
+        }
+        return [
+            ' AND organization_id IN (' . implode(',', array_fill(0, count($orgIds), '?')) . ')',
+            array_map('intval', $orgIds),
+        ];
+    }
+
 }

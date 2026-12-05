@@ -65,12 +65,12 @@ class ErrorHandler
             // Same envelope as every controller so useApi.ts reads `error`.
             // $exit=false: execution must return here (bootstrap calls
             // register()), not terminate mid-request.
-            ApiResponse::error(self::getErrorMessage($exception), $code, null, false);
+            ApiResponse::error('เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่อีกครั้ง', $code, null, false);
             return;
         }
 
         // Render standalone error page (no layout — see View::render).
-        View::render('errors/500', ['exception' => $exception]);
+        View::render('errors/500');
     }
 
     /**
@@ -108,17 +108,4 @@ class ErrorHandler
         }
     }
 
-    /**
-     * Get user-friendly error message based on environment
-     */
-    private static function getErrorMessage(Throwable $e): string
-    {
-        $showDetails = filter_var($_ENV['APP_DEBUG'] ?? false, FILTER_VALIDATE_BOOLEAN);
-        
-        if ($showDetails) {
-            return $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine();
-        }
-
-        return 'เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่อีกครั้ง';
-    }
 }

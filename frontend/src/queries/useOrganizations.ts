@@ -8,7 +8,7 @@ import {
   deleteOrganization,
 } from '@/api/organizations'
 import { requireData, requireOk } from '@/composables/useApi'
-import { collectPages } from '@/lib/collectPages'
+import { fetchAllPages } from '@/lib/fetchAllPages'
 
 const QUERY_KEY = ['organizations'] as const
 const ORGANIZATION_PAGE_SIZE = 100
@@ -16,14 +16,7 @@ const ORGANIZATION_PAGE_SIZE = 100
 export function useOrganizationList() {
   return useQuery({
     queryKey: QUERY_KEY,
-    queryFn: async () => {
-      const first = await fetchOrganizations(1, ORGANIZATION_PAGE_SIZE)
-      const rows = requireData(first, 'โหลดข้อมูลไม่สำเร็จ')
-      const totalPages = Number(first.meta?.total_pages ?? 1)
-      return collectPages(rows, totalPages, async (page) =>
-        requireData(await fetchOrganizations(page, ORGANIZATION_PAGE_SIZE), 'โหลดข้อมูลไม่สำเร็จ'),
-      )
-    },
+    queryFn: async () => fetchAllPages(async (page) => fetchOrganizations(page, ORGANIZATION_PAGE_SIZE)),
     staleTime: 5 * 60 * 1000,
   })
 }

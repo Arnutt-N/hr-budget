@@ -23,21 +23,17 @@ class DashboardServiceTest extends TestCase
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 fiscal_year INTEGER NOT NULL,
                 organization_id INTEGER,
+                record_month INTEGER,
+                disbursement_record_id INTEGER,
+                activity_id INTEGER,
+                expense_type_id INTEGER,
+                expense_group_id INTEGER,
+                expense_item_id INTEGER,
                 allocated REAL DEFAULT 0,
                 transfer REAL DEFAULT 0,
                 disbursed REAL DEFAULT 0,
                 pending REAL DEFAULT 0,
-                po REAL DEFAULT 0
-            )
-        ");
-        $this->pdo->exec("
-            CREATE TABLE budget_transactions (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                budget_id INTEGER,
-                transaction_type TEXT NOT NULL,
-                amount REAL NOT NULL,
-                created_by INTEGER,
-                created_at TEXT
+                po REAL DEFAULT 0, UNIQUE (disbursement_record_id, expense_item_id)
             )
         ");
     }
@@ -61,12 +57,15 @@ class DashboardServiceTest extends TestCase
         )->execute([$fy, $allocated, $transfer, $disbursed, $pending, $po]);
     }
 
-    private function seedExpenditure(float $amount, string $createdAt, string $type = 'expenditure'): void
+    private function seedExpenditure(float $amount, int $year, int $month, int $org, int $item): void
     {
-        $this->pdo->prepare(
-            "INSERT INTO budget_transactions (budget_id, transaction_type, amount, created_by, created_at)
-             VALUES (1, ?, ?, 1, ?)"
-        )->execute([$type, $amount, $createdAt]);
+        (new \App\Repositories\DisbursementRecordRepository())->upsertTracking([
+            'disbursement_record_id' => $item, 'activity_id' => 1,
+            'expense_type_id' => null, 'expense_group_id' => null, 'expense_item_id' => $item,
+            'fiscal_year' => $year, 'record_month' => $month, 'organization_id' => $org,
+            'allocated' => '0', 'transfer' => '0', 'disbursed' => (string) $amount,
+            'pending' => '0', 'po' => '0',
+        ]);
     }
 
     /** @test */
@@ -119,17 +118,15 @@ class DashboardServiceTest extends TestCase
     /** @test */
     public function monthly_expenditure_buckets_into_fiscal_months(): void
     {
-        // FY 2569 (BE) fiscal window = Oct 2025 → Sep 2026 (CE).
-        $this->seedExpenditure(1000.0, '2025-10-15 10:00:00'); // Oct 2025 → index 0
-        $this->seedExpenditure(500.0, '2025-10-20 10:00:00');  // Oct 2025 → index 0 (sums to 1500)
-        $this->seedExpenditure(300.0, '2026-01-05 10:00:00');  // Jan 2026 → index 3
-        $this->seedExpenditure(200.0, '2026-09-30 10:00:00');  // Sep 2026 → index 11
-        // Non-expenditure transaction must be ignored.
-        $this->seedExpenditure(9999.0, '2025-10-15 10:00:00', 'allocation');
-        // Next fiscal year's October (Oct 2026) must be excluded — upper boundary.
-        $this->seedExpenditure(7777.0, '2026-10-15 10:00:00');
+        $this->seedExpenditure(1000.0, 2569, 10, 1, 1);
+        $this->seedExpenditure(500.0, 2569, 10, 1, 2);
+        $this->seedExpenditure(300.0, 2569, 1, 1, 3);
+        $this->seedExpenditure(200.0, 2569, 9, 1, 4);
+        $this->seedExpenditure(7777.0, 2570, 10, 1, 5);
+        $this->seedExpenditure(9000.0, 2569, 10, 2, 6);
 
-        $chart = (new DashboardService())->monthlyExpenditure(2569);
+        $service = new DashboardService();
+        $chart = $service->monthlyExpenditure(2569, [1]);
 
         $this->assertCount(12, $chart['labels']);
         $this->assertCount(12, $chart['data']);
@@ -138,7 +135,10 @@ class DashboardServiceTest extends TestCase
         $this->assertSame(1500.0, $chart['data'][0]);  // October
         $this->assertSame(0.0, $chart['data'][1]);     // November (empty)
         $this->assertSame(300.0, $chart['data'][3]);   // January
-        $this->assertSame(200.0, $chart['data'][11]);  // September
+        $this->assertSame(200.0, $chart['data'][11]);
+        $this->assertSame($service->summary(2569, [1])['disbursed'], array_sum($chart['data']));
+        $this->assertSame(10500.0, $service->monthlyExpenditure(2569)['data'][0]);
+        $this->assertSame(array_fill(0, 12, 0.0), $service->monthlyExpenditure(2569, [])['data']);
     }
 
     /** @test */
@@ -147,5 +147,27 @@ class DashboardServiceTest extends TestCase
         $chart = (new DashboardService())->monthlyExpenditure(2569);
 
         $this->assertSame(array_fill(0, 12, 0.0), $chart['data']);
+    }
+
+    public function test_unclassified_expenditure_is_visible_and_scoped(): void
+    {
+        $this->pdo->exec("INSERT INTO budget_trackings (fiscal_year, organization_id, record_month, disbursed) VALUES
+            (2569, 1, NULL, 25), (2569, 1, 13, 5), (2569, 2, NULL, 100), (2570, 1, NULL, 200)");
+        $service = new DashboardService();
+        $chart = $service->monthlyExpenditure(2569, [1]);
+        $this->assertSame(2, $chart['unclassified_count']);
+        $this->assertSame(30.0, $chart['unclassified_amount']);
+        $this->assertSame($service->summary(2569, [1])['disbursed'], array_sum($chart['data']) + $chart['unclassified_amount']);
+    }
+
+    /** @test */
+    public function test_unclassified_rows_with_zero_amount_are_not_reported(): void
+    {
+        $this->pdo->exec("INSERT INTO budget_trackings (fiscal_year, organization_id, record_month, disbursed) VALUES
+            (2569, 1, NULL, 0), (2569, 1, 13, 0)");
+        $service = new DashboardService();
+        $chart = $service->monthlyExpenditure(2569, [1]);
+        $this->assertSame(0, $chart['unclassified_count']);
+        $this->assertSame(0.0, $chart['unclassified_amount']);
     }
 }

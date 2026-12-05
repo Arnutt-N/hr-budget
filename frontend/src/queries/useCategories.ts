@@ -1,3 +1,4 @@
+import { fetchAllPages } from '@/lib/fetchAllPages'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
 import { toValue, type MaybeRefOrGetter } from 'vue'
 import type {
@@ -28,8 +29,7 @@ export function useCategoryList() {
   return useQuery({
     queryKey: QUERY_KEY,
     queryFn: async () => {
-      const res = await fetchCategories()
-      return requireData(res, 'โหลดข้อมูลไม่สำเร็จ')
+      return fetchAllPages(fetchCategories)
     },
     staleTime: 5 * 60 * 1000,
   })

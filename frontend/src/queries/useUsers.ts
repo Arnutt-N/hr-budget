@@ -3,7 +3,7 @@ import { computed, toValue, type MaybeRef } from 'vue'
 import type { CreateUser, UpdateUser } from '@/types/user'
 import { fetchUsers, createUser, updateUser, deleteUser } from '@/api/users'
 import { requireData, requireOk } from '@/composables/useApi'
-import { collectPages } from '@/lib/collectPages'
+import { fetchAllPages } from '@/lib/fetchAllPages'
 
 const QUERY_KEY = ['users'] as const
 const USER_PAGE_SIZE = 100
@@ -11,14 +11,7 @@ const USER_PAGE_SIZE = 100
 export function useUserList() {
   return useQuery({
     queryKey: QUERY_KEY,
-    queryFn: async () => {
-      const first = await fetchUsers(1, USER_PAGE_SIZE)
-      const rows = requireData(first, 'โหลดข้อมูลไม่สำเร็จ')
-      const totalPages = Number(first.meta?.total_pages ?? 1)
-      return collectPages(rows, totalPages, async (page) =>
-        requireData(await fetchUsers(page, USER_PAGE_SIZE), 'โหลดข้อมูลไม่สำเร็จ'),
-      )
-    },
+    queryFn: async () => fetchAllPages(async (page) => fetchUsers(page, USER_PAGE_SIZE)),
   })
 }
 
