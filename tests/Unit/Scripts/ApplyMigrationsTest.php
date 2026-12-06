@@ -194,6 +194,45 @@ PHP);
         self::assertStringContainsString('changed after it was applied', $err);
     }
 
+    public function test_crlf_checkout_still_matches_an_lf_ledger_checksum(): void
+    {
+        // Same SQL, checked out with CRLF line endings; the ledger holds the
+        // canonical (LF) hash the runner recorded elsewhere (M4).
+        file_put_contents($this->migrationsDir . '/093_test.sql', "SELECT 1;\r\n");
+        $canonical = hash('sha256', "SELECT 1;\n");
+
+        [$code, $out, $err] = $this->runRunner('users,budgets,budget_categories', "093_test.sql\t{$canonical}");
+
+        self::assertSame(0, $code, 'stderr=' . $err);
+        self::assertStringContainsString('SKIP 093_test.sql', $out);
+        self::assertStringNotContainsString('changed after it was applied', $err);
+    }
+
+    public function test_legacy_raw_crlf_ledger_hash_is_accepted(): void
+    {
+        // Ledgers written before M4 hashed raw bytes; a legacy Windows ledger
+        // holds the CRLF hash of the same SQL.
+        file_put_contents($this->migrationsDir . '/093_test.sql', "SELECT 1;\r\n");
+        $legacyCrlf = hash('sha256', "SELECT 1;\r\n");
+
+        [$code, $out, $err] = $this->runRunner('users,budgets,budget_categories', "093_test.sql\t{$legacyCrlf}");
+
+        self::assertSame(0, $code, 'stderr=' . $err);
+        self::assertStringContainsString('SKIP 093_test.sql', $out);
+        self::assertStringContainsString('legacy raw bytes', $out);
+    }
+
+    public function test_a_real_sql_change_still_fails_under_legacy_checksums(): void
+    {
+        file_put_contents($this->migrationsDir . '/093_test.sql', "SELECT 2;\r\n");
+        $legacyCrlf = hash('sha256', "SELECT 1;\r\n");
+
+        [$code, , $err] = $this->runRunner('users,budgets,budget_categories', "093_test.sql\t{$legacyCrlf}");
+
+        self::assertSame(1, $code);
+        self::assertStringContainsString('changed after it was applied', $err);
+    }
+
     public function test_runner_fails_fast_when_another_run_holds_the_lock(): void
     {
         $lockPath = sys_get_temp_dir() . '/hr_budget_migrations_hr_budget_test_fake.lock';

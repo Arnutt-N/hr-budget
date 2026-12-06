@@ -147,6 +147,21 @@ if (trim($out) === '0') {
     }
 }
 
+/**
+ * Canonical checksum bytes: SQL compared and recorded with LF line endings.
+ * A Windows checkout (autocrlf) would otherwise hash CRLF bytes and the same
+ * migration would look "changed" after a checkout elsewhere (M4).
+ */
+function canonicalSql(string $sql): string
+{
+    return str_replace("\r\n", "\n", $sql);
+}
+
+function sqlChecksum(string $sql): string
+{
+    return hash('sha256', canonicalSql($sql));
+}
+
 foreach ($entries as $migration) {
     $file = $dir . '/' . $migration;
     if (!is_file($file)) {
@@ -162,10 +177,20 @@ foreach ($entries as $migration) {
     }
     $history = explode("\t", trim($out));
     if ((int) ($history[0] ?? '0') !== 0) {
-        $checksum = hash_file('sha256', $file);
-        if (($history[1] ?? '') !== '' && $history[1] !== $checksum) {
-            fwrite(STDERR, "Error: {$migration} changed after it was applied\n");
-            exit(1);
+        $sql = (string) file_get_contents($file);
+        $checksum = sqlChecksum($sql);
+        $stored = $history[1] ?? '';
+        if ($stored !== '' && $stored !== $checksum) {
+            // Ledgers written before M4 hashed raw bytes. Accept the raw-byte
+            // hash only when it is exactly this SQL's LF or CRLF form, so a
+            // real SQL change is still rejected.
+            $legacyLf = hash('sha256', canonicalSql($sql));
+            $legacyCrlf = hash('sha256', str_replace("\n", "\r\n", canonicalSql($sql)));
+            if ($stored !== $legacyLf && $stored !== $legacyCrlf) {
+                fwrite(STDERR, "Error: {$migration} changed after it was applied\n");
+                exit(1);
+            }
+            fwrite(STDOUT, "Note: {$migration} ledger checksum uses legacy raw bytes; accepting the LF/CRLF canonical pair\n");
         }
         fwrite(STDOUT, "SKIP {$migration} (already applied)\n");
         continue;
@@ -177,7 +202,7 @@ foreach ($entries as $migration) {
         fwrite(STDERR, "FAILED\n");
         exit(1);
     }
-    $checksum = hash('sha256', $sql);
+    $checksum = sqlChecksum($sql);
     $sql .= "\nINSERT INTO schema_migrations (filename, checksum) VALUES ('" . $migration
         . "', '" . $checksum . "');\n";
     [$code, , $err] = runMysql($mysql, $connect, $sql);

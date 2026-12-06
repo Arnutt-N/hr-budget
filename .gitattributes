@@ -1,0 +1,5 @@
+# Migration SQL is hashed by scripts/apply_migrations.php. Pin every SQL file
+# to LF so a Windows checkout (core.autocrlf=true) hashes the same bytes as a
+# Linux one (M4). The runner also canonicalizes before hashing; this keeps the
+# working tree honest.
+*.sql text eol=lf
