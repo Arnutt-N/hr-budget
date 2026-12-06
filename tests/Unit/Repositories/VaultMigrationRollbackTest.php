@@ -93,6 +93,35 @@ final class VaultMigrationRollbackTest extends TestCase
         );
     }
 
+    public function testRollbackKeepsDdlOutsideTheTransaction(): void
+    {
+        // MySQL DDL implicitly commits: a CREATE TABLE between BEGIN and the
+        // first DELETE would end the transaction silently, leaving the deletes
+        // running one statement at a time (A5). The converge DDL must run
+        // before START TRANSACTION, and every DML statement in one transaction.
+        $sql = str_replace("\r\n", "\n", (string) file_get_contents(self::MIGRATIONS . '101_rollback_vault_permissions.sql'));
+
+        $createPos = strpos($sql, 'CREATE TABLE IF NOT EXISTS migration_101_vault_seed');
+        $beginPos = strpos($sql, 'START TRANSACTION;');
+        $commitPos = strpos($sql, 'COMMIT;');
+        self::assertNotFalse($createPos);
+        self::assertNotFalse($beginPos);
+        self::assertNotFalse($commitPos);
+        self::assertLessThan($beginPos, $createPos, 'the converge DDL must run before START TRANSACTION (implicit commit)');
+
+        // No DDL between START TRANSACTION and COMMIT.
+        $insideTx = substr($sql, $beginPos, $commitPos - $beginPos);
+        self::assertStringNotContainsString('CREATE TABLE', $insideTx);
+        self::assertStringNotContainsString('DROP TABLE', $insideTx);
+        self::assertStringNotContainsString('ALTER TABLE', $insideTx);
+
+        // All schema-changing DML (DELETE from roles/role_permissions/permissions)
+        // runs inside the transaction.
+        self::assertStringContainsString('DELETE r FROM roles r', $insideTx);
+        self::assertStringContainsString('DELETE rp FROM role_permissions rp', $insideTx);
+        self::assertStringContainsString('DELETE p FROM permissions p', $insideTx);
+    }
+
     public function testCiMatrixCheckPinsReaderIsReadOnly(): void
     {
         $sql = (string) file_get_contents(self::CI_CHECK);
