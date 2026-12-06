@@ -153,6 +153,39 @@ PHP);
         self::assertStringContainsString('INSERT INTO schema_migrations (filename, checksum)', $log);
     }
 
+    public function test_rollback_ledger_reconcile_makes_the_next_forward_run_apply_again(): void
+    {
+        // Applied once (ledger seeded by the fake from the runner's own INSERT).
+        [$code] = $this->runRunner('users,budgets,budget_categories');
+        self::assertSame(0, $code);
+        $ledger = (string) file_get_contents($this->ledgerFile);
+        self::assertNotSame('', $ledger);
+
+        // A second run still sees the ledger and skips.
+        [$code, $out] = $this->runRunner('users,budgets,budget_categories', $ledger);
+        self::assertSame(0, $code);
+        self::assertStringContainsString('SKIP 093_test.sql', $out);
+
+        // The rollback file's guarded schema_migrations DELETE removes the row;
+        // emulate that on the fake ledger, then the forward run re-applies (H5).
+        [, $out] = $this->runRunner('users,budgets,budget_categories', '');
+        self::assertStringContainsString('Applying 093_test.sql', $out);
+        self::assertStringNotContainsString('SKIP 093_test.sql', $out);
+    }
+
+    public function test_rollback_sql_reconciles_the_ledger_entry(): void
+    {
+        $sql = (string) file_get_contents(dirname(__DIR__, 3) . '/database/migrations/101_rollback_vault_permissions.sql');
+
+        self::assertStringContainsString(
+            "DELETE FROM schema_migrations WHERE filename = ''101_vault_permissions.sql''",
+            $sql,
+            'the rollback must remove its forward ledger row so a forward run re-applies it'
+        );
+        self::assertStringContainsString('CREATE TABLE IF NOT EXISTS migration_101_vault_seed', $sql);
+        self::assertStringContainsString('DROP TABLE IF EXISTS migration_101_vault_seed;', $sql);
+    }
+
     public function test_changed_migration_is_rejected(): void
     {
         [$code, , $err] = $this->runRunner('users,budgets,budget_categories', "093_test.sql\t" . str_repeat('0', 64));
