@@ -54,11 +54,32 @@ vi.mock('@/queries/useFiscalYears', () => ({
 const saveRecord = vi.fn()
 const recordDetail = ref<unknown>(undefined)
 const refetchRecord = vi.fn()
+const createRecord = vi.fn()
+const activities = ref<unknown[]>([])
+// One active leaf item so seeding has something to prefill (A2/A3 tests).
+const expenseTree = ref([
+  {
+    id: 1,
+    code: 'ET-1',
+    name_th: 'ประเภท',
+    groups: [
+      {
+        id: 10,
+        expense_type_id: 1,
+        code: 'EG-1',
+        name_th: 'กลุ่ม',
+        items: [
+          { id: 7, expense_group_id: 10, expense_type_id: 1, code: 'EI-7', name_th: 'รายการ', level: 4, is_header: 0, is_active: 1 },
+        ],
+      },
+    ],
+  },
+])
 vi.mock('@/queries/useDisbursements', () => ({
   useCreateSession: () => ({ mutateAsync: createSession, isPending: creatingSession }),
-  useCreateRecord: () => ({ mutateAsync: vi.fn(), isPending: ref(false) }),
+  useCreateRecord: () => ({ mutateAsync: createRecord, isPending: ref(false) }),
   useSaveRecord: () => ({ mutateAsync: saveRecord, isPending: ref(false) }),
-  useSessionActivities: () => ({ data: ref([]), isLoading: ref(false) }),
+  useSessionActivities: () => ({ data: activities, isLoading: ref(false) }),
   useDisbursementRecord: () => ({
     data: recordDetail,
     isLoading: ref(false),
@@ -66,7 +87,7 @@ vi.mock('@/queries/useDisbursements', () => ({
     error: ref(null),
     refetch: refetchRecord,
   }),
-  useExpenseStructure: () => ({ data: ref([]) }),
+  useExpenseStructure: () => ({ data: expenseTree }),
 }))
 
 function mountWizard() {
@@ -238,5 +259,93 @@ describe('DisbursementWizardPage organization selection', () => {
     // draft untouched
     expect(Object.keys(wizard.amounts)).toHaveLength(1)
     expect(wizard.record?.id).toBe(42)
+  })
+
+  test('picking the same record again reseeds even when the detail reference is unchanged (A2)', async () => {
+    // Same object reference before and after the second pick (structural sharing).
+    const detail = {
+      record: { id: 42, session_id: 1, activity_id: 100, status: 'draft', revision: 3 },
+      session: { id: 1, organization_id: 1, fiscal_year: FISCAL_YEAR, record_month: MONTH, record_date: '', created_by: null, created_at: '', updated_at: '' },
+      activity: null,
+      trackings: {
+        7: { expense_item_id: 7, allocated: '120', transfer: '0', disbursed: '0', pending: '0', po: '0', remaining: '120' },
+      },
+    }
+    recordDetail.value = detail
+    // Step 2 needs an activity to pick, and createRecord must return record 42.
+    activities.value = [{ activity_id: 100, code: 'AC-1', name_th: 'กิจกรรม', record_id: 42, record_status: 'draft' }]
+    createRecord.mockResolvedValue({ id: 42, session_id: 1, activity_id: 100, status: 'draft', revision: 3, created_at: '', updated_at: '' })
+
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    wrapper = mount(DisbursementWizardPage, { global: { plugins: [pinia], stubs: { Select: true, Message: true } } })
+    const wizard = useDisbursementWizard()
+    wizard.setSession({ id: 1, organization_id: 1, fiscal_year: FISCAL_YEAR, record_month: MONTH, record_date: '', created_by: null, created_at: '', updated_at: '' })
+    wizard.setRecord({ id: 42, session_id: 1, activity_id: 100, status: 'draft', revision: 3, created_at: '', updated_at: '' })
+    await nextTick()
+    // User clears the seeded values (draft now looks empty).
+    wizard.setAmounts({})
+    await nextTick()
+
+    // Re-pick the same record through Step 2 — submitStep2 reseeds from the
+    // cached detail even though the watcher will not fire twice on the same
+    // object reference.
+    wizard.previousStep() // Step 3 → Step 2
+    await nextTick()
+    wrapper.get<HTMLInputElement>('input[type="radio"][name="activity"]').setValue(true)
+    await nextTick()
+    const step2Next = wrapper.findAll('button').find((b) => b.text() === 'ถัดไป')
+    await step2Next!.trigger('click')
+    await nextTick()
+    await nextTick()
+
+    expect(wizard.amounts[7]?.allocated).toBe('120')
+  })
+
+  test('a failed latest-reload keeps the conflict alert and the draft (A3)', async () => {
+    recordDetail.value = {
+      record: { id: 42, session_id: 1, activity_id: 100, status: 'draft', revision: 3 },
+      session: { id: 1, organization_id: 1, fiscal_year: FISCAL_YEAR, record_month: MONTH, record_date: '', created_by: null, created_at: '', updated_at: '' },
+      activity: null,
+      trackings: {},
+    }
+    saveRecord.mockRejectedValueOnce(new HttpError('ข้อมูลนี้ถูกแก้ไขโดยผู้ใช้อื่นแล้ว', 409))
+
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    wrapper = mount(DisbursementWizardPage, { global: { plugins: [pinia], stubs: { Select: true, Message: true } } })
+    const wizard = useDisbursementWizard()
+    wizard.setSession({ id: 1, organization_id: 1, fiscal_year: FISCAL_YEAR, record_month: MONTH, record_date: '', created_by: null, created_at: '', updated_at: '' })
+    wizard.setRecord({ id: 42, session_id: 1, activity_id: 100, status: 'draft', revision: 3, created_at: '', updated_at: '' })
+    await nextTick()
+    wizard.setAmounts({ 7: { expense_item_id: 7, allocated: '1', transfer: '0', disbursed: '0', pending: '0', po: '0' } })
+    wizard.goToStep(4)
+    await nextTick()
+
+    await wrapper.findAll('button').find((b) => b.text() === 'บันทึก')!.trigger('click')
+    await nextTick()
+
+    // First reload attempt fails.
+    refetchRecord.mockResolvedValueOnce({ isError: true, data: undefined })
+    await wrapper.findAll('button').find((b) => b.text() === 'โหลดข้อมูลล่าสุด')!.trigger('click')
+    await nextTick()
+
+    expect(wrapper.get('[role="alert"]').text()).toContain('โหลดข้อมูลล่าสุดไม่สำเร็จ')
+    // Draft preserved for another attempt.
+    expect(Object.keys(wizard.amounts)).toHaveLength(1)
+
+    // Retry succeeds and reseeds from the loaded values.
+    recordDetail.value = {
+      record: { id: 42, session_id: 1, activity_id: 100, status: 'completed', revision: 4 },
+      session: { id: 1, organization_id: 1, fiscal_year: FISCAL_YEAR, record_month: MONTH, record_date: '', created_by: null, created_at: '', updated_at: '' },
+      activity: null,
+      trackings: { 7: { expense_item_id: 7, allocated: '9', transfer: '0', disbursed: '0', pending: '0', po: '0', remaining: '9' } },
+    }
+    refetchRecord.mockResolvedValueOnce({ isError: false, data: recordDetail.value })
+    await wrapper.findAll('button').find((b) => b.text() === 'โหลดข้อมูลล่าสุด')!.trigger('click')
+    await nextTick()
+
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wizard.amounts[7]?.allocated).toBe('9')
   })
 })

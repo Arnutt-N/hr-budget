@@ -23,6 +23,7 @@ import QueryErrorState from '@/components/QueryErrorState.vue'
 import {
   MONTH_LABELS,
   MONTH_OPTIONS,
+  type DisbursementRecordDetail,
   type ExpenseItem,
   type SaveTrackingItem,
 } from '@/types/disbursement'
@@ -141,10 +142,16 @@ async function submitStep2(): Promise<void> {
       activity_id: selectedActivityId.value,
     })
     wizard.setRecord(record)
-    // setRecord cleared the draft; force the seed watcher to reseed even when
-    // the same record id is picked again.
+    // setRecord cleared the draft; seed straight from the cached detail when
+    // it belongs to this record. The watcher cannot be relied on here: picking
+    // the same record again keeps the same query key, and TanStack structural
+    // sharing returns the same object reference, so the watcher never fires
+    // (A2).
     seededRecordId.value = 0
     seededRevision.value = null
+    if (!seedFromDetail(recordDetail.value)) {
+      // Detail for a different/absent record: the watcher seeds when it lands.
+    }
   } catch (e) {
     errorMsg.value = e instanceof Error ? e.message : 'ไม่สามารถสร้างรายการได้'
   }
@@ -204,30 +211,40 @@ const detailSeeded = computed(
     seededRevision.value !== null,
 )
 
+// Seed the amounts map from a loaded detail. Returns false when the detail
+// belongs to a different record (caller waits for the watcher instead).
+// Guards on the record id, so a repeated call for the same record is a no-op
+// and an in-flight edit is never overwritten.
+function seedFromDetail(detail: DisbursementRecordDetail | undefined): boolean {
+  if (!detail || !expenseTree.value) return false
+  if (seededRecordId.value === detail.record.id) return true
+  seededRecordId.value = detail.record.id
+  seededRevision.value = detail.record.revision ?? 0
+  const next: Record<number, SaveTrackingItem> = {}
+  for (const item of leafItems.value) {
+    const existing = detail.trackings[item.id]
+    next[item.id] = existing
+      ? {
+          expense_item_id: item.id,
+          allocated: existing.allocated,
+          transfer: existing.transfer,
+          disbursed: existing.disbursed,
+          pending: existing.pending,
+          po: existing.po,
+        }
+      : emptyAmount(item.id)
+  }
+  wizard.setAmounts(next)
+  return true
+}
+
 // Once the tree + record detail are both loaded, seed the amounts map for
 // every active item, prefilling from existing trackings. Re-seeds per record.
 watch(
   [expenseTree, recordDetail],
   ([tree, detail]) => {
     if (!tree || !detail) return
-    if (seededRecordId.value === detail.record.id) return
-    seededRecordId.value = detail.record.id
-    seededRevision.value = detail.record.revision ?? 0
-    const next: Record<number, SaveTrackingItem> = {}
-    for (const item of leafItems.value) {
-      const existing = detail.trackings[item.id]
-      next[item.id] = existing
-        ? {
-            expense_item_id: item.id,
-            allocated: existing.allocated,
-            transfer: existing.transfer,
-            disbursed: existing.disbursed,
-            pending: existing.pending,
-            po: existing.po,
-          }
-        : emptyAmount(item.id)
-    }
-    wizard.setAmounts(next)
+    seedFromDetail(detail)
   },
   { immediate: true },
 )
@@ -340,13 +357,22 @@ async function submitFinal(): Promise<void> {
   }
 }
 
-// Conflict recovery: drop the stale draft, refetch, and reseed from the
-// stored values (the watcher re-seeds because seededRecordId is reset).
+// Conflict recovery: refetch first, and only reseed once a result for THIS
+// record actually arrived. On failure the draft stays untouched and the
+// conflict panel keeps its retry (A3).
 async function reloadAfterConflict(): Promise<void> {
+  errorMsg.value = ''
+  const result = await refetchRecord()
+  if (result.isError || !result.data) {
+    conflictMsg.value = 'โหลดข้อมูลล่าสุดไม่สำเร็จ กรุณาลองอีกครั้ง'
+    return
+  }
   conflictMsg.value = ''
   seededRecordId.value = 0
   seededRevision.value = null
-  await refetchRecord()
+  if (!seedFromDetail(result.data)) {
+    conflictMsg.value = 'โหลดข้อมูลล่าสุดไม่สำเร็จ กรุณาลองอีกครั้ง'
+  }
 }
 
 function back(): void {
