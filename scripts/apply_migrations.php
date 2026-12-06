@@ -28,8 +28,12 @@ $dbPass = getenv('DB_PASSWORD');
 if ($dbPass === false) {
     $dbPass = getenv('DB_PASS');
 }
-if ($dbPass === false) {
-    $dbPass = 'your_production_pass';
+if ($dbPass === false || $dbPass === 'your_production_pass') {
+    // Placeholder (or absent) means "no password configured". An empty
+    // password is the passwordless local account; it must not become the
+    // placeholder string (M9). Windows proc_open also drops empty env
+    // values, so callers pass either the real password or nothing.
+    $dbPass = '';
 }
 
 // Only one runner may mutate the ledger at a time on this host.
