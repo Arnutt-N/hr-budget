@@ -263,6 +263,21 @@ final class FolderRepository
         );
     }
 
+    /**
+     * Current read of the same key: FOR UPDATE bypasses the transaction's
+     * REPEATABLE READ snapshot, so after a duplicate-key race the winner's row
+     * is visible (M5). SQLite ignores FOR UPDATE and reads current data.
+     */
+    public function findRootByCategoryForUpdate(int $fiscalYear, int $categoryId): ?array
+    {
+        return Database::queryOne(
+            "SELECT id FROM folders
+             WHERE fiscal_year = ? AND budget_category_id = ? AND parent_id IS NULL
+             FOR UPDATE",
+            [$fiscalYear, $categoryId]
+        );
+    }
+
     public function create(array $data): int
     {
         // Build a human-readable folder_path (parent path / name, or year / name).

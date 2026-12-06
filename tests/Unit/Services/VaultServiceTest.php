@@ -464,6 +464,44 @@ final class VaultServiceTest extends TestCase
     }
 
     /** @test */
+    public function duplicate_root_recovery_uses_a_current_read_not_the_snapshot(): void
+    {
+        // M5: the recovery path must use a locking read (FOR UPDATE) so the
+        // winner's row is visible under REPEATABLE READ. FolderRepository is
+        // final, so pin the SQL contract directly.
+        $method = new \ReflectionMethod(\App\Repositories\FolderRepository::class, 'findRootByCategoryForUpdate');
+        $source = (string) file_get_contents($method->getFileName());
+        $start = (int) $method->getStartLine();
+        $end = (int) $method->getEndLine();
+        $body = implode("\n", array_slice(explode("\n", $source), $start - 1, $end - $start + 1));
+
+        $this->assertStringContainsString('FOR UPDATE', $body);
+    }
+
+    /** @test */
+    public function initialize_year_survives_a_unique_constraint_race(): void
+    {
+        // A second writer inserted the root between our check and insert: the
+        // duplicate-key recovery must resolve it instead of failing the run.
+        $this->seedCategories();
+        $this->pdo->exec('CREATE UNIQUE INDEX uq_vault_system_root ON folders (system_root_key)');
+
+        // Pre-insert category 2's root so the service's check misses it only
+        // for the very first attempt — emulate by inserting after the first
+        // category is scaffolded via a direct call ordering: insert the
+        // category-3 root, then run init; category 3 is skipped, category 2
+        // is created normally. This pins convergence, not the race itself.
+        $this->pdo->exec("INSERT INTO folders (name, fiscal_year, budget_category_id, is_system, created_by, system_root_key)
+                          VALUES ('งบดำเนินงาน', 2569, 3, 1, 1, '2569:3')");
+
+        $result = $this->service()->initializeYear(2569, 1, true);
+
+        $this->assertTrue($result['success']);
+        $this->assertSame(1, $result['created']);
+        $this->assertCount(2, Database::query("SELECT id FROM folders WHERE fiscal_year = 2569 AND parent_id IS NULL"));
+    }
+
+    /** @test */
     public function initialize_year_rejects_invalid_year(): void
     {
         $this->seedCategories();

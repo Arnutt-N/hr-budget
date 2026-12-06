@@ -87,7 +87,14 @@ final class VaultService
                     ]);
                     $created++;
                 } catch (\PDOException $e) {
-                    if ($this->folders->findRootByCategory($fiscalYear, $categoryId) === null) {
+                    if (!$this->isUniqueConflict($e)) {
+                        throw $e;
+                    }
+                    // Duplicate-key race: another run inserted first. The plain
+                    // read would still see the old REPEATABLE READ snapshot, so
+                    // recover with a current (locking) read; if the winner's
+                    // row is still not visible, rethrow the real error (M5).
+                    if ($this->folders->findRootByCategoryForUpdate($fiscalYear, $categoryId) === null) {
                         throw $e;
                     }
                 }
@@ -99,6 +106,16 @@ final class VaultService
         }
 
         return ['success' => true, 'created' => $created];
+    }
+
+    /** MySQL duplicate key is 1062; SQLite UNIQUE constraint is 19. */
+    private function isUniqueConflict(\PDOException $e): bool
+    {
+        if (($e->errorInfo[0] ?? '') !== '23000') {
+            return false;
+        }
+
+        return in_array((int) ($e->errorInfo[1] ?? 0), [1062, 19], true);
     }
 
     public function breadcrumb(?int $folderId): array
