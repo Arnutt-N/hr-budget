@@ -355,6 +355,36 @@ class DisbursementServiceTest extends TestCase
         $this->assertNull($this->service()->createOrFetchRecord('admin', self::ADMIN, new CreateDisbursementRecordDto(9999, 31)));
     }
 
+    /** @test */
+    public function create_record_rejects_an_activity_outside_the_session_catalog(): void
+    {
+        // Org 3 has an official mapping → only activity 31 is selectable.
+        // Activity 40 exists and is active but is not in the session catalog.
+        $session = $this->service()->createOrFetchSession('admin', self::ADMIN, new CreateDisbursementSessionDto(3, 2569, 11, '2026-01-01'));
+
+        $this->assertNull(
+            $this->service()->createOrFetchRecord('admin', self::ADMIN, new CreateDisbursementRecordDto((int) $session['id'], 40)),
+            'a new record must not be creatable for an activity the wizard cannot list (M1)'
+        );
+        $count = (int) $this->pdo->query("SELECT COUNT(*) FROM disbursement_records")->fetchColumn();
+        $this->assertSame(0, $count);
+    }
+
+    /** @test */
+    public function existing_record_for_an_unlisted_activity_stays_fetchable(): void
+    {
+        // Historical record created before the catalog shrank.
+        $session = $this->service()->createOrFetchSession('admin', self::ADMIN, new CreateDisbursementSessionDto(3, 2569, 11, '2026-01-01'));
+        $sid = (int) $session['id'];
+        $rid = $this->pdo->exec("INSERT INTO disbursement_records (session_id, activity_id, status) VALUES ({$sid}, 40, 'draft')");
+        $this->assertNotFalse($rid);
+        $rid = (int) $this->pdo->lastInsertId();
+
+        $record = $this->service()->createOrFetchRecord('admin', self::ADMIN, new CreateDisbursementRecordDto($sid, 40));
+        $this->assertNotNull($record, 'fetching an existing record must ignore the current catalog (M1)');
+        $this->assertSame($rid, $record['id']);
+    }
+
     // ---- save items: upsert insert→update, status, remaining ----
 
     /** @test */
@@ -661,9 +691,11 @@ class DisbursementServiceTest extends TestCase
             $this->service()->createOrFetchRecord('viewer', self::OTHER_STAFF, new CreateDisbursementRecordDto($sid, 40)),
             'non-admin from another org must not create a record'
         );
-        // Owner and admin can.
+        // Owner can create for a selectable activity (31 is official for org 3).
         $this->assertNotNull($this->service()->createOrFetchRecord('viewer', self::STAFF, new CreateDisbursementRecordDto($sid, 31)));
-        $this->assertNotNull($this->service()->createOrFetchRecord('admin', self::ADMIN, new CreateDisbursementRecordDto($sid, 40)));
+        // Activity 40 is not in org 3's official catalog → new record denied
+        // for everyone (M1), admins included.
+        $this->assertNull($this->service()->createOrFetchRecord('admin', self::ADMIN, new CreateDisbursementRecordDto($sid, 40)));
     }
 
     /** @test */

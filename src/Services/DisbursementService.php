@@ -290,7 +290,17 @@ final class DisbursementService
 
         $existing = $this->recordRepo->findBySessionAndActivity($dto->sessionId, $dto->activityId);
         if ($existing !== null) {
+            // Fetching an existing record stays allowed even when the activity
+            // catalog changed, so historical records remain reachable (M1).
             return $this->shapeRecord($existing);
+        }
+
+        // A NEW record must use the same eligibility rule as the activity list
+        // (official mappings for the org/year, else active activities of the
+        // fiscal year). Otherwise the API creates records the wizard can never
+        // show (M1).
+        if (!$this->isActivitySelectable($session, $dto->activityId)) {
+            return null;
         }
 
         try {
@@ -305,6 +315,28 @@ final class DisbursementService
         }
         $record = $this->recordRepo->findById($id);
         return $record !== null ? $this->shapeRecord($record) : null;
+    }
+
+    /**
+     * True when the activity is in the session's selectable catalog. Mirrors
+     * DisbursementSessionRepository::activitiesForSession: official mappings
+     * for (org, fiscal year) when present, else active activities of the year.
+     *
+     * @param array<string,mixed> $session
+     */
+    private function isActivitySelectable(array $session, int $activityId): bool
+    {
+        foreach ($this->sessionRepo->activitiesForSession(
+            (int) $session['organization_id'],
+            (int) $session['fiscal_year'],
+            (int) $session['id']
+        ) as $activity) {
+            if ((int) $activity['activity_id'] === $activityId) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
