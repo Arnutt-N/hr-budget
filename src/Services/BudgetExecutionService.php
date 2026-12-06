@@ -26,6 +26,10 @@ final class BudgetExecutionService
     private const ORG_CHART_LIMIT = 6;
     private const OTHERS_LABEL = 'อื่นๆ';
     private const UNNAMED_LABEL = 'ไม่ระบุ';
+    // Unassigned activities (activity.project_id NULL / project deleted)
+    // form one explicit group keyed by a sentinel id so they are not dropped.
+    private const UNASSIGNED_PROJECT_ID = 0;
+    private const UNASSIGNED_PROJECT_LABEL = 'ไม่ได้เชื่อมโปรเจกต์';
 
     /** Money + quarter columns accumulated from activity rows up to the project. */
     private const SUM_KEYS = ['allocated', 'transfer', 'disbursed', 'po', 'pending', 'q1', 'q2', 'q3', 'q4'];
@@ -56,7 +60,9 @@ final class BudgetExecutionService
 
         $grouped = [];
         foreach ($this->repo->breakdownRows($fiscalYear, $orgId, $filter) as $row) {
-            $pid = (int) $row['project_id'];
+            $pid = $row['project_id'] === null
+                ? self::UNASSIGNED_PROJECT_ID
+                : (int) $row['project_id'];
             if (!isset($grouped[$pid])) {
                 $grouped[$pid] = $this->newProject($pid, $row);
             }
@@ -136,7 +142,9 @@ final class BudgetExecutionService
     {
         $project = [
             'project_id' => $pid,
-            'project_name' => (string) $row['project_name'],
+            'project_name' => $row['project_name'] !== null && $row['project_name'] !== ''
+                ? (string) $row['project_name']
+                : self::UNASSIGNED_PROJECT_LABEL,
             'org_name' => (string) $row['org_name'],
             'activities' => [],
         ];
