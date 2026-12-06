@@ -180,6 +180,45 @@ PHP);
         self::assertStringNotContainsString('BASELINE', (string) file_get_contents($this->logFile));
     }
 
+    public function test_app_env_names_and_port_reach_the_mysql_client(): void
+    {
+        // M9: the app config uses DB_DATABASE/DB_USERNAME/DB_PASSWORD and
+        // DB_PORT; one .env must drive the runner too.
+        @unlink($this->ledgerFile);
+        file_put_contents($this->logFile, '');
+        $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 3) . '/scripts/apply_migrations.php');
+        $env = [
+            'PATH' => getenv('PATH'),
+            'TEMP' => sys_get_temp_dir(),
+            'TMP' => sys_get_temp_dir(),
+            'MYSQL_BIN' => $this->fakeMysql,
+            'MIGRATIONS_DIR' => $this->migrationsDir,
+            'DB_DATABASE' => 'app_db',
+            'DB_USERNAME' => 'app_user',
+            'DB_PASSWORD' => 'app-pass',
+            'DB_HOST' => 'db-host',
+            'DB_PORT' => '3307',
+            'CONFIRM' => 'yes',
+            'FAKE_MYSQL_LOG' => $this->logFile,
+            'FAKE_MYSQL_LEDGER' => $this->ledgerFile,
+            'FAKE_MYSQL_TABLES' => self::FULL_SNAPSHOT,
+            'FAKE_MYSQL_FOLDER_NULLABLE' => 'YES',
+        ];
+        $process = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);
+        self::assertIsResource($process);
+        fclose($pipes[0]);
+        stream_get_contents($pipes[1]);
+        stream_get_contents($pipes[2]);
+        proc_close($process);
+
+        $log = (string) file_get_contents($this->logFile);
+        self::assertStringContainsString('-hdb-host', $log);
+        self::assertStringContainsString('-P3307', $log);
+        self::assertStringContainsString('-uapp_user', $log);
+        self::assertStringContainsString('app_db', $log);
+        self::assertStringNotContainsString('app-pass', $log, 'password must stay out of argv');
+    }
+
     public function test_rollback_ledger_reconcile_makes_the_next_forward_run_apply_again(): void
     {
         // Applied once (ledger seeded by the fake from the runner's own INSERT).
