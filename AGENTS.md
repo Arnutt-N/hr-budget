@@ -220,7 +220,19 @@ minutes. Verification runs locally instead. Do not assume a PR was gated by CI.
   this repository has one admin, and it specifies no required status checks while GitHub Actions
   is disabled.
 
-Run `composer verify` and `npm run verify` manually before pushing. The local hook blocks a direct
+Run `composer verify` and `npm run verify` manually before pushing. Migration-only
+diffs are ignored by CI's `paths-ignore`, so run the real-runner contract gate on
+a disposable schema before releasing one:
+
+```bash
+MYSQL_BIN=/path/to/mysql DB_HOST=127.0.0.1 DB_PORT=3306 \
+DB_USERNAME=root DB_PASSWORD= php scripts/check_migration_contract.php
+```
+
+It imports the snapshot, runs the runner forward, proves a repeat run is a
+no-op, rolls 101 back (ledger reconciled), and forwards again. The pre-push hook
+runs it automatically when the push touches `database/migrations/**` and a
+`mysql` client is on PATH. The local hook blocks a direct
 push from local `main` and a push to remote `main`, and runs both verification commands for other
 pushes. GitHub branch protection is the service-enforced rule that also blocks direct changes to
 remote `main`.
