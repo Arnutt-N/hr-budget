@@ -19,7 +19,7 @@ class DisbursementRecordRepository
     public function findById(int $id): ?array
     {
         return Database::queryOne(
-            "SELECT id, session_id, activity_id, status, created_at, updated_at
+            "SELECT id, session_id, activity_id, status, revision, created_at, updated_at
              FROM disbursement_records
              WHERE id = ?",
             [$id]
@@ -29,7 +29,7 @@ class DisbursementRecordRepository
     public function findBySessionAndActivity(int $sessionId, int $activityId): ?array
     {
         return Database::queryOne(
-            "SELECT id, session_id, activity_id, status, created_at, updated_at
+            "SELECT id, session_id, activity_id, status, revision, created_at, updated_at
              FROM disbursement_records
              WHERE session_id = ? AND activity_id = ?",
             [$sessionId, $activityId]
@@ -48,13 +48,18 @@ class DisbursementRecordRepository
         ]);
     }
 
-    public function updateStatus(int $id, string $status): bool
+    /**
+     * Optimistic-lock save: bump revision + flip status only when the stored
+     * revision still matches the caller's expected value. Returns false when
+     * another save won the race (rowCount 0 = stale revision).
+     */
+    public function markSaved(int $id, int $expectedRevision): bool
     {
         return Database::update(
             'disbursement_records',
-            ['status' => $status],
-            'id = ?',
-            [$id]
+            ['status' => 'completed', 'revision' => $expectedRevision + 1],
+            'id = ? AND revision = ?',
+            [$id, $expectedRevision]
         ) > 0;
     }
 

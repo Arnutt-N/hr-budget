@@ -204,8 +204,17 @@ class DisbursementDtoTest extends TestCase
     /** @test */
     public function save_items_empty_fails(): void
     {
-        $dto = new SaveTrackingItemsDto([]);
+        $dto = new SaveTrackingItemsDto([], revision: 0);
         $this->assertArrayHasKey('items', $dto->validate());
+    }
+
+    /** @test */
+    public function save_items_missing_revision_fails(): void
+    {
+        $dto = new SaveTrackingItemsDto([
+            new TrackingItemDto(15, '100', '0', '0', '0', '0'),
+        ]);
+        $this->assertArrayHasKey('revision', $dto->validate());
     }
 
     /** @test */
@@ -214,7 +223,7 @@ class DisbursementDtoTest extends TestCase
         $dto = new SaveTrackingItemsDto([
             new TrackingItemDto(15, '100', '0', '0', '0', '0'),
             new TrackingItemDto(16, '0', '0', '-1', '0', '0'),
-        ]);
+        ], revision: 0);
         $errors = $dto->validate();
         $this->assertArrayHasKey('items.1.disbursed', $errors);
         $this->assertArrayNotHasKey('items.0.disbursed', $errors);
@@ -225,7 +234,7 @@ class DisbursementDtoTest extends TestCase
     {
         $dto = new SaveTrackingItemsDto([
             new TrackingItemDto(15, '100', '0', '80', '0', '0'),
-        ]);
+        ], revision: 0);
         $this->assertEmpty($dto->validate());
     }
 }

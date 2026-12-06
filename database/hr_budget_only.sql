@@ -993,6 +993,7 @@ CREATE TABLE `disbursement_records` (
   `status` enum('draft','completed') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT 'draft',
   `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `revision` int NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   UNIQUE KEY `session_activity` (`session_id`,`activity_id`),
   KEY `activity_id` (`activity_id`),
@@ -1007,7 +1008,7 @@ CREATE TABLE `disbursement_records` (
 
 LOCK TABLES `disbursement_records` WRITE;
 /*!40000 ALTER TABLE `disbursement_records` DISABLE KEYS */;
-INSERT INTO `disbursement_records` VALUES (1,14,31,'completed','2026-01-03 22:32:30','2026-01-13 12:12:15'),(3,16,31,'completed','2026-08-22 15:59:46','2026-08-22 15:59:50');
+INSERT INTO `disbursement_records` VALUES (1,14,31,'completed','2026-01-03 22:32:30','2026-01-13 12:12:15',0),(3,16,31,'completed','2026-08-22 15:59:46','2026-08-22 15:59:50',0);
 /*!40000 ALTER TABLE `disbursement_records` ENABLE KEYS */;
 UNLOCK TABLES;
 

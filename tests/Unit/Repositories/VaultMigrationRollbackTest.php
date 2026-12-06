@@ -65,7 +65,9 @@ final class VaultMigrationRollbackTest extends TestCase
 
     public function testRollbackIsGatedAndRemovesSeedBookkeeping(): void
     {
-        $sql = (string) file_get_contents(self::MIGRATIONS . '101_rollback_vault_permissions.sql');
+        // Normalize line endings: git's autocrlf converts these SQL files to
+        // CRLF on Windows checkouts, which must not change what the assert sees.
+        $sql = str_replace("\r\n", "\n", (string) file_get_contents(self::MIGRATIONS . '101_rollback_vault_permissions.sql'));
 
         $this->assertStringStartsWith("-- Run in a fail-fast mysql session", $sql);
         $this->assertStringContainsString('DELETE r FROM roles r' . "\n" . 'JOIN migration_101_vault_seed seed ON seed.reader_role_id = r.id', $sql);
