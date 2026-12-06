@@ -16,6 +16,26 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   esac
 done
 
+# M10: the checks below run in THIS checkout. A dirty tree or an unpushed
+# branch state lets them verify code that is not what the push carries, so
+# require the working tree to match the pushed commit exactly.
+if [ "$#" -gt 0 ]; then
+  dirty=$(git status --porcelain --untracked-files=no)
+  if [ -n "$dirty" ]; then
+    echo "Working tree has uncommitted changes; commit or stash before pushing." >&2
+    echo "$dirty" >&2
+    exit 1
+  fi
+  head_sha=$(git rev-parse HEAD)
+  for pushed_sha do
+    if [ "$pushed_sha" != "$head_sha" ]; then
+      echo "Pushed revision $pushed_sha is not the checked-out HEAD ($head_sha)." >&2
+      echo "Check out the pushed revision before running the gate." >&2
+      exit 1
+    fi
+  done
+fi
+
 laragon=${LARAGON:-/c/laragon}
 php_bin=""
 for candidate in $(printf '%s\n' "$laragon"/bin/php/php-8.3*/php.exe | sort -Vr); do

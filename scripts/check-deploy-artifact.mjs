@@ -25,7 +25,29 @@ function check(read, exists, { assetBase, apiBase }, label) {
   if (![assetBase, apiBase].every(base => js.includes(`"${base}"`) || js.includes(`'${base}'`))) {
     throw new Error('Deploy entry has the wrong API or router base')
   }
-  console.log(`Deploy asset URLs, files, router base and API base are valid (${label})`)
+
+  // Walk every chunk the entry (and its chunks) statically import or lazily
+  // import, so a build that references a missing split chunk fails here
+  // instead of at the user's first navigation (M10).
+  const assetPrefix = assetBase + 'assets/'
+  const seen = new Set([entry])
+  const queue = [entry]
+  while (queue.length) {
+    const ref = queue.pop()
+    const file = ref.slice(assetBase.length)
+    const source = read(file)
+    // Static `from"./x.js"` / `import"./x.js"` and `import("./x.js")` forms.
+    for (const m of source.matchAll(/(?:from|import)\s*\(?\s*["']\.\/([^"']+\.js)["']/g)) {
+      const child = assetPrefix + m[1]
+      if (seen.has(child)) continue
+      seen.add(child)
+      if (!exists(child.slice(assetBase.length))) {
+        throw new Error(`Deploy chunk referenced by ${file} is missing: ${child}`)
+      }
+      queue.push(child)
+    }
+  }
+  console.log(`Deploy asset URLs, files, transitive chunks, router base and API base are valid (${label})`)
 }
 
 if (mode === '--git') {
