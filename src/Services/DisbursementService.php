@@ -396,7 +396,6 @@ final class DisbursementService
             // client seeded from the current revision. A stale tab loses here
             // before any tracking row is touched.
             if (!$this->recordRepo->markSaved($recordId, $dto->revision)) {
-                Database::rollback();
                 throw new ConflictException('stale disbursement record revision');
             }
 
@@ -427,7 +426,6 @@ final class DisbursementService
 
             Database::commit();
         } catch (ConflictException $e) {
-            Database::rollback();
             throw $e;
         } catch (\Throwable $e) {
             Database::rollback();

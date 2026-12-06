@@ -384,6 +384,38 @@ class DisbursementServiceTest extends TestCase
     }
 
     /** @test */
+    public function stale_revision_save_inside_outer_transaction_leaves_outer_committable(): void
+    {
+        [$sid, $rid] = $this->seedOwnedSessionAndRecord();
+
+        // Caller opens an outer transaction before the conflicting save.
+        Database::beginTransaction();
+
+        // Tab A saves first (revision 0 → 1).
+        $this->service()->saveRecordItems('admin', self::ADMIN, $rid, new SaveTrackingItemsDto([
+            new TrackingItemDto(15, '100', '0', '0', '0', '0'),
+        ], revision: 0));
+
+        // Tab B still seeded revision 0; its save must lose the conflict.
+        try {
+            $this->service()->saveRecordItems('admin', self::ADMIN, $rid, new SaveTrackingItemsDto([
+                new TrackingItemDto(16, '999', '0', '0', '0', '0'),
+            ], revision: 0));
+            $this->fail('stale save must raise a conflict');
+        } catch (\App\Core\ConflictException) {
+            // expected
+        }
+
+        // The outer transaction must still be usable: commit succeeds.
+        try {
+            $this->assertTrue($this->pdo->inTransaction(), 'outer transaction must still be open after the nested conflict');
+            Database::commit();
+        } catch (\Throwable $e) {
+            $this->fail('outer transaction must remain usable after a nested conflict: ' . $e->getMessage());
+        }
+    }
+
+    /** @test */
     public function stale_revision_save_is_rejected_without_writing(): void
     {
         [$sid, $rid] = $this->seedOwnedSessionAndRecord();
