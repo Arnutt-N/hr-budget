@@ -66,12 +66,18 @@ final class BudgetExecutionService
             if (!isset($grouped[$pid])) {
                 $grouped[$pid] = $this->newProject($pid, $row);
             }
+            // The project row spans every organization under it; a single
+            // org name would mislabel the combined total (H4).
+            $grouped[$pid]['org_names'][(string) $row['org_name']] = true;
+            $grouped[$pid]['organization_ids'][(int) $row['organization_id']] = true;
 
             $money = $this->moneyFrom($row);
             $grouped[$pid]['activities'][] = array_merge(
                 [
                     'activity_id' => (int) $row['activity_id'],
                     'activity_name' => (string) $row['activity_name'],
+                    'organization_id' => (int) $row['organization_id'],
+                    'org_name' => (string) $row['org_name'],
                 ],
                 $money,
                 $this->derive($money),
@@ -118,7 +124,9 @@ final class BudgetExecutionService
         foreach ($report['projects'] as $project) {
             foreach ($project['activities'] as $activity) {
                 $rows[] = [
-                    'org_name' => $project['org_name'],
+                    // The activity's own organization: a project row can span
+                    // several orgs, and the export must not reuse the first (H4).
+                    'org_name' => $activity['org_name'],
                     'project_name' => $project['project_name'],
                     'activity_name' => $activity['activity_name'],
                     'allocated' => $activity['allocated'],
@@ -145,7 +153,8 @@ final class BudgetExecutionService
             'project_name' => $row['project_name'] !== null && $row['project_name'] !== ''
                 ? (string) $row['project_name']
                 : self::UNASSIGNED_PROJECT_LABEL,
-            'org_name' => (string) $row['org_name'],
+            'org_names' => [],
+            'organization_ids' => [],
             'activities' => [],
         ];
         foreach (self::SUM_KEYS as $key) {
@@ -162,12 +171,19 @@ final class BudgetExecutionService
         foreach (self::SUM_KEYS as $key) {
             $money[$key] = (float) $project[$key];
         }
+        $orgNames = array_keys($project['org_names']);
+        $orgIds = array_keys($project['organization_ids']);
 
         return array_merge(
             [
                 'project_id' => $project['project_id'],
                 'project_name' => $project['project_name'],
-                'org_name' => $project['org_name'],
+                // One org keeps its name; several orgs are stated explicitly so
+                // the combined total is never labeled with a single one (H4).
+                'org_name' => count($orgNames) === 1
+                    ? $orgNames[0]
+                    : implode(', ', $orgNames),
+                'organization_id' => count($orgIds) === 1 ? (int) $orgIds[0] : null,
             ],
             $money,
             $this->derive($money),

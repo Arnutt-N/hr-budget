@@ -42,6 +42,7 @@ final class BudgetExecutionRepository
                     MAX(p.name_th) AS project_name,
                     a.id AS activity_id,
                     MAX(a.name_th) AS activity_name,
+                    o.id AS organization_id,
                     MAX(o.name_th) AS org_name,
                     COALESCE(SUM(bt.allocated), 0) AS allocated,
                     COALESCE(SUM(bt.transfer), 0)  AS transfer,
@@ -64,7 +65,10 @@ final class BudgetExecutionRepository
             $params[] = $orgId;
         }
         $params = $this->appendScope($sql, $params, $scopeFilter);
-        $sql .= " GROUP BY p.id, a.id ORDER BY p.id, a.id";
+        // The organization is part of the row identity: combining several orgs
+        // under one activity would label their money with a single org name
+        // (H4). Each org keeps its own activity row instead.
+        $sql .= " GROUP BY p.id, a.id, o.id ORDER BY p.id, a.id, o.id";
 
         return Database::query($sql, $params);
     }
