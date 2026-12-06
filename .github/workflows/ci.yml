@@ -237,10 +237,10 @@ jobs:
         run: composer dump-autoload --optimize
 
       - name: NPM install (frontend)
-        run: cd frontend && npm ci --ignore-optional
+        run: cd frontend && npm ci
 
       - name: NPM install (root — playwright)
-        run: npm ci --ignore-optional
+        run: npm ci
 
       - name: Wait for MySQL + import schema
         run: |
