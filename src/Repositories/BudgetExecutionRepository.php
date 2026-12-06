@@ -16,8 +16,11 @@ use App\Core\Database;
  * App\Controllers\BudgetExecutionController query exactly: records/sessions are
  * the source of truth for which activity/org/month a tracking belongs to.
  *
- * All joins are INNER and the SQL avoids MySQL-only functions, so the queries
- * run identically on the SQLite in-memory harness used by the unit tests.
+ * The projects join is LEFT: activities.project_id is nullable
+ * (ON DELETE SET NULL) and the unassigned activities stay in the report
+ * under an explicit unassigned project group (project_id NULL). The SQL
+ * avoids MySQL-only functions, so the queries run identically on the
+ * SQLite in-memory harness used by the unit tests.
  */
 final class BudgetExecutionRepository
 {
@@ -51,7 +54,7 @@ final class BudgetExecutionRepository
                     COALESCE(SUM(CASE WHEN ds.record_month IN (7,8,9)    THEN bt.disbursed ELSE 0 END), 0) AS q4"
             . self::FROM_JOINED
             . " INNER JOIN activities a ON dr.activity_id = a.id
-                INNER JOIN projects p ON a.project_id = p.id
+                LEFT JOIN projects p ON a.project_id = p.id
                 INNER JOIN organizations o ON ds.organization_id = o.id
                 WHERE ds.fiscal_year = ?";
 

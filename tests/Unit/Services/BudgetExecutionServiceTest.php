@@ -194,6 +194,46 @@ final class BudgetExecutionServiceTest extends TestCase
     }
 
     /** @test */
+    public function unassigned_activity_keeps_its_spending_in_breakdown_and_export(): void
+    {
+        // Emulate ON DELETE SET NULL: activity 3 loses its project while the
+        // record/tracking chain still references it.
+        $this->pdo->exec("UPDATE activities SET project_id = NULL WHERE id = 3");
+
+        $report = $this->service()->report(2569, null);
+
+        // All 3,800 baht still present (3,000 in project 1 + 800 unassigned).
+        $this->assertSame(3800.0, $report['stats']['allocated']);
+        $sumAllocated = array_sum(array_column($report['projects'], 'allocated'));
+        $this->assertSame($report['stats']['allocated'], $sumAllocated);
+
+        $unassigned = null;
+        foreach ($report['projects'] as $project) {
+            if ($project['project_id'] === 0) {
+                $unassigned = $project;
+            }
+        }
+        $this->assertNotNull($unassigned, 'unassigned group missing from report projects');
+        $this->assertSame(800.0, $unassigned['allocated']);
+        $this->assertSame(1, count($unassigned['activities']));
+        $this->assertSame('ตรวจสุขภาพ', $unassigned['activities'][0]['activity_name']);
+
+        // export rows: one row per activity, unassigned one keeps its name
+        // and gets the unassigned project label.
+        $rows = $this->service()->exportRows(2569, null);
+        $this->assertCount(3, $rows);
+        $unassignedRow = null;
+        foreach ($rows as $row) {
+            if ($row['activity_name'] === 'ตรวจสุขภาพ') {
+                $unassignedRow = $row;
+            }
+        }
+        $this->assertNotNull($unassignedRow);
+        $this->assertSame(800.0, $unassignedRow['allocated']);
+        $this->assertSame('ไม่ได้เชื่อมโปรเจกต์', $unassignedRow['project_name']);
+    }
+
+    /** @test */
     public function available_years_are_distinct_and_descending(): void
     {
         $years = array_map(static fn ($r) => (int) $r['fiscal_year'], $this->service()->availableYears());
