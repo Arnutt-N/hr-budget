@@ -273,4 +273,70 @@ class ApprovalChainServiceTest extends ApprovalSqliteTestCase
         $this->assertFalse($res['ok']);
         $this->assertSame('forbidden_self_approve', $res['error']);
     }
+
+    /** @test */
+    public function inactive_middle_level_is_skipped_instead_of_stranding_the_chain(): void
+    {
+        // Gap: level 2 (department) is disabled; division must hand off
+        // straight to ministry (M3).
+        $this->pdo->exec("UPDATE approval_levels SET is_active = 0 WHERE level = 2");
+        $org = $this->makeOrg(null, 0);
+        $req = $this->makeRequest($org, 'pending', 1);
+
+        $res = $this->service->act($this->approver('approver_division', $org), $req, 'approve', null);
+
+        $this->assertTrue($res['ok']);
+        $this->assertSame(3, $res['level'], 'must skip the inactive level');
+
+        // Final approval at ministry closes the chain.
+        $final = $this->service->act($this->approver('approver_ministry', $org), $req, 'approve', null);
+        $this->assertTrue($final['ok']);
+        $this->assertSame('approved', $final['status']);
+    }
+
+    /** @test */
+    public function inactive_first_level_moves_submission_to_the_first_active_level(): void
+    {
+        $this->pdo->exec("UPDATE approval_levels SET is_active = 0 WHERE level = 1");
+
+        $this->assertSame(2, $this->service->firstActiveLevel());
+        $repo = new ApprovalChainRepository();
+        $this->assertSame(3, $repo->nextLevelAfter(2));
+        $this->assertNull($repo->nextLevelAfter(3));
+    }
+
+    /** @test */
+    public function eligible_approvers_match_role_and_org_subtree(): void
+    {
+        $root = $this->makeOrg(null, 0);
+        $child = $this->makeOrg($root, 1);
+        $other = $this->makeOrg(null, 0);
+
+        $rootApprover = $this->approver('approver_division', $root); // scope covers child
+        $otherApprover = $this->approver('approver_division', $other); // elsewhere
+        $allApprover = $this->makeUser('editor');
+        $this->grant($allApprover['id'], 'approver_division', 'all', null);
+
+        $eligible = $this->service->eligibleApproversAt(1, $child);
+
+        $this->assertContains($rootApprover['id'], $eligible, 'ancestor-scoped approver covers the child org');
+        $this->assertContains($allApprover['id'], $eligible);
+        $this->assertNotContains($otherApprover['id'], $eligible);
+    }
+
+    /** @test */
+    public function advancing_notifies_the_next_levels_eligible_approvers(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $req = $this->makeRequest($org, 'pending', 1);
+        $departmentApprover = $this->approver('approver_department', $org);
+
+        $this->service->act($this->approver('approver_division', $org), $req, 'approve', null);
+
+        $note = Database::queryOne(
+            "SELECT * FROM notifications WHERE user_id = ? AND type = 'approval_request'",
+            [$departmentApprover['id']]
+        );
+        $this->assertNotNull($note, 'the next level must be notified when the chain advances (M3)');
+    }
 }

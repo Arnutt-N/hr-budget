@@ -335,9 +335,12 @@ final class BudgetRequestService
 
         Database::beginTransaction();
         try {
+            // Start at the first ACTIVE level: a gap (inactive level 1) must not
+            // park the request on a level nobody can act at (M3).
+            $firstLevel = $this->approvalChain->firstActiveLevel();
             $updated = $this->requestRepo->updateWhereStatus($id, $request['request_status'], [
                 'request_status' => 'pending',
-                'current_level' => 1,
+                'current_level' => $firstLevel > 0 ? $firstLevel : null,
                 'submitted_at' => date('Y-m-d H:i:s'),
             ]);
 
@@ -349,7 +352,7 @@ final class BudgetRequestService
             $this->approvalRepo->log($id, 'submitted', $userId);
             Database::commit();
 
-            $this->dispatchSubmitNotifications($id, $request, $userId);
+            $this->dispatchSubmitNotifications($id, $request, $firstLevel);
             return true;
         } catch (\Throwable $e) {
             Database::rollback();
@@ -472,16 +475,18 @@ final class BudgetRequestService
         return true;
     }
 
-    private function dispatchSubmitNotifications(int $requestId, array $request, int $userId): void
+    /**
+     * Notify the approvers eligible at the request's first level. Recipients
+     * come from the same role+scope rule the chain enforces, not the legacy
+     * org-bound `approvers` table (M3).
+     */
+    private function dispatchSubmitNotifications(int $requestId, array $request, int $firstLevel): void
     {
+        $orgId = isset($request['org_id']) ? (int) $request['org_id'] : null;
         try {
-            $approvers = Database::query(
-                "SELECT user_id FROM approvers WHERE org_id = ? AND is_active = 1",
-                [(int) $request['org_id']]
-            );
-            foreach ($approvers as $approver) {
+            foreach ($this->approvalChain->eligibleApproversAt($firstLevel, $orgId) as $userId) {
                 $this->notificationService->notify(
-                    (int) $approver['user_id'],
+                    $userId,
                     'approval_request',
                     'มีคำของบประมาณรออนุมัติ',
                     $request['request_title'],
