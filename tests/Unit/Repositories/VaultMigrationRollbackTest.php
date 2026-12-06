@@ -65,16 +65,32 @@ final class VaultMigrationRollbackTest extends TestCase
 
     public function testRollbackIsGatedAndRemovesSeedBookkeeping(): void
     {
-        $sql = (string) file_get_contents(self::MIGRATIONS . '101_rollback_vault_permissions.sql');
+        // Normalize line endings: git's autocrlf converts these SQL files to
+        // CRLF on Windows checkouts, which must not change what the assert sees.
+        $sql = str_replace("\r\n", "\n", (string) file_get_contents(self::MIGRATIONS . '101_rollback_vault_permissions.sql'));
 
         $this->assertStringStartsWith("-- Run in a fail-fast mysql session", $sql);
         $this->assertStringContainsString('DELETE r FROM roles r' . "\n" . 'JOIN migration_101_vault_seed seed ON seed.reader_role_id = r.id', $sql);
         $this->assertStringContainsString('DELETE FROM migration_101_vault_seed;', $sql);
-        $this->assertStringContainsString('DROP TABLE migration_101_vault_seed;', $sql);
+        $this->assertStringContainsString('DROP TABLE IF EXISTS migration_101_vault_seed;', $sql);
         // The role FK is ON DELETE RESTRICT, so an active grant blocks the role
         // delete and rolls the whole transaction back; the drop only runs after
         // the commit, keeping the bookkeeping row for a retry.
         $this->assertStringContainsString("The role foreign key rejects deletion while any assignment remains.", $sql);
+
+        // H5: an interrupted run converges. The seed table is recreated empty
+        // when missing, and the runner ledger entry is removed last so the
+        // forward run can re-apply 101.
+        $this->assertStringContainsString('CREATE TABLE IF NOT EXISTS migration_101_vault_seed', $sql);
+        $this->assertStringContainsString(
+            "DELETE FROM schema_migrations WHERE filename = ''101_vault_permissions.sql''",
+            $sql
+        );
+        $this->assertGreaterThan(
+            strpos($sql, 'DROP TABLE IF EXISTS migration_101_vault_seed;'),
+            strpos($sql, "DELETE FROM schema_migrations WHERE filename = ''101_vault_permissions.sql''"),
+            'ledger reconciliation must come after the seed table drop'
+        );
     }
 
     public function testCiMatrixCheckPinsReaderIsReadOnly(): void
