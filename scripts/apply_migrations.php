@@ -113,21 +113,49 @@ if ($code !== 0) {
 }
 if (trim($out) === '0') {
     // 001-093 never create users/budgets; they only alter an imported snapshot.
-    // Treat a partial schema as an error instead of silently baselining it.
+    // Three table names alone do not prove the snapshot carries the pre-094
+    // schema: a target can have all three and still lack the RBAC tables (066)
+    // or the nullable attachment folder column (093), and the ledger would
+    // then skip those changes forever (H6). Require the representative
+    // invariants and every manifest file before recording the baseline.
     [$code, $out] = runMysql($mysql, [...$connect, '-N', '-B', '-e',
         "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() "
-        . "AND TABLE_NAME IN ('users','budgets','budget_categories')"]);
+        . "AND TABLE_NAME IN ('users','budgets','budget_categories',"
+        . "'roles','permissions','role_permissions','user_access_grants','files')"]);
     if ($code !== 0) {
         fwrite(STDERR, "Error: cannot inspect existing schema\n");
         exit(1);
     }
     $tables = array_values(array_filter(array_map('trim', explode("\n", trim($out)))));
     sort($tables);
-    $expected = ['budget_categories', 'budgets', 'users'];
+    $expected = [
+        'budget_categories', 'budgets', 'files', 'permissions',
+        'role_permissions', 'roles', 'user_access_grants', 'users',
+    ];
     if ($tables !== $expected) {
         fwrite(STDERR, 'Error: expected an imported snapshot with ' . implode(', ', $expected)
             . '; found ' . ($tables === [] ? 'no tables' : implode(', ', $tables)) . "\n");
         exit(1);
+    }
+
+    // Representative column invariant from 093 (nullable attachment folder id).
+    [$code, $out] = runMysql($mysql, [...$connect, '-N', '-B', '-e',
+        "SELECT IS_NULLABLE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
+        . "AND TABLE_NAME = 'files' AND COLUMN_NAME = 'folder_id'"]);
+    if ($code !== 0 || trim($out) !== 'YES') {
+        fwrite(STDERR, "Error: files.folder_id must be nullable (093); the snapshot predates the supported baseline.\n");
+        exit(1);
+    }
+
+    // Every manifest file must exist before any baseline row is written.
+    foreach ($entries as $migration) {
+        if (str_starts_with($migration, '094_')) {
+            break;
+        }
+        if (!is_file($dir . '/' . $migration)) {
+            fwrite(STDERR, "Error: baseline manifest file not found: {$dir}/{$migration}\n");
+            exit(1);
+        }
     }
 
     $baselineSql = '';
