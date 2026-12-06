@@ -302,8 +302,7 @@ describe('DisbursementWizardPage organization selection', () => {
     expect(wizard.amounts[7]?.allocated).toBe('120')
   })
 
-  test('a failed latest-reload keeps the conflict alert and the draft (A3)', async () => {
-    recordDetail.value = {
+  test('a failed latest-reload keeps the conflict alert and the draft (A3)', async () => {    recordDetail.value = {
       record: { id: 42, session_id: 1, activity_id: 100, status: 'draft', revision: 3 },
       session: { id: 1, organization_id: 1, fiscal_year: FISCAL_YEAR, record_month: MONTH, record_date: '', created_by: null, created_at: '', updated_at: '' },
       activity: null,
@@ -347,5 +346,40 @@ describe('DisbursementWizardPage organization selection', () => {
 
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(wizard.amounts[7]?.allocated).toBe('9')
+  })
+
+  test('a failed save retries the mutation and keeps the draft (M7)', async () => {
+    recordDetail.value = {
+      record: { id: 42, session_id: 1, activity_id: 100, status: 'draft', revision: 3 },
+      session: { id: 1, organization_id: 1, fiscal_year: FISCAL_YEAR, record_month: MONTH, record_date: '', created_by: null, created_at: '', updated_at: '' },
+      activity: null,
+      trackings: {},
+    }
+    saveRecord.mockRejectedValueOnce(new Error('network down'))
+
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    wrapper = mount(DisbursementWizardPage, { global: { plugins: [pinia], stubs: { Select: true, Message: true } } })
+    const wizard = useDisbursementWizard()
+    wizard.setSession({ id: 1, organization_id: 1, fiscal_year: FISCAL_YEAR, record_month: MONTH, record_date: '', created_by: null, created_at: '', updated_at: '' })
+    wizard.setRecord({ id: 42, session_id: 1, activity_id: 100, status: 'draft', revision: 3, created_at: '', updated_at: '' })
+    await nextTick()
+    wizard.setAmounts({ 7: { expense_item_id: 7, allocated: '5', transfer: '0', disbursed: '0', pending: '0', po: '0' } })
+    wizard.goToStep(4)
+    await nextTick()
+
+    await wrapper.findAll('button').find((b) => b.text() === 'บันทึก')!.trigger('click')
+    await nextTick()
+
+    // Retry button reruns the save mutation, not a page reload.
+    saveRecord.mockResolvedValueOnce({ record: { id: 42 } })
+    await wrapper.findAll('button').find((b) => b.text() === 'ลองอีกครั้ง')!.trigger('click')
+    await nextTick()
+
+    expect(saveRecord).toHaveBeenCalledTimes(2)
+    expect(saveRecord).toHaveBeenLastCalledWith({
+      id: 42,
+      body: { revision: 3, items: [expect.objectContaining({ expense_item_id: 7, allocated: '5' })] },
+    })
   })
 })

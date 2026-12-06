@@ -33,9 +33,13 @@ const toast = useToast()
 const confirm = useConfirm()
 const wizard = useDisbursementWizard()
 
-// Template scope can't reference the `window` global — expose reload as a binding.
-function reloadPage(): void {
-  window.location.reload()
+// A failed action retries that action; a page reload would drop the draft (M7).
+const failedAction = ref<'step1' | 'step2' | 'save' | null>(null)
+async function retryFailedAction(): Promise<void> {
+  errorMsg.value = ''
+  if (failedAction.value === 'step1') await submitStep1()
+  else if (failedAction.value === 'step2') await submitStep2()
+  else if (failedAction.value === 'save') await submitFinal()
 }
 
 // ---- Reference data ----
@@ -55,7 +59,7 @@ const {
   error: permissionsError,
   refetch: refetchPermissions,
 } = useMyPermissions()
-const { data: expenseTree } = useExpenseStructure()
+const { data: expenseTree, isError: expenseFailed, error: expenseError, refetch: refetchExpense } = useExpenseStructure()
 
 // ---- Step 1 form ----
 const orgId = ref<number | null>(null)
@@ -122,12 +126,13 @@ async function submitStep1(): Promise<void> {
     wizard.setSession(session)
   } catch (e) {
     errorMsg.value = e instanceof Error ? e.message : 'ไม่สามารถสร้างรอบการบันทึกได้'
+    failedAction.value = 'step1'
   }
 }
 
 // ---- Step 2: activities ----
 const sessionId = computed(() => wizard.session?.id ?? 0)
-const { data: activities, isLoading: activitiesLoading } = useSessionActivities(sessionId)
+const { data: activities, isLoading: activitiesLoading, isError: activitiesFailed, error: activitiesError, refetch: refetchActivities } = useSessionActivities(sessionId)
 const selectedActivityId = ref<number | null>(null)
 
 async function submitStep2(): Promise<void> {
@@ -154,6 +159,7 @@ async function submitStep2(): Promise<void> {
     }
   } catch (e) {
     errorMsg.value = e instanceof Error ? e.message : 'ไม่สามารถสร้างรายการได้'
+    failedAction.value = 'step2'
   }
 }
 
@@ -348,6 +354,7 @@ async function submitFinal(): Promise<void> {
       return
     }
     errorMsg.value = e instanceof Error ? e.message : 'บันทึกไม่สำเร็จ'
+    failedAction.value = 'save'
     toast.add({
       severity: 'error',
       summary: 'บันทึกไม่สำเร็จ',
@@ -441,7 +448,8 @@ const AMOUNT_FIELDS: { key: keyof Omit<SaveTrackingItem, 'expense_item_id'>; lab
       </li>
     </ol>
 
-    <QueryErrorState v-if="errorMsg" :error="errorMsg" :retry="reloadPage" />
+    <!-- A failed save retries the mutation; a page reload would drop the draft (M7). -->
+    <QueryErrorState v-if="errorMsg" :error="errorMsg" :retry="retryFailedAction" />
 
     <!-- Concurrent-edit conflict: draft is preserved; reload reseeds stored values. -->
     <div v-if="conflictMsg" role="alert" class="mb-4 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-300">
@@ -525,6 +533,12 @@ const AMOUNT_FIELDS: { key: keyof Omit<SaveTrackingItem, 'expense_item_id'>; lab
       <section v-else-if="wizard.step === 2" class="space-y-4">
         <h2 class="text-lg font-semibold text-white">ขั้นที่ 2 – เลือกกิจกรรม</h2>
         <div v-if="activitiesLoading" class="py-6 text-center text-dark-muted">กำลังโหลดกิจกรรม...</div>
+        <!-- A failed read is not "no activities": keep the distinction (M7). -->
+        <QueryErrorState
+          v-else-if="activitiesFailed"
+          :error="activitiesError"
+          :retry="() => refetchActivities()"
+        />
         <div v-else-if="(activities ?? []).length === 0" class="py-6 text-center text-dark-muted">
           ไม่พบกิจกรรมสำหรับรอบนี้
         </div>
@@ -582,6 +596,12 @@ const AMOUNT_FIELDS: { key: keyof Omit<SaveTrackingItem, 'expense_item_id'>; lab
         <!-- A failed detail fetch must NOT render an editable zero-table over an
              existing record — that would invite overwriting saved amounts. -->
         <QueryErrorState v-else-if="recordFailed" :error="recordError" />
+        <!-- A failed structure read would render an empty amount table (M7). -->
+        <QueryErrorState
+          v-else-if="expenseFailed"
+          :error="expenseError"
+          :retry="() => refetchExpense()"
+        />
         <div v-else class="space-y-6">
           <div v-for="type in expenseTree ?? []" :key="type.id" class="space-y-3">
             <h3 class="text-base font-semibold text-primary-400">{{ type.name_th }}</h3>
