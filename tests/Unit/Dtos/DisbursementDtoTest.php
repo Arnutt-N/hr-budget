@@ -237,4 +237,78 @@ class DisbursementDtoTest extends TestCase
         ], revision: 0);
         $this->assertEmpty($dto->validate());
     }
+
+    /** @test */
+    public function tracking_item_amount_over_decimal_15_2_fails(): void
+    {
+        // 14 integer digits overflow decimal(15,2) (max 13).
+        $dto = new TrackingItemDto(15, '12345678901234', '0', '0', '0', '0');
+        $this->assertArrayHasKey('allocated', $dto->validate());
+
+        $limit = new TrackingItemDto(15, '1234567890123', '0', '0', '0', '0');
+        $this->assertArrayNotHasKey('allocated', $limit->validate());
+    }
+
+    /** @test */
+    public function save_items_rejects_a_malformed_row_at_its_original_position(): void
+    {
+        $dto = SaveTrackingItemsDto::fromArray([
+            'revision' => 0,
+            'items' => [
+                ['expense_item_id' => 15, 'allocated' => '1'],
+                'not-an-object',
+                ['expense_item_id' => 16, 'allocated' => '2'],
+            ],
+        ]);
+
+        $errors = $dto->validate();
+        $this->assertArrayHasKey('items.1', $errors, 'the malformed row keeps its original position');
+        $this->assertArrayNotHasKey('items.2', $errors);
+        // Surviving rows are NOT reindexed into the error namespace.
+        $this->assertArrayNotHasKey('items.1.allocated', $errors);
+    }
+
+    /** @test */
+    public function save_items_rejects_duplicate_expense_item_ids(): void
+    {
+        $dto = SaveTrackingItemsDto::fromArray([
+            'revision' => 0,
+            'items' => [
+                ['expense_item_id' => 15, 'allocated' => '1'],
+                ['expense_item_id' => 15, 'allocated' => '2'],
+            ],
+        ]);
+
+        $errors = $dto->validate();
+        $this->assertArrayHasKey('items.1.expense_item_id', $errors);
+        $this->assertArrayNotHasKey('items.0.expense_item_id', $errors);
+    }
+
+    /** @test */
+    public function save_items_rejects_a_fractional_revision_as_missing(): void
+    {
+        $dto = SaveTrackingItemsDto::fromArray([
+            'revision' => '3.5',
+            'items' => [['expense_item_id' => 15, 'allocated' => '1']],
+        ]);
+
+        $this->assertSame(-1, $dto->revision);
+        $this->assertArrayHasKey('revision', $dto->validate());
+    }
+
+    /** @test */
+    public function save_items_accepts_int_and_integer_string_revisions(): void
+    {
+        $fromInt = SaveTrackingItemsDto::fromArray([
+            'revision' => 3,
+            'items' => [['expense_item_id' => 15, 'allocated' => '1']],
+        ]);
+        $this->assertSame(3, $fromInt->revision);
+
+        $fromString = SaveTrackingItemsDto::fromArray([
+            'revision' => '7',
+            'items' => [['expense_item_id' => 15, 'allocated' => '1']],
+        ]);
+        $this->assertSame(7, $fromString->revision);
+    }
 }
