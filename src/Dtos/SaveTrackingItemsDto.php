@@ -14,12 +14,7 @@ final class SaveTrackingItemsDto
 {
     /**
      * @param TrackingItemDto[] $items
-     * @param int $revision Optimistic-lock revision the client seeded from;
-     *                      -1 when the request omitted it or sent a non-integer
-     *                      (validated as missing).
-     * @param array<string,string> $rawErrors Parse errors keyed by the client's
-     *                      original item position (e.g. "items.3"), raised for
-     *                      malformed rows and duplicate expense_item_ids.
+     * @param array<string,string> $rawErrors
      */
     public function __construct(
         public readonly array $items,
@@ -89,8 +84,6 @@ final class SaveTrackingItemsDto
             $items[] = $item;
         }
 
-        // Integer revision only: a fractional/boolean string must be treated
-        // as missing, never truncated into a valid revision (M2).
         $revision = -1;
         if (isset($raw['revision'])
             && (is_int($raw['revision'])

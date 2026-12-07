@@ -312,7 +312,7 @@ class ApprovalChainServiceTest extends ApprovalSqliteTestCase
         $child = $this->makeOrg($root, 1);
         $other = $this->makeOrg(null, 0);
 
-        $rootApprover = $this->approver('approver_division', $root); // scope covers child
+        $rootApprover = $this->approver('approver_division', $root);
         $otherApprover = $this->approver('approver_division', $other); // elsewhere
         $allApprover = $this->makeUser('editor');
         $this->grant($allApprover['id'], 'approver_division', 'all', null);

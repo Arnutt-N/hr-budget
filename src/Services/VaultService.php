@@ -118,7 +118,6 @@ final class VaultService
         return in_array((int) ($e->errorInfo[1] ?? 0), [1062, 19], true);
     }
 
-    /** Deeper than this and the CTE-based traversals stop (see FolderRepository). */
     private const MAX_FOLDER_DEPTH = 50;
 
     private function isWithinDepthLimit(int $parentId): bool

@@ -12,7 +12,6 @@ namespace App\Dtos;
  */
 final class TrackingItemDto
 {
-    /** budget_trackings money columns are decimal(15,2): 13 integer digits max. */
     private const MAX_INTEGER_DIGITS = 13;
 
     public function __construct(

@@ -253,7 +253,7 @@ final class BudgetExecutionServiceTest extends TestCase
             }
         }
         $this->assertNotNull($project1);
-        $this->assertSame(3800.0, $project1['allocated']); // 3000 + 800
+        $this->assertSame(3800.0, $project1['allocated']);
         $this->assertSame('กองการเจ้าหน้าที่, กองคลัง', $project1['org_name']);
         $this->assertNull($project1['organization_id'], 'a combined project row has no single org');
 
@@ -270,11 +270,10 @@ final class BudgetExecutionServiceTest extends TestCase
         }
         $this->assertNotNull($org1, 'org 1 activity row missing');
         $this->assertNotNull($org2, 'org 2 activity row missing');
-        $this->assertSame(1000.0, $org1['allocated']); // session 1, activity 1
+        $this->assertSame(1000.0, $org1['allocated']);
         $this->assertSame(800.0, $org2['allocated']);
         $this->assertSame('กองคลัง', $org2['org_name']);
 
-        // Grand total unchanged: 3800 + 800 (activity 3's original) = 4600.
         $this->assertSame(4600.0, $report['stats']['allocated']);
 
         // Export rows carry the activity's own org, not the project's first.

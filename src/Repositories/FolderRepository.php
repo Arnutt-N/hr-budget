@@ -155,10 +155,6 @@ final class FolderRepository
     }
 
     /**
-     * True when some folder's parent is in $ids but the folder itself is not.
-     * That pattern only occurs when a depth-limited traversal was truncated
-     * (a normal subtree is closed under parent) (M6).
-     *
      * @param array<int,int> $ids
      */
     public function hasChildrenOutside(array $ids): bool
