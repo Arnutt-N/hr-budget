@@ -121,6 +121,8 @@ class BudgetRequestServiceTest extends TestCase
                 message TEXT, link TEXT, is_read INTEGER DEFAULT 0
              );"
         );
+        // A configured single-level chain: submit starts at its first active level.
+        $pdo->exec("INSERT INTO approval_levels (id, level, role_code, is_active) VALUES (1, 1, 'approver_division', 1)");
         Database::setInstance($pdo);
     }
 

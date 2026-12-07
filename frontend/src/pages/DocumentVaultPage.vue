@@ -43,7 +43,7 @@ const canMutate = computed(() => canRead.value && capabilities.value?.write === 
 const { current: currentFiscalYear, selected: year } = useSelectedFiscalYear()
 const currentFolderId = ref<number | null>(null)
 
-const { data: years } = useVaultYears(canRead)
+const { data: years, isError: yearsError, error: yearsErr, refetch: refetchYears } = useVaultYears(canRead)
 const yearOptions = computed(() => {
   const list = (years.value ?? []).map((y) => y.fiscal_year)
   if (!list.includes(currentFiscalYear.value)) list.unshift(currentFiscalYear.value)
@@ -57,7 +57,13 @@ const {
   error: foldersErr,
 } = useVaultFolders(year, currentFolderId, canRead)
 
-const { data: files, isLoading: filesLoading } = useVaultFiles(currentFolderId, canRead)
+const {
+  data: files,
+  isLoading: filesLoading,
+  isError: filesError,
+  error: filesErr,
+  refetch: refetchFiles,
+} = useVaultFiles(currentFolderId, canRead)
 
 const folders = computed<VaultFolder[]>(() => folderData.value?.folders ?? [])
 const breadcrumb = computed<Breadcrumb[]>(() => folderData.value?.breadcrumb ?? [])
@@ -264,6 +270,7 @@ function confirmDeleteFile(file: VaultFile): void {
     </nav>
 
     <QueryErrorState v-if="capabilitiesError" :error="capabilitiesErr" />
+    <QueryErrorState v-else-if="yearsError" :error="yearsErr" :retry="() => refetchYears()" />
     <p v-else-if="capabilitiesLoading" role="status" class="text-dark-muted">กำลังโหลดสิทธิ์คลังเอกสาร…</p>
     <p v-else-if="!canRead" role="status" class="text-dark-muted">คุณไม่มีสิทธิ์อ่านคลังเอกสาร</p>
     <QueryErrorState v-else-if="foldersError" :error="foldersErr" />
@@ -325,7 +332,9 @@ function confirmDeleteFile(file: VaultFile): void {
       <!-- Files in current folder -->
       <div v-if="currentFolderId !== null">
         <h2 class="mb-2 text-sm font-semibold uppercase tracking-wider text-dark-muted">ไฟล์</h2>
-        <div class="table-scroll">
+        <!-- A failed file read must not look like an empty folder (M7). -->
+        <QueryErrorState v-if="filesError" :error="filesErr" :retry="() => refetchFiles()" />
+        <div v-else class="table-scroll">
         <DataTable
           :value="files ?? []"
           :loading="filesLoading"

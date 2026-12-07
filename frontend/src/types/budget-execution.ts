@@ -18,12 +18,18 @@ export interface ExecutionMoney {
 export interface ExecutionActivity extends ExecutionMoney {
   activity_id: number
   activity_name: string
+  /** The organization that recorded this activity's money. */
+  organization_id: number
+  org_name: string
 }
 
 export interface ExecutionProject extends ExecutionMoney {
   project_id: number
   project_name: string
+  /** Single org name, or the comma-joined list when the project spans several. */
   org_name: string
+  /** The single org's id; null when the project spans several organizations. */
+  organization_id: number | null
   activities: ExecutionActivity[]
 }
 

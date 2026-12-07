@@ -154,9 +154,32 @@ final class FolderRepository
         }
     }
 
-    public function findTree(int $fiscalYear): array
+    /**
+     * True when some folder's parent is in $ids but the folder itself is not.
+     * That pattern only occurs when a depth-limited traversal was truncated
+     * (a normal subtree is closed under parent) (M6).
+     *
+     * @param array<int,int> $ids
+     */
+    public function hasChildrenOutside(array $ids): bool
     {
-        $all = Database::query(
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        if ($ids === []) {
+            return false;
+        }
+        $placeholders = implode(', ', array_fill(0, count($ids), '?'));
+        $row = Database::queryOne(
+            "SELECT 1 FROM folders
+             WHERE parent_id IN ({$placeholders}) AND id NOT IN ({$placeholders})
+             LIMIT 1",
+            array_merge($ids, $ids)
+        );
+
+        return $row !== null;
+    }
+
+    public function findTree(int $fiscalYear): array
+    {        $all = Database::query(
             "SELECT * FROM folders WHERE fiscal_year = ? ORDER BY is_system DESC, name ASC",
             [$fiscalYear]
         );
@@ -259,6 +282,21 @@ final class FolderRepository
         return Database::queryOne(
             "SELECT id FROM folders
              WHERE fiscal_year = ? AND budget_category_id = ? AND parent_id IS NULL",
+            [$fiscalYear, $categoryId]
+        );
+    }
+
+    /**
+     * Current read of the same key: FOR UPDATE bypasses the transaction's
+     * REPEATABLE READ snapshot, so after a duplicate-key race the winner's row
+     * is visible (M5). SQLite ignores FOR UPDATE and reads current data.
+     */
+    public function findRootByCategoryForUpdate(int $fiscalYear, int $categoryId): ?array
+    {
+        return Database::queryOne(
+            "SELECT id FROM folders
+             WHERE fiscal_year = ? AND budget_category_id = ? AND parent_id IS NULL
+             FOR UPDATE",
             [$fiscalYear, $categoryId]
         );
     }

@@ -3,14 +3,18 @@
 -- The role foreign key rejects deletion while any assignment remains.
 --
 -- Recovery contract: re-running this file is safe from any interrupted state.
--- The seed-bookkeeping table is recreated empty when missing, so the deletes
--- below become no-ops and the final ledger reconciliation always runs. The
--- schema_migrations delete comes last: the ledger never claims "not applied"
--- while the revert is still incomplete.
-START TRANSACTION;
+-- The seed-bookkeeping table is recreated empty when missing by a statement
+-- that runs BEFORE the transaction (MySQL DDL implicitly commits, so a CREATE
+-- inside START TRANSACTION would silently end it and leave the deletes below
+-- running one statement at a time). Every DML statement after that runs in
+-- the single transaction below, so an interrupted run leaves the permission
+-- set either fully reverted or untouched. The seed table drop and the
+-- schema_migrations delete come last, after the commit: the ledger never
+-- claims "not applied" while the revert is still incomplete.
 
 -- Converge: recreate the ownership table (empty) if an earlier run dropped it
 -- after deleting some of the seeded rows. DDL matches 101_vault_permissions.sql.
+-- This DDL runs BEFORE the transaction on purpose (implicit commit).
 CREATE TABLE IF NOT EXISTS migration_101_vault_seed (
     reader_role_id INT NOT NULL PRIMARY KEY,
     new_view_permission_id INT NULL,
@@ -19,6 +23,8 @@ CREATE TABLE IF NOT EXISTS migration_101_vault_seed (
     new_admin_view_permission_id INT NULL,
     new_admin_manage_permission_id INT NULL
 ) ENGINE=InnoDB;
+
+START TRANSACTION;
 
 DELETE r FROM roles r
 JOIN migration_101_vault_seed seed ON seed.reader_role_id = r.id

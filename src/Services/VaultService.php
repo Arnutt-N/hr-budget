@@ -87,7 +87,14 @@ final class VaultService
                     ]);
                     $created++;
                 } catch (\PDOException $e) {
-                    if ($this->folders->findRootByCategory($fiscalYear, $categoryId) === null) {
+                    if (!$this->isUniqueConflict($e)) {
+                        throw $e;
+                    }
+                    // Duplicate-key race: another run inserted first. The plain
+                    // read would still see the old REPEATABLE READ snapshot, so
+                    // recover with a current (locking) read; if the winner's
+                    // row is still not visible, rethrow the real error (M5).
+                    if ($this->folders->findRootByCategoryForUpdate($fiscalYear, $categoryId) === null) {
                         throw $e;
                     }
                 }
@@ -99,6 +106,67 @@ final class VaultService
         }
 
         return ['success' => true, 'created' => $created];
+    }
+
+    /** MySQL duplicate key is 1062; SQLite UNIQUE constraint is 19. */
+    private function isUniqueConflict(\PDOException $e): bool
+    {
+        if (($e->errorInfo[0] ?? '') !== '23000') {
+            return false;
+        }
+
+        return in_array((int) ($e->errorInfo[1] ?? 0), [1062, 19], true);
+    }
+
+    /** Deeper than this and the CTE-based traversals stop (see FolderRepository). */
+    private const MAX_FOLDER_DEPTH = 50;
+
+    private function isWithinDepthLimit(int $parentId): bool
+    {
+        // The parent's breadcrumb is its own ensure parents: adding one more
+        // row must keep the chain at or below MAX_FOLDER_DEPTH.
+        return count($this->folders->breadcrumb($parentId)) + 1 <= self::MAX_FOLDER_DEPTH;
+    }
+
+    /**
+     * Remove vault blobs after the database commit. Failures are logged and
+     * skipped, never thrown: rows are already gone, so an unlink warning must
+     * not surface as a 500 with orphan cleanup half-done (M6). The orphaned
+     * files stay behind for a later run to retry.
+     *
+     * @param list<string> $blobPaths web paths of deleted file rows
+     * @param list<int> $folderIds folder ids whose on-disk dirs may be empty
+     */
+    private function cleanupBlobs(array $blobPaths, array $folderIds): void
+    {
+        foreach ($blobPaths as $webPath) {
+            if ($this->files->pathExists($webPath)) {
+                continue;
+            }
+            $full = FileService::containedPath($webPath);
+            if ($full !== null && is_file($full)) {
+                $this->unlinkQuietly($full);
+            }
+        }
+        foreach ($folderIds as $folderId) {
+            $dir = FileService::containedPath(self::UPLOAD_BASE . '/' . $folderId);
+            if ($dir === null || !is_dir($dir) || $this->files->folderExists($folderId)) {
+                continue;
+            }
+            foreach (glob($dir . DIRECTORY_SEPARATOR . '*') ?: [] as $file) {
+                $webPath = self::UPLOAD_BASE . '/' . $folderId . '/' . basename($file);
+                if (is_file($file) && !$this->files->pathExists($webPath)) {
+                    $this->unlinkQuietly($file);
+                }
+            }
+        }
+    }
+
+    private function unlinkQuietly(string $path): void
+    {
+        if (!@unlink($path)) {
+            error_log("[VaultService] could not remove blob after commit: {$path}");
+        }
     }
 
     public function breadcrumb(?int $folderId): array
@@ -125,6 +193,11 @@ final class VaultService
                 return ['success' => false, 'error' => 'ไม่พบโฟลเดอร์แม่', 'status' => 404];
             }
             $fiscalYear = $parent['fiscal_year'] !== null ? (int) $parent['fiscal_year'] : null;
+            // Same depth policy as the traversal queries: a deeper folder would
+            // be invisible to breadcrumb and delete (M6).
+            if (!$this->isWithinDepthLimit($dto->parentId)) {
+                return ['success' => false, 'error' => 'ไม่สามารถสร้างโฟลเดอร์ลึกเกินกว่าที่ระบบรองรับ', 'status' => 422];
+            }
         }
 
         $id = $this->folders->create([
@@ -166,6 +239,14 @@ final class VaultService
                 $folderIds[] = $node['id'];
             }
 
+            // Depth cap: a folder whose parent is in the collected set but
+            // which is itself missing means the traversal stopped early.
+            // Deleting with an incomplete set would orphan rows and blobs (M6).
+            if ($this->folders->hasChildrenOutside($folderIds)) {
+                Database::rollback();
+                return ['success' => false, 'error' => 'โฟลเดอร์ลึกเกินกว่าที่ระบบรองรับ ไม่สามารถลบได้อย่างปลอดภัย', 'status' => 422];
+            }
+
             $blobPaths = $this->files->deleteByFolderIds($folderIds);
             $deleted = $this->folders->delete($id);
             if ($deleted === 0) {
@@ -178,29 +259,7 @@ final class VaultService
             throw $e;
         }
 
-        foreach ($blobPaths as $webPath) {
-            if (!$this->files->pathExists($webPath)) {
-                $full = FileService::containedPath($webPath);
-                if ($full !== null && is_file($full)) {
-                    unlink($full);
-                }
-            }
-        }
-        foreach ($folderIds as $folderId) {
-            $dir = FileService::containedPath(self::UPLOAD_BASE . '/' . $folderId);
-            if ($dir === null || !is_dir($dir)) {
-                continue;
-            }
-            if ($this->files->folderExists($folderId)) {
-                continue;
-            }
-            foreach (glob($dir . DIRECTORY_SEPARATOR . '*') ?: [] as $file) {
-                $webPath = self::UPLOAD_BASE . '/' . $folderId . '/' . basename($file);
-                if (is_file($file) && !$this->files->pathExists($webPath)) {
-                    unlink($file);
-                }
-            }
-        }
+        $this->cleanupBlobs($blobPaths, $folderIds);
 
         return ['success' => true];
     }
@@ -280,7 +339,9 @@ final class VaultService
 
         $full = FileService::containedPath((string) $file['file_path']);
         if ($full !== null && is_file($full)) {
-            unlink($full);
+            // Row is already gone; a filesystem refusal must not turn into a
+            // 500 after the delete (M6).
+            $this->unlinkQuietly($full);
         }
 
         return ['success' => true];

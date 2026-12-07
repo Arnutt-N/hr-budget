@@ -43,14 +43,45 @@ then fill:
 
 Create a MySQL database in Plesk, then load the schema + a safe seed.
 
+### Migration order before promoting a build
+
+The app and the schema must ship the same contract. For every release that
+changes the schema, run the migration **before** promoting the matching app
+build (the new bundle calls columns the old schema lacks, and the old bundle
+fails against the new API):
+
+1. Run the runner with the same `.env` the app uses — it reads
+   `DB_HOST` / `DB_PORT` / `DB_DATABASE` / `DB_USERNAME` / `DB_PASSWORD`:
+
+   ```
+   CONFIRM=yes php scripts/apply_migrations.php
+   ```
+
+   Preflight prints `host:port user=... schema=...`; confirm it is the target
+   you mean before continuing.
+2. Then pull the matching `main` (and let the Composer deployment action run).
+
+The runner records applied files in `schema_migrations` with an LF-canonical
+SHA-256 checksum, so the same migration hashes identically on Windows and
+Linux checkouts. Re-running is a no-op.
+
 ### Vault access rollout
 
 Migration 101 seeds a read-only `vault_reader` role and assigns it to nobody.
-The vault stays closed to non-admin users until a `super_admin` grants it,
-and a `super_admin` is the only role that keeps vault access automatically.
-Before release, decide who may read the vault and assign `vault_reader` at
-scope `all` through the user access-grants screen. Without an active
-`super_admin`, nobody can open the vault after this migration.
+The vault stays closed to non-admin users until a `super_admin` grants it.
+
+Two paths keep privileged vault access automatically after 101:
+
+- a `super_admin` role (the legacy admin check in `VaultAccessPolicy`), and
+- any role holding `vault.manage` at scope `all` for `vault.manage`, or
+  `vault.view` at scope `all` for read access (the RBAC grant check).
+
+Before release, enumerate **both** paths when reviewing existing permissions:
+check every `super_admin` grant (the legacy path) and every `vault.view` /
+`vault.manage` all-scope grant (the RBAC path), then decide who may read the
+vault and assign `vault_reader` at scope `all` through the user access-grants
+screen. Without an active `super_admin` or an all-scope vault grant, nobody can
+open the vault after this migration.
 
 > ⚠️ The production `hr_budget` DB holds **real MoJ budget figures**
 > (`budget_allocations`, `budget_monthly_snapshots`). Do NOT export real

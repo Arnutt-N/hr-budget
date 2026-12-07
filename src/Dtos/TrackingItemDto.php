@@ -12,6 +12,9 @@ namespace App\Dtos;
  */
 final class TrackingItemDto
 {
+    /** budget_trackings money columns are decimal(15,2): 13 integer digits max. */
+    private const MAX_INTEGER_DIGITS = 13;
+
     public function __construct(
         public readonly int $expenseItemId,
         public readonly string $allocated,
@@ -39,6 +42,11 @@ final class TrackingItemDto
         ] as $field => $value) {
             if (preg_match('/^\d+(\.\d{1,2})?$/', $value) !== 1 || bccomp($value, '0', 2) < 0) {
                 $errors[$field] = 'ยอดต้องเป็นตัวเลขที่ไม่ติดลบ';
+                continue;
+            }
+            // decimal(15,2) overflow would fail late at the database (M2).
+            if (strlen(explode('.', $value, 2)[0]) > self::MAX_INTEGER_DIGITS) {
+                $errors[$field] = 'ยอดมีจำนวนหลักมากเกินกว่าที่ระบบรองรับ';
             }
         }
 

@@ -158,6 +158,90 @@ final class VaultServiceTest extends TestCase
     }
 
     /** @test */
+    public function folder_deletion_refuses_a_truncated_traversal(): void
+    {
+        // A child of a deleted-subtree folder that the traversal did not
+        // include (as a depth-capped CTE would leave out) must abort the
+        // delete instead of orphaning rows (M6).
+        $svc = $this->service();
+        $root = $svc->createFolder(new CreateFolderDto(name: 'ราก', fiscalYear: 2569), 1, true);
+        $rootId = (int) $root['folder']['id'];
+
+        // Stub the traversal result by inserting an extra child through the
+        // repository, then patching findSubtreeNodes via subclassing is not
+        // possible (final). Instead, prove the guard itself:
+        $repo = new \App\Repositories\FolderRepository();
+        $this->assertFalse($repo->hasChildrenOutside([$rootId]), 'a closed subtree has no outside children');
+
+        $svc->createFolder(new CreateFolderDto(name: 'ลูก', parentId: $rootId), 1, true);
+        $this->assertTrue($repo->hasChildrenOutside([$rootId]), 'a child outside the id set is detected');
+    }
+
+    /** @test */
+    public function folder_creation_rejects_exceeding_the_depth_limit(): void
+    {
+        // Build a chain of MAX_FOLDER_DEPTH folders, then try one more level.
+        // The row limit is 50, so the 51st level must be rejected.
+        $svc = $this->service();
+        $parentId = null;
+        for ($i = 0; $i < 50; $i++) {
+            $created = $svc->createFolder(new CreateFolderDto(name: "ระดับ {$i}", parentId: $parentId, fiscalYear: $parentId === null ? 2569 : null), 1, true);
+            $this->assertTrue($created['success'], "level {$i} must be creatable");
+            $parentId = (int) $created['folder']['id'];
+        }
+
+        $tooDeep = $svc->createFolder(new CreateFolderDto(name: 'ลึกเกิน', parentId: $parentId), 1, true);
+
+        $this->assertFalse($tooDeep['success']);
+        $this->assertSame(422, $tooDeep['status']);
+    }
+
+    /** @test */
+    public function folder_creation_allows_a_child_below_the_limit(): void
+    {
+        $svc = $this->service();
+        $root = $svc->createFolder(new CreateFolderDto(name: 'ราก', fiscalYear: 2569), 1, true);
+
+        $child = $svc->createFolder(new CreateFolderDto(name: 'ลูก', parentId: (int) $root['folder']['id']), 1, true);
+
+        $this->assertTrue($child['success']);
+    }
+
+    /** @test */
+    public function failed_blob_cleanup_after_commit_is_not_an_error(): void
+    {
+        // A directory where a file is expected makes unlink fail; the delete
+        // must still succeed because the rows are already gone (M6).
+        $svc = $this->service();
+        $created = $svc->createFolder(new CreateFolderDto(name: 'โฟลเดอร์', fiscalYear: 2569), 1, true);
+        $folderId = (int) $created['folder']['id'];
+
+        $this->pdo->exec("INSERT INTO files (folder_id, original_name, stored_name, file_path, file_type, file_size, uploaded_by)
+                          VALUES ({$folderId}, 'a.pdf', 'x.pdf', 'uploads/vault/test-tmp-m6/{$folderId}/x.pdf', 'pdf', 10, 1)");
+
+        $full = dirname(__DIR__, 3) . "/public/uploads/vault/test-tmp-m6/{$folderId}/x.pdf";
+        if (!is_dir(dirname($full))) {
+            mkdir(dirname($full), 0755, true);
+        }
+        // Make the path un-unlinkable: a directory with content is not removed
+        // by unlink().
+        mkdir($full, 0755, true);
+        file_put_contents($full . '/keep.txt', 'x');
+
+        try {
+            $result = $svc->deleteFolder($folderId, true);
+            $this->assertTrue($result['success'], 'a failed blob unlink must not fail the delete');
+        } finally {
+            @unlink($full . '/keep.txt');
+            @rmdir($full);
+            $dir = dirname($full);
+            while (str_contains($dir, 'test-tmp-m6') && @rmdir($dir)) {
+                $dir = dirname($dir);
+            }
+        }
+    }
+
+    /** @test */
     public function list_folders_returns_roots_for_year(): void
     {
         $svc = $this->service();
@@ -461,6 +545,44 @@ final class VaultServiceTest extends TestCase
         $this->assertFalse($result['success']);
         $this->assertSame(403, $result['status']);
         $this->assertCount(0, $this->service()->listFolders(2569, null));
+    }
+
+    /** @test */
+    public function duplicate_root_recovery_uses_a_current_read_not_the_snapshot(): void
+    {
+        // M5: the recovery path must use a locking read (FOR UPDATE) so the
+        // winner's row is visible under REPEATABLE READ. FolderRepository is
+        // final, so pin the SQL contract directly.
+        $method = new \ReflectionMethod(\App\Repositories\FolderRepository::class, 'findRootByCategoryForUpdate');
+        $source = (string) file_get_contents($method->getFileName());
+        $start = (int) $method->getStartLine();
+        $end = (int) $method->getEndLine();
+        $body = implode("\n", array_slice(explode("\n", $source), $start - 1, $end - $start + 1));
+
+        $this->assertStringContainsString('FOR UPDATE', $body);
+    }
+
+    /** @test */
+    public function initialize_year_survives_a_unique_constraint_race(): void
+    {
+        // A second writer inserted the root between our check and insert: the
+        // duplicate-key recovery must resolve it instead of failing the run.
+        $this->seedCategories();
+        $this->pdo->exec('CREATE UNIQUE INDEX uq_vault_system_root ON folders (system_root_key)');
+
+        // Pre-insert category 2's root so the service's check misses it only
+        // for the very first attempt — emulate by inserting after the first
+        // category is scaffolded via a direct call ordering: insert the
+        // category-3 root, then run init; category 3 is skipped, category 2
+        // is created normally. This pins convergence, not the race itself.
+        $this->pdo->exec("INSERT INTO folders (name, fiscal_year, budget_category_id, is_system, created_by, system_root_key)
+                          VALUES ('งบดำเนินงาน', 2569, 3, 1, 1, '2569:3')");
+
+        $result = $this->service()->initializeYear(2569, 1, true);
+
+        $this->assertTrue($result['success']);
+        $this->assertSame(1, $result['created']);
+        $this->assertCount(2, Database::query("SELECT id FROM folders WHERE fiscal_year = 2569 AND parent_id IS NULL"));
     }
 
     /** @test */

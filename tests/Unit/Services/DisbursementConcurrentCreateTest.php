@@ -17,7 +17,8 @@ final class DisbursementConcurrentCreateTest extends TestCase
     public function testRecordRaceReturnsTheRowCreatedByTheOtherRequest(): void
     {
         $sessions = $this->createMock(DisbursementSessionRepository::class);
-        $sessions->method('findById')->willReturn(['id' => 7, 'organization_id' => 3]);
+        $sessions->method('findById')->willReturn(['id' => 7, 'organization_id' => 3, 'fiscal_year' => 2569]);
+        $sessions->method('activitiesForSession')->willReturn([['activity_id' => 31]]);
         $records = $this->createMock(DisbursementRecordRepository::class);
         $records->method('findBySessionAndActivity')->willReturnOnConsecutiveCalls(
             null,
@@ -68,7 +69,8 @@ final class DisbursementConcurrentCreateTest extends TestCase
     public function testRecordNonUniqueErrorStillPropagates(): void
     {
         $sessions = $this->createMock(DisbursementSessionRepository::class);
-        $sessions->method('findById')->willReturn(['id' => 7, 'organization_id' => 3]);
+        $sessions->method('findById')->willReturn(['id' => 7, 'organization_id' => 3, 'fiscal_year' => 2569]);
+        $sessions->method('activitiesForSession')->willReturn([['activity_id' => 31]]);
         $records = $this->createMock(DisbursementRecordRepository::class);
         $records->method('findBySessionAndActivity')->willReturn(null);
         $error = new PDOException('connection lost');

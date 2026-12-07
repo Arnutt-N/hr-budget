@@ -234,6 +234,62 @@ final class BudgetExecutionServiceTest extends TestCase
     }
 
     /** @test */
+    public function same_activity_recorded_by_two_orgs_keeps_its_own_org_rows(): void
+    {
+        // H4: the same catalog activity recorded by org 1 and org 2. Their
+        // money must never be merged under one org label, in the report or the
+        // export.
+        $this->pdo->exec("INSERT INTO disbursement_sessions (id, organization_id, fiscal_year, record_month) VALUES (5, 2, 2569, 6)");
+        $this->pdo->exec("INSERT INTO disbursement_records (id, session_id, activity_id) VALUES (5, 5, 1)");
+        $this->pdo->exec("INSERT INTO budget_trackings (id, disbursement_record_id, allocated, transfer, disbursed, po, pending) VALUES (5, 5, 800, 0, 0, 0, 0)");
+
+        $report = $this->service()->report(2569, null);
+
+        // Project 1 (activity 1) now spans org 1 and org 2.
+        $project1 = null;
+        foreach ($report['projects'] as $project) {
+            if ($project['project_id'] === 1) {
+                $project1 = $project;
+            }
+        }
+        $this->assertNotNull($project1);
+        $this->assertSame(3800.0, $project1['allocated']); // 3000 + 800
+        $this->assertSame('กองการเจ้าหน้าที่, กองคลัง', $project1['org_name']);
+        $this->assertNull($project1['organization_id'], 'a combined project row has no single org');
+
+        // Each org keeps its own activity row with its own amount and label.
+        $org1 = null;
+        $org2 = null;
+        foreach ($project1['activities'] as $activity) {
+            if ($activity['activity_id'] === 1 && $activity['organization_id'] === 1) {
+                $org1 = $activity;
+            }
+            if ($activity['activity_id'] === 1 && $activity['organization_id'] === 2) {
+                $org2 = $activity;
+            }
+        }
+        $this->assertNotNull($org1, 'org 1 activity row missing');
+        $this->assertNotNull($org2, 'org 2 activity row missing');
+        $this->assertSame(1000.0, $org1['allocated']); // session 1, activity 1
+        $this->assertSame(800.0, $org2['allocated']);
+        $this->assertSame('กองคลัง', $org2['org_name']);
+
+        // Grand total unchanged: 3800 + 800 (activity 3's original) = 4600.
+        $this->assertSame(4600.0, $report['stats']['allocated']);
+
+        // Export rows carry the activity's own org, not the project's first.
+        $rows = $this->service()->exportRows(2569, null);
+        $exported = [];
+        foreach ($rows as $row) {
+            if ($row['activity_name'] === 'อบรม') {
+                $exported[$row['org_name']] = $row['allocated'];
+            }
+        }
+        $this->assertSame(1000.0, $exported['กองการเจ้าหน้าที่']);
+        $this->assertSame(800.0, $exported['กองคลัง']);
+    }
+
+    /** @test */
     public function available_years_are_distinct_and_descending(): void
     {
         $years = array_map(static fn ($r) => (int) $r['fiscal_year'], $this->service()->availableYears());

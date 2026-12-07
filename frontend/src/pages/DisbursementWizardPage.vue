@@ -23,6 +23,7 @@ import QueryErrorState from '@/components/QueryErrorState.vue'
 import {
   MONTH_LABELS,
   MONTH_OPTIONS,
+  type DisbursementRecordDetail,
   type ExpenseItem,
   type SaveTrackingItem,
 } from '@/types/disbursement'
@@ -32,9 +33,13 @@ const toast = useToast()
 const confirm = useConfirm()
 const wizard = useDisbursementWizard()
 
-// Template scope can't reference the `window` global — expose reload as a binding.
-function reloadPage(): void {
-  window.location.reload()
+// A failed action retries that action; a page reload would drop the draft (M7).
+const failedAction = ref<'step1' | 'step2' | 'save' | null>(null)
+async function retryFailedAction(): Promise<void> {
+  errorMsg.value = ''
+  if (failedAction.value === 'step1') await submitStep1()
+  else if (failedAction.value === 'step2') await submitStep2()
+  else if (failedAction.value === 'save') await submitFinal()
 }
 
 // ---- Reference data ----
@@ -54,7 +59,7 @@ const {
   error: permissionsError,
   refetch: refetchPermissions,
 } = useMyPermissions()
-const { data: expenseTree } = useExpenseStructure()
+const { data: expenseTree, isError: expenseFailed, error: expenseError, refetch: refetchExpense } = useExpenseStructure()
 
 // ---- Step 1 form ----
 const orgId = ref<number | null>(null)
@@ -121,12 +126,13 @@ async function submitStep1(): Promise<void> {
     wizard.setSession(session)
   } catch (e) {
     errorMsg.value = e instanceof Error ? e.message : 'ไม่สามารถสร้างรอบการบันทึกได้'
+    failedAction.value = 'step1'
   }
 }
 
 // ---- Step 2: activities ----
 const sessionId = computed(() => wizard.session?.id ?? 0)
-const { data: activities, isLoading: activitiesLoading } = useSessionActivities(sessionId)
+const { data: activities, isLoading: activitiesLoading, isError: activitiesFailed, error: activitiesError, refetch: refetchActivities } = useSessionActivities(sessionId)
 const selectedActivityId = ref<number | null>(null)
 
 async function submitStep2(): Promise<void> {
@@ -141,12 +147,19 @@ async function submitStep2(): Promise<void> {
       activity_id: selectedActivityId.value,
     })
     wizard.setRecord(record)
-    // setRecord cleared the draft; force the seed watcher to reseed even when
-    // the same record id is picked again.
+    // setRecord cleared the draft; seed straight from the cached detail when
+    // it belongs to this record. The watcher cannot be relied on here: picking
+    // the same record again keeps the same query key, and TanStack structural
+    // sharing returns the same object reference, so the watcher never fires
+    // (A2).
     seededRecordId.value = 0
     seededRevision.value = null
+    if (!seedFromDetail(recordDetail.value)) {
+      // Detail for a different/absent record: the watcher seeds when it lands.
+    }
   } catch (e) {
     errorMsg.value = e instanceof Error ? e.message : 'ไม่สามารถสร้างรายการได้'
+    failedAction.value = 'step2'
   }
 }
 
@@ -204,30 +217,40 @@ const detailSeeded = computed(
     seededRevision.value !== null,
 )
 
+// Seed the amounts map from a loaded detail. Returns false when the detail
+// belongs to a different record (caller waits for the watcher instead).
+// Guards on the record id, so a repeated call for the same record is a no-op
+// and an in-flight edit is never overwritten.
+function seedFromDetail(detail: DisbursementRecordDetail | undefined): boolean {
+  if (!detail || !expenseTree.value) return false
+  if (seededRecordId.value === detail.record.id) return true
+  seededRecordId.value = detail.record.id
+  seededRevision.value = detail.record.revision ?? 0
+  const next: Record<number, SaveTrackingItem> = {}
+  for (const item of leafItems.value) {
+    const existing = detail.trackings[item.id]
+    next[item.id] = existing
+      ? {
+          expense_item_id: item.id,
+          allocated: existing.allocated,
+          transfer: existing.transfer,
+          disbursed: existing.disbursed,
+          pending: existing.pending,
+          po: existing.po,
+        }
+      : emptyAmount(item.id)
+  }
+  wizard.setAmounts(next)
+  return true
+}
+
 // Once the tree + record detail are both loaded, seed the amounts map for
 // every active item, prefilling from existing trackings. Re-seeds per record.
 watch(
   [expenseTree, recordDetail],
   ([tree, detail]) => {
     if (!tree || !detail) return
-    if (seededRecordId.value === detail.record.id) return
-    seededRecordId.value = detail.record.id
-    seededRevision.value = detail.record.revision ?? 0
-    const next: Record<number, SaveTrackingItem> = {}
-    for (const item of leafItems.value) {
-      const existing = detail.trackings[item.id]
-      next[item.id] = existing
-        ? {
-            expense_item_id: item.id,
-            allocated: existing.allocated,
-            transfer: existing.transfer,
-            disbursed: existing.disbursed,
-            pending: existing.pending,
-            po: existing.po,
-          }
-        : emptyAmount(item.id)
-    }
-    wizard.setAmounts(next)
+    seedFromDetail(detail)
   },
   { immediate: true },
 )
@@ -331,6 +354,7 @@ async function submitFinal(): Promise<void> {
       return
     }
     errorMsg.value = e instanceof Error ? e.message : 'บันทึกไม่สำเร็จ'
+    failedAction.value = 'save'
     toast.add({
       severity: 'error',
       summary: 'บันทึกไม่สำเร็จ',
@@ -340,13 +364,22 @@ async function submitFinal(): Promise<void> {
   }
 }
 
-// Conflict recovery: drop the stale draft, refetch, and reseed from the
-// stored values (the watcher re-seeds because seededRecordId is reset).
+// Conflict recovery: refetch first, and only reseed once a result for THIS
+// record actually arrived. On failure the draft stays untouched and the
+// conflict panel keeps its retry (A3).
 async function reloadAfterConflict(): Promise<void> {
+  errorMsg.value = ''
+  const result = await refetchRecord()
+  if (result.isError || !result.data) {
+    conflictMsg.value = 'โหลดข้อมูลล่าสุดไม่สำเร็จ กรุณาลองอีกครั้ง'
+    return
+  }
   conflictMsg.value = ''
   seededRecordId.value = 0
   seededRevision.value = null
-  await refetchRecord()
+  if (!seedFromDetail(result.data)) {
+    conflictMsg.value = 'โหลดข้อมูลล่าสุดไม่สำเร็จ กรุณาลองอีกครั้ง'
+  }
 }
 
 function back(): void {
@@ -415,7 +448,8 @@ const AMOUNT_FIELDS: { key: keyof Omit<SaveTrackingItem, 'expense_item_id'>; lab
       </li>
     </ol>
 
-    <QueryErrorState v-if="errorMsg" :error="errorMsg" :retry="reloadPage" />
+    <!-- A failed save retries the mutation; a page reload would drop the draft (M7). -->
+    <QueryErrorState v-if="errorMsg" :error="errorMsg" :retry="retryFailedAction" />
 
     <!-- Concurrent-edit conflict: draft is preserved; reload reseeds stored values. -->
     <div v-if="conflictMsg" role="alert" class="mb-4 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-300">
@@ -499,6 +533,12 @@ const AMOUNT_FIELDS: { key: keyof Omit<SaveTrackingItem, 'expense_item_id'>; lab
       <section v-else-if="wizard.step === 2" class="space-y-4">
         <h2 class="text-lg font-semibold text-white">ขั้นที่ 2 – เลือกกิจกรรม</h2>
         <div v-if="activitiesLoading" class="py-6 text-center text-dark-muted">กำลังโหลดกิจกรรม...</div>
+        <!-- A failed read is not "no activities": keep the distinction (M7). -->
+        <QueryErrorState
+          v-else-if="activitiesFailed"
+          :error="activitiesError"
+          :retry="() => refetchActivities()"
+        />
         <div v-else-if="(activities ?? []).length === 0" class="py-6 text-center text-dark-muted">
           ไม่พบกิจกรรมสำหรับรอบนี้
         </div>
@@ -556,6 +596,12 @@ const AMOUNT_FIELDS: { key: keyof Omit<SaveTrackingItem, 'expense_item_id'>; lab
         <!-- A failed detail fetch must NOT render an editable zero-table over an
              existing record — that would invite overwriting saved amounts. -->
         <QueryErrorState v-else-if="recordFailed" :error="recordError" />
+        <!-- A failed structure read would render an empty amount table (M7). -->
+        <QueryErrorState
+          v-else-if="expenseFailed"
+          :error="expenseError"
+          :retry="() => refetchExpense()"
+        />
         <div v-else class="space-y-6">
           <div v-for="type in expenseTree ?? []" :key="type.id" class="space-y-3">
             <h3 class="text-base font-semibold text-primary-400">{{ type.name_th }}</h3>

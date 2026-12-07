@@ -22,6 +22,7 @@ const recordA = {
   session_id: 1,
   activity_id: 100,
   status: 'draft',
+  revision: 0,
   created_at: '2026-12-01',
   updated_at: '2026-12-01',
 } satisfies DisbursementRecord
@@ -31,6 +32,7 @@ const recordB = {
   session_id: 1,
   activity_id: 200,
   status: 'draft',
+  revision: 0,
   created_at: '2026-12-01',
   updated_at: '2026-12-01',
 } satisfies DisbursementRecord

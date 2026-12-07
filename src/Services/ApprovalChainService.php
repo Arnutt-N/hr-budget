@@ -30,6 +30,12 @@ final class ApprovalChainService
         return $this->repo->levels();
     }
 
+    /** First ACTIVE level of the configured chain, or 0 when none exists (M3). */
+    public function firstActiveLevel(): int
+    {
+        return $this->repo->minLevel();
+    }
+
     /**
      * Act on the current step.
      * @param array<string,mixed> $actor
@@ -112,8 +118,10 @@ final class ApprovalChainService
                 return ['ok' => true, 'status' => 'rejected', 'level' => null];
             }
 
-            // approve: advance or finalize
-            if ($level >= $this->repo->maxLevel()) {
+            // approve: advance to the next ACTIVE level, or finalize when none
+            // remains. A gap (inactive middle level) must not strand the chain (M3).
+            $next = $this->repo->nextLevelAfter($level);
+            if ($next === null) {
                 $finalized = $this->repo->updateRequestAtLevel($requestId, $level, [
                     'request_status' => 'approved',
                     'current_level' => null,
@@ -128,7 +136,6 @@ final class ApprovalChainService
                 $this->notifyOwner($req, 'approved', 'คำขอได้รับการอนุมัติ', null);
                 return ['ok' => true, 'status' => 'approved', 'level' => null];
             }
-            $next = $level + 1;
             $advanced = $this->repo->updateRequestAtLevel($requestId, $level, ['current_level' => $next]);
             if (!$advanced) {
                 Database::rollback();
@@ -136,10 +143,84 @@ final class ApprovalChainService
             }
             $this->recordDecision($requestId, $decision, $level, $actor, $note);
             Database::commit();
+            // Tell the next level's eligible approvers their action is due (M3).
+            $this->notifyLevelApprovers($req, $next);
             return ['ok' => true, 'status' => 'pending', 'level' => $next];
         } catch (\Throwable $e) {
             Database::rollback();
             throw $e;
+        }
+    }
+
+    /**
+     * User ids eligible to act at a level: an active grant of the level's role
+     * whose scope covers the request's organization (all-scope, or an org whose
+     * subtree contains it). Shared by the submit and advance notification
+     * paths (M3).
+     *
+     * @return array<int,int>
+     */
+    public function eligibleApproversAt(int $level, ?int $orgId): array
+    {
+        $cfg = $this->repo->levelByNumber($level);
+        if ($cfg === null) {
+            return [];
+        }
+
+        $eligible = [];
+        $orgRootIds = [];
+        foreach ($this->repo->grantsForRoleCode((string) $cfg['role_code']) as $grant) {
+            if ($grant['scope_type'] === 'all') {
+                $eligible[$grant['user_id']] = true;
+            } elseif ($grant['scope_type'] === 'organization' && $grant['scope_ref_id'] !== null) {
+                $orgRootIds[$grant['scope_ref_id']][] = $grant['user_id'];
+            }
+        }
+
+        if ($orgId === null) {
+            // No org to match against: only all-scope grants are eligible.
+            return array_keys($eligible);
+        }
+        if ($orgRootIds === []) {
+            return array_keys($eligible);
+        }
+
+        // Expand each scope root once; a user is eligible when their root's
+        // subtree contains the request's org.
+        foreach ($orgRootIds as $rootId => $userIds) {
+            $subtree = $this->resolver->expandDescendants([$rootId]);
+            if (in_array($orgId, $subtree, true)) {
+                foreach ($userIds as $userId) {
+                    $eligible[$userId] = true;
+                }
+            }
+        }
+
+        return array_keys($eligible);
+    }
+
+    /**
+     * Notify the approvers eligible at a level that a request awaits them.
+     * Outside the transaction: notification failure never rolls back a
+     * committed decision (M3).
+     *
+     * @param array<string,mixed> $request
+     */
+    private function notifyLevelApprovers(array $request, int $level): void
+    {
+        $orgId = $request['org_id'] !== null ? (int) $request['org_id'] : null;
+        foreach ($this->eligibleApproversAt($level, $orgId) as $userId) {
+            try {
+                $this->notifications->notify(
+                    $userId,
+                    'approval_request',
+                    'มีคำของบประมาณรออนุมัติ',
+                    (string) ($request['request_title'] ?? ''),
+                    '/requests/' . (int) $request['id']
+                );
+            } catch (\Throwable $e) {
+                error_log("[ApprovalChainService::notifyLevelApprovers] {$e->getMessage()}");
+            }
         }
     }
 

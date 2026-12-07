@@ -202,6 +202,7 @@ watch([selectedYear, selectedOrg], () => {
               <div class="table-scroll">
               <DataTable :value="data.activities" class="text-xs" data-key="activity_id">
                 <Column field="activity_name" header="กิจกรรม" />
+                <Column field="org_name" header="หน่วยงาน" />
                 <Column header="งบสุทธิ" class="text-right">
                   <template #body="{ data: a }">{{ num.format(a.net_budget) }}</template>
                 </Column>

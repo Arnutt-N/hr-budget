@@ -13,6 +13,9 @@ use PHPUnit\Framework\TestCase;
  */
 final class ApplyMigrationsTest extends TestCase
 {
+    /** Pre-094 snapshot tables the runner's baseline guard requires (H6). */
+    private const FULL_SNAPSHOT = 'users,budgets,budget_categories,roles,permissions,role_permissions,user_access_grants,files';
+
     private string $workDir;
     private string $migrationsDir;
     private string $logFile;
@@ -49,6 +52,10 @@ if (str_contains($query, 'SELECT COUNT(*) FROM schema_migrations')) {
 }
 if (str_contains($query, 'information_schema.TABLES')) {
     $response = implode("\n", array_filter(explode(',', (string) getenv('FAKE_MYSQL_TABLES'))));
+}
+if (str_contains($query, 'information_schema.COLUMNS')) {
+    // files.folder_id nullability invariant (093); overridable per test.
+    $response = (string) (getenv('FAKE_MYSQL_FOLDER_NULLABLE') ?: 'YES');
 }
 if (str_contains($query, 'COALESCE(MAX(checksum)')) {
     $ledger = file_exists(getenv('FAKE_MYSQL_LEDGER')) ? file_get_contents(getenv('FAKE_MYSQL_LEDGER')) : '';
@@ -93,7 +100,7 @@ PHP);
     }
 
     /** @return array{int,string,string} */
-    private function runRunner(string $tables, ?string $ledger = null): array
+    private function runRunner(string $tables, ?string $ledger = null, string $folderNullable = 'YES'): array
     {
         if ($ledger !== null) {
             file_put_contents($this->ledgerFile, $ledger);
@@ -120,6 +127,7 @@ PHP);
             'FAKE_MYSQL_LOG' => $this->logFile,
             'FAKE_MYSQL_LEDGER' => $this->ledgerFile,
             'FAKE_MYSQL_TABLES' => $tables,
+            'FAKE_MYSQL_FOLDER_NULLABLE' => $folderNullable,
         ];
         $process = proc_open($cmd, $descriptors, $pipes, null, $env);
         self::assertIsResource($process);
@@ -143,7 +151,7 @@ PHP);
 
     public function test_legacy_schema_is_baselined_in_one_session_without_password_in_argv(): void
     {
-        [$code, $out, $err] = $this->runRunner('users,budgets,budget_categories');
+        [$code, $out, $err] = $this->runRunner(self::FULL_SNAPSHOT);
 
         self::assertSame(0, $code, 'stderr=' . $err);
         self::assertStringContainsString('BASELINE', $out, 'log=' . (string) file_get_contents($this->logFile));
@@ -153,22 +161,80 @@ PHP);
         self::assertStringContainsString('INSERT INTO schema_migrations (filename, checksum)', $log);
     }
 
+    public function test_snapshot_missing_rbac_tables_is_not_baselined(): void
+    {
+        // The old three-name guard accepted this and skipped 066 forever (H6).
+        [$code, , $err] = $this->runRunner('users,budgets,budget_categories,files');
+
+        self::assertSame(1, $code);
+        self::assertStringContainsString('expected an imported snapshot', $err);
+        self::assertStringNotContainsString('BASELINE', (string) file_get_contents($this->logFile));
+    }
+
+    public function test_snapshot_with_non_nullable_folder_id_is_not_baselined(): void
+    {
+        [$code, , $err] = $this->runRunner(self::FULL_SNAPSHOT, null, 'NO');
+
+        self::assertSame(1, $code);
+        self::assertStringContainsString('files.folder_id must be nullable', $err);
+        self::assertStringNotContainsString('BASELINE', (string) file_get_contents($this->logFile));
+    }
+
+    public function test_app_env_names_and_port_reach_the_mysql_client(): void
+    {
+        // M9: the app config uses DB_DATABASE/DB_USERNAME/DB_PASSWORD and
+        // DB_PORT; one .env must drive the runner too.
+        @unlink($this->ledgerFile);
+        file_put_contents($this->logFile, '');
+        $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 3) . '/scripts/apply_migrations.php');
+        $env = [
+            'PATH' => getenv('PATH'),
+            'TEMP' => sys_get_temp_dir(),
+            'TMP' => sys_get_temp_dir(),
+            'MYSQL_BIN' => $this->fakeMysql,
+            'MIGRATIONS_DIR' => $this->migrationsDir,
+            'DB_DATABASE' => 'app_db',
+            'DB_USERNAME' => 'app_user',
+            'DB_PASSWORD' => 'app-pass',
+            'DB_HOST' => 'db-host',
+            'DB_PORT' => '3307',
+            'CONFIRM' => 'yes',
+            'FAKE_MYSQL_LOG' => $this->logFile,
+            'FAKE_MYSQL_LEDGER' => $this->ledgerFile,
+            'FAKE_MYSQL_TABLES' => self::FULL_SNAPSHOT,
+            'FAKE_MYSQL_FOLDER_NULLABLE' => 'YES',
+        ];
+        $process = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);
+        self::assertIsResource($process);
+        fclose($pipes[0]);
+        stream_get_contents($pipes[1]);
+        stream_get_contents($pipes[2]);
+        proc_close($process);
+
+        $log = (string) file_get_contents($this->logFile);
+        self::assertStringContainsString('-hdb-host', $log);
+        self::assertStringContainsString('-P3307', $log);
+        self::assertStringContainsString('-uapp_user', $log);
+        self::assertStringContainsString('app_db', $log);
+        self::assertStringNotContainsString('app-pass', $log, 'password must stay out of argv');
+    }
+
     public function test_rollback_ledger_reconcile_makes_the_next_forward_run_apply_again(): void
     {
         // Applied once (ledger seeded by the fake from the runner's own INSERT).
-        [$code] = $this->runRunner('users,budgets,budget_categories');
+        [$code] = $this->runRunner(self::FULL_SNAPSHOT);
         self::assertSame(0, $code);
         $ledger = (string) file_get_contents($this->ledgerFile);
         self::assertNotSame('', $ledger);
 
         // A second run still sees the ledger and skips.
-        [$code, $out] = $this->runRunner('users,budgets,budget_categories', $ledger);
+        [$code, $out] = $this->runRunner(self::FULL_SNAPSHOT, $ledger);
         self::assertSame(0, $code);
         self::assertStringContainsString('SKIP 093_test.sql', $out);
 
         // The rollback file's guarded schema_migrations DELETE removes the row;
         // emulate that on the fake ledger, then the forward run re-applies (H5).
-        [, $out] = $this->runRunner('users,budgets,budget_categories', '');
+        [, $out] = $this->runRunner(self::FULL_SNAPSHOT, '');
         self::assertStringContainsString('Applying 093_test.sql', $out);
         self::assertStringNotContainsString('SKIP 093_test.sql', $out);
     }
@@ -188,7 +254,46 @@ PHP);
 
     public function test_changed_migration_is_rejected(): void
     {
-        [$code, , $err] = $this->runRunner('users,budgets,budget_categories', "093_test.sql\t" . str_repeat('0', 64));
+        [$code, , $err] = $this->runRunner(self::FULL_SNAPSHOT, "093_test.sql\t" . str_repeat('0', 64));
+
+        self::assertSame(1, $code);
+        self::assertStringContainsString('changed after it was applied', $err);
+    }
+
+    public function test_crlf_checkout_still_matches_an_lf_ledger_checksum(): void
+    {
+        // Same SQL, checked out with CRLF line endings; the ledger holds the
+        // canonical (LF) hash the runner recorded elsewhere (M4).
+        file_put_contents($this->migrationsDir . '/093_test.sql', "SELECT 1;\r\n");
+        $canonical = hash('sha256', "SELECT 1;\n");
+
+        [$code, $out, $err] = $this->runRunner(self::FULL_SNAPSHOT, "093_test.sql\t{$canonical}");
+
+        self::assertSame(0, $code, 'stderr=' . $err);
+        self::assertStringContainsString('SKIP 093_test.sql', $out);
+        self::assertStringNotContainsString('changed after it was applied', $err);
+    }
+
+    public function test_legacy_raw_crlf_ledger_hash_is_accepted(): void
+    {
+        // Ledgers written before M4 hashed raw bytes; a legacy Windows ledger
+        // holds the CRLF hash of the same SQL.
+        file_put_contents($this->migrationsDir . '/093_test.sql', "SELECT 1;\r\n");
+        $legacyCrlf = hash('sha256', "SELECT 1;\r\n");
+
+        [$code, $out, $err] = $this->runRunner(self::FULL_SNAPSHOT, "093_test.sql\t{$legacyCrlf}");
+
+        self::assertSame(0, $code, 'stderr=' . $err);
+        self::assertStringContainsString('SKIP 093_test.sql', $out);
+        self::assertStringContainsString('legacy raw bytes', $out);
+    }
+
+    public function test_a_real_sql_change_still_fails_under_legacy_checksums(): void
+    {
+        file_put_contents($this->migrationsDir . '/093_test.sql', "SELECT 2;\r\n");
+        $legacyCrlf = hash('sha256', "SELECT 1;\r\n");
+
+        [$code, , $err] = $this->runRunner(self::FULL_SNAPSHOT, "093_test.sql\t{$legacyCrlf}");
 
         self::assertSame(1, $code);
         self::assertStringContainsString('changed after it was applied', $err);
@@ -202,7 +307,7 @@ PHP);
         self::assertTrue(flock($handle, LOCK_EX));
 
         try {
-            [$code, , $err] = $this->runRunner('users,budgets,budget_categories');
+            [$code, , $err] = $this->runRunner(self::FULL_SNAPSHOT);
             self::assertSame(1, $code);
             self::assertStringContainsString('another migration run holds the lock', $err);
         } finally {
