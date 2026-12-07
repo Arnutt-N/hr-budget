@@ -201,11 +201,8 @@ const leafItems = computed<ExpenseItem[]>(() => {
 // activity re-prefills, while navigating back/forward within one record keeps edits.
 const seededRecordId = ref(0)
 
-// Revision the current draft was seeded from. Snapshot at seed time so a
-// background refetch cannot pair a fresh revision with stale amounts.
 const seededRevision = ref<number | null>(null)
 
-// Set when the save won/lost a concurrent-edit race; draft stays intact.
 const conflictMsg = ref('')
 
 // A record's draft is usable only once its detail has loaded AND the

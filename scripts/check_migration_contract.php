@@ -7,8 +7,7 @@ declare(strict_types=1);
  *
  * Exercises the real runner against a disposable schema: snapshot import →
  * forward run → rollback 101 → forward again → ledger/perm checks. A
- * migration-only diff must pass this before release; GitHub Actions ignores
- * database/migrations/** so it never sees one.
+ * migration-only diff must pass this before release.
  *
  * Requires a reachable MySQL and the mysql CLI (MYSQL_BIN). Usage:
  *   MYSQL_BIN=/path/to/mysql DB_HOST=127.0.0.1 DB_PORT=3306 \
@@ -73,8 +72,8 @@ $db = [...$connect, $schema];
 if ($code !== 0) {
     fail('cannot create the disposable schema');
 }
-// Stripped like CI does: the dump embeds CREATE DATABASE/USE, which would
-// land the import in hr_budget instead of the disposable schema.
+// The dump embeds CREATE DATABASE/USE; strip them so the import lands in the
+// disposable schema instead of hr_budget.
 $snapshot = (string) file_get_contents($root . '/database/hr_budget_only.sql');
 $snapshot = (string) preg_replace('/^CREATE DATABASE.*$\n?/mi', '', $snapshot);
 $snapshot = (string) preg_replace('/^USE .*$\n?/mi', '', $snapshot);

@@ -77,6 +77,15 @@ if git ls-files --error-unmatch frontend/.env.production >/dev/null 2>&1; then
   exit 1
 fi
 
+# Correct-class lint: scripts must read the app's env names (DB_DATABASE/
+# DB_USERNAME/DB_PASSWORD), never the legacy DB_NAME/DB_USER/DB_PASS constants
+# that config/database.php never defines. A new use fails here, not at runtime.
+# Comment lines are excluded: only code lines count.
+if git grep -nE '\b(DB_NAME|DB_USER|DB_PASS)\b' -- 'scripts/*.php' | grep -vE '_ENV|getenv\(|:\s*(//|/\*|\*)'; then
+  echo "Legacy DB_* constant in scripts/; use \$_ENV['DB_DATABASE'|'DB_USERNAME'|'DB_PASSWORD']." >&2
+  exit 1
+fi
+
 # Fast check for UTF-8 replacement character (U+FFFD) mojibake in source trees.
 if command -v "$php_bin" >/dev/null 2>&1; then
   (cd "$root" && "$php_bin" -r '

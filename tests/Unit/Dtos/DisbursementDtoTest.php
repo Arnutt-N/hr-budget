@@ -241,7 +241,6 @@ class DisbursementDtoTest extends TestCase
     /** @test */
     public function tracking_item_amount_over_decimal_15_2_fails(): void
     {
-        // 14 integer digits overflow decimal(15,2) (max 13).
         $dto = new TrackingItemDto(15, '12345678901234', '0', '0', '0', '0');
         $this->assertArrayHasKey('allocated', $dto->validate());
 
@@ -264,7 +263,6 @@ class DisbursementDtoTest extends TestCase
         $errors = $dto->validate();
         $this->assertArrayHasKey('items.1', $errors, 'the malformed row keeps its original position');
         $this->assertArrayNotHasKey('items.2', $errors);
-        // Surviving rows are NOT reindexed into the error namespace.
         $this->assertArrayNotHasKey('items.1.allocated', $errors);
     }
 
