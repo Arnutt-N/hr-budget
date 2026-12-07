@@ -108,7 +108,6 @@ final class VaultService
         return ['success' => true, 'created' => $created];
     }
 
-    /** MySQL duplicate key is 1062; SQLite UNIQUE constraint is 19. */
     private function isUniqueConflict(\PDOException $e): bool
     {
         if (($e->errorInfo[0] ?? '') !== '23000') {
@@ -122,8 +121,6 @@ final class VaultService
 
     private function isWithinDepthLimit(int $parentId): bool
     {
-        // The parent's breadcrumb is its own ensure parents: adding one more
-        // row must keep the chain at or below MAX_FOLDER_DEPTH.
         return count($this->folders->breadcrumb($parentId)) + 1 <= self::MAX_FOLDER_DEPTH;
     }
 
