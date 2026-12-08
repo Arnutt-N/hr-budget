@@ -361,6 +361,13 @@ supported surface.
   `BudgetSnapshotRepository` / `BudgetSnapshotService`; the API is
   `GET /api/v1/budget-snapshots/dates`, `GET /api/v1/budget-snapshots/latest` and
   `POST /api/v1/budget-snapshots/import`.
+- **Dashboard, Analytics and Budget Execution resolve the source per fiscal year.** Dashboard
+  and Analytics read `org_total` snapshots when the year has any within the caller's scope;
+  Budget Execution reads `activity_item` snapshots only when those rows exist (an
+  `org_total`-only year keeps the tracking path). Otherwise they read `budget_trackings`, and
+  every response carries `data_source` (`snapshot` | `tracking`) plus `as_of_date`. Passing
+  `?source=tracking` to the dashboard, analytics or budget-execution endpoint forces the
+  tracking path.
 - **Number collisions exist:** `022_*` (two files), `023_*` (two files), `024_*` (two files).
   Several numbers are skipped (`005`, `006`, `020`, `030`, `039`, `042–049`, `055–059`).
   **Check the directory before adding a new one, don't just increment the highest existing number.**

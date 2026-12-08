@@ -137,7 +137,7 @@ final class BudgetSnapshotRepositoryTest extends TestCase
         $this->assertSame([], $this->repo->availableDates(2568, []));
     }
 
-    public function test_monthly_org_series_buckets_by_month_and_sums_orgs(): void
+    public function test_monthly_org_series_buckets_by_month_and_carries_orgs_forward(): void
     {
         // Org 1 twice in October: the later date wins.
         $this->seed(['organization_id' => 1, 'snapshot_date' => '2024-10-10', 'disbursed' => 20]);
@@ -148,8 +148,23 @@ final class BudgetSnapshotRepositoryTest extends TestCase
         $series = $this->repo->monthlyOrgSeries(2568, null);
 
         $this->assertSame(105.0, $series[10]['disbursed']);
-        $this->assertSame(150.0, $series[11]['disbursed']);
+        // Org 2 has no November row, so its last known YTD (5) is carried
+        // forward: 150 + 5. Dropping it would make November's delta negative
+        // against October's two-org base and break SUM(deltas) == YTD.
+        $this->assertSame(155.0, $series[11]['disbursed']);
         $this->assertSame('2024-10-31', $series[10]['as_of_date']);
+        $this->assertSame('2024-11-30', $series[11]['as_of_date']);
+    }
+
+    public function test_latest_date_ignores_unusable_legacy_rows(): void
+    {
+        // as_of_date must agree with what the readers can see: a later legacy
+        // row would otherwise report a date newer than the summary's own.
+        $this->seed(['organization_id' => 1, 'snapshot_date' => '2025-09-30', 'disbursed' => 100]);
+        $this->seed(['organization_id' => null, 'snapshot_date' => '2025-12-31', 'disbursed' => 999]);
+        $this->seed(['organization_id' => 1, 'snapshot_date' => '2025-12-31', 'plan_id' => 5, 'disbursed' => 999]);
+
+        $this->assertSame('2025-09-30', $this->repo->latestDate(2568, null));
     }
 
     public function test_latest_activity_breakdown_one_row_per_grain_and_scopes(): void

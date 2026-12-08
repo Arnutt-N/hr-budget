@@ -25,6 +25,8 @@ class BudgetSnapshotRepository
         'allocated_pba', 'allocated_received', 'transfer', 'disbursed', 'pending', 'po_commitment', 'remaining',
     ];
 
+    private const FISCAL_START_MONTH = 10; // October
+
     /**
      * The '|' encoding migration 103 backfills. Missing dimensions collapse to
      * -1 so two grains never share a key.
@@ -61,10 +63,27 @@ class BudgetSnapshotRepository
 
         return Database::queryOne(
             "SELECT 1 AS found FROM budget_monthly_snapshots
-             WHERE fiscal_year = ? AND snapshot_scope = ?{$scopeSql}
+             WHERE fiscal_year = ? AND snapshot_scope = ?" . $this->readableGrainSql($scope) . "{$scopeSql}
              LIMIT 1",
             array_merge([$fiscalYear, $scope], $scopeParams)
         ) !== null;
+    }
+
+    /**
+     * A row counts as present only if the readers can use it. Legacy
+     * allocation-level rows keep organization_id NULL (069), and an org_total
+     * row carrying dimension ids is rejected by every org-level query; counting
+     * either here would flip a year to the snapshot path and read zeros.
+     */
+    private function readableGrainSql(string $scope): string
+    {
+        if ($scope !== 'org_total') {
+            return '';
+        }
+
+        return ' AND organization_id IS NOT NULL'
+            . ' AND plan_id IS NULL AND project_id IS NULL AND activity_id IS NULL'
+            . ' AND expense_type_id IS NULL AND expense_item_id IS NULL';
     }
 
     public function latestDate(
@@ -76,13 +95,32 @@ class BudgetSnapshotRepository
         [$scopeSql, $scopeParams] = $this->scopeFilter($orgIds);
         $row = Database::queryOne(
             "SELECT MAX(snapshot_date) AS as_of_date FROM budget_monthly_snapshots
-             WHERE fiscal_year = ? AND snapshot_scope = ?
-               AND (? IS NULL OR snapshot_date <= ?){$scopeSql}",
+             WHERE fiscal_year = ? AND snapshot_scope = ?" . $this->readableGrainSql($scope)
+               . " AND (? IS NULL OR snapshot_date <= ?){$scopeSql}",
             array_merge([$fiscalYear, $scope, $asOfDate, $asOfDate], $scopeParams)
         );
         $date = $row['as_of_date'] ?? null;
 
         return $date === null ? null : (string) $date;
+    }
+
+    /**
+     * Distinct fiscal years that have snapshots in scope, newest first.
+     *
+     * @param list<int>|null $orgIds
+     * @return list<int>
+     */
+    public function availableFiscalYears(?array $orgIds, string $scope = 'org_total'): array
+    {
+        [$scopeSql, $scopeParams] = $this->scopeFilter($orgIds);
+        $rows = Database::query(
+            "SELECT DISTINCT fiscal_year FROM budget_monthly_snapshots
+             WHERE snapshot_scope = ?" . $this->readableGrainSql($scope) . "{$scopeSql}
+             ORDER BY fiscal_year DESC",
+            array_merge([$scope], $scopeParams)
+        );
+
+        return array_map(static fn (array $r): int => (int) $r['fiscal_year'], $rows);
     }
 
     /** @return list<string> */
@@ -165,11 +203,18 @@ class BudgetSnapshotRepository
 
     /**
      * YTD amounts per calendar month: each organization's latest row within
-     * that month, summed across organizations.
+     * that month, carried forward from earlier months, summed across
+     * organizations.
      *
      * fiscal_month is derived in PHP from snapshot_date, so a NULL column
      * (legacy rows) and both drivers agree. Rows whose date cannot be parsed
      * are skipped.
+     *
+     * Carry-forward is what keeps the delta invariant: when one organization
+     * has no row for a month (imports can be partial, and the real documents
+     * skip some periods), its last known YTD still belongs in that month's
+     * stock. Summing only the orgs that happen to have a row makes the next
+     * month's delta swing negative against a smaller base.
      *
      * @param list<int>|null $orgIds
      * @return array<int,array<string,mixed>> keyed by calendar month 1..12
@@ -188,31 +233,52 @@ class BudgetSnapshotRepository
             array_merge([$fiscalYear, $asOfDate, $asOfDate], $scopeParams)
         );
 
-        // Keep each organization's latest row per month, then sum across orgs.
-        $latestPerOrg = [];
+        // Keep each organization's latest row per month.
+        $perOrg = [];
         foreach ($rows as $row) {
             $month = $this->monthOf((string) $row['snapshot_date']);
             if ($month === null) {
                 continue;
             }
             $orgKey = (string) ($row['organization_id'] ?? -1);
-            $current = $latestPerOrg[$month][$orgKey] ?? null;
+            $current = $perOrg[$orgKey][$month] ?? null;
             if ($current === null || (string) $row['snapshot_date'] > (string) $current['snapshot_date']) {
-                $latestPerOrg[$month][$orgKey] = $row;
+                $perOrg[$orgKey][$month] = $row;
             }
         }
 
+        // Fiscal months in Oct..Sep order: index 0 = Oct (month 10).
+        $months = [];
+        foreach ($perOrg as $orgRows) {
+            foreach (array_keys($orgRows) as $month) {
+                $months[$month] = ($month - self::FISCAL_START_MONTH + 12) % 12;
+            }
+        }
+        asort($months);
+
         $series = [];
-        foreach ($latestPerOrg as $month => $orgRows) {
+        foreach ($months as $month => $index) {
             $series[$month] = ['as_of_date' => ''];
             foreach (self::AMOUNT_COLUMNS as $column) {
                 $series[$month][$column] = 0.0;
             }
-            foreach ($orgRows as $row) {
-                foreach (self::AMOUNT_COLUMNS as $column) {
-                    $series[$month][$column] += (float) ($row[$column] ?? 0);
+            foreach ($perOrg as $orgRows) {
+                $latest = null;
+                $latestIndex = -1;
+                foreach ($orgRows as $orgMonth => $row) {
+                    $orgIndex = ($orgMonth - self::FISCAL_START_MONTH + 12) % 12;
+                    if ($orgIndex <= $index && $orgIndex > $latestIndex) {
+                        $latest = $row;
+                        $latestIndex = $orgIndex;
+                    }
                 }
-                $series[$month]['as_of_date'] = max($series[$month]['as_of_date'], (string) $row['snapshot_date']);
+                if ($latest === null) {
+                    continue;
+                }
+                foreach (self::AMOUNT_COLUMNS as $column) {
+                    $series[$month][$column] += (float) ($latest[$column] ?? 0);
+                }
+                $series[$month]['as_of_date'] = max($series[$month]['as_of_date'], (string) $latest['snapshot_date']);
             }
         }
         ksort($series);
@@ -221,12 +287,13 @@ class BudgetSnapshotRepository
     }
 
     /**
-     * Latest activity/expense-item snapshot per grain (activity_item scope).
+     * Every activity_item row for the year (all close-of-period dates) within
+     * scope/asOfDate — the history the quarterly delta splits need.
      *
      * @param array{sql:string,params:array<int,mixed>}|null $scopeFilter
      * @return array<int,array<string,mixed>>
      */
-    public function latestActivityBreakdown(
+    public function activityRows(
         int $fiscalYear,
         ?int $orgId,
         ?array $scopeFilter = null,
@@ -250,14 +317,32 @@ class BudgetSnapshotRepository
             }
         }
 
+        return Database::query($sql, $params);
+    }
+
+    /**
+     * Latest activity/expense-item snapshot per grain (activity_item scope).
+     *
+     * @param array{sql:string,params:array<int,mixed>}|null $scopeFilter
+     * @return array<int,array<string,mixed>>
+     */
+    public function latestActivityBreakdown(
+        int $fiscalYear,
+        ?int $orgId,
+        ?array $scopeFilter = null,
+        ?string $asOfDate = null,
+    ): array {
         $latest = [];
-        foreach (Database::query($sql, $params) as $row) {
+        foreach ($this->activityRows($fiscalYear, $orgId, $scopeFilter, $asOfDate) as $row) {
             // The grouping dims are the read grain; allocation_id is not part
-            // of an activity_item breakdown.
+            // of an activity_item breakdown. project_id joins the grain only
+            // when there is no activity to carry the catalog link: a row whose
+            // activity moved project mid-year must stay ONE grain, or the old
+            // and new rows are summed as if they were two activities.
             $grain = implode('|', [
                 $row['organization_id'] ?? -1,
                 $row['plan_id'] ?? -1,
-                $row['project_id'] ?? -1,
+                $row['activity_id'] === null ? ($row['project_id'] ?? -1) : -1,
                 $row['activity_id'] ?? -1,
                 $row['expense_type_id'] ?? -1,
                 $row['expense_item_id'] ?? -1,

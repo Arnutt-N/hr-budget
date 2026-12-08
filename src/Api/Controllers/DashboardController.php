@@ -28,7 +28,7 @@ final class DashboardController
             $fiscalYear = $this->resolveFiscalYear();
             $scope = $this->resolver->resolve($user);
             $orgIds = $scope['hasAll'] ? null : $scope['orgIds'];
-            ApiResponse::ok($this->service->summary($fiscalYear, $orgIds));
+            ApiResponse::ok($this->service->summary($fiscalYear, $orgIds, $this->resolveSource()));
         } catch (\Throwable $e) {
             error_log("[DashboardController::summary] {$e->getMessage()}");
             ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);
@@ -43,11 +43,17 @@ final class DashboardController
             $fiscalYear = $this->resolveFiscalYear();
             $scope = $this->resolver->resolve($user);
             $orgIds = $scope['hasAll'] ? null : $scope['orgIds'];
-            ApiResponse::ok($this->service->monthlyExpenditure($fiscalYear, $orgIds));
+            ApiResponse::ok($this->service->monthlyExpenditure($fiscalYear, $orgIds, $this->resolveSource()));
         } catch (\Throwable $e) {
             error_log("[DashboardController::chartData] {$e->getMessage()}");
             ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);
         }
+    }
+
+    /** Optional ?source=; only the literal 'tracking' changes the read path. */
+    private function resolveSource(): ?string
+    {
+        return is_string($_GET['source'] ?? null) ? $_GET['source'] : null;
     }
 
     /**

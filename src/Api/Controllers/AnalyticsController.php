@@ -36,7 +36,7 @@ final class AnalyticsController
         }
 
         try {
-            ApiResponse::ok($this->service->comparison($user, $dto->fiscalYear, $dto->dimension));
+            ApiResponse::ok($this->service->comparison($user, $dto->fiscalYear, $dto->dimension, $this->resolveSource()));
         } catch (\Throwable $e) {
             error_log("[AnalyticsController::comparison] {$e->getMessage()}");
             ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);
@@ -55,7 +55,7 @@ final class AnalyticsController
         }
 
         try {
-            ApiResponse::ok($this->service->forecast($user, $dto->fiscalYear));
+            ApiResponse::ok($this->service->forecast($user, $dto->fiscalYear, $this->resolveSource()));
         } catch (\Throwable $e) {
             error_log("[AnalyticsController::forecast] {$e->getMessage()}");
             ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);
@@ -79,5 +79,11 @@ final class AnalyticsController
             error_log("[AnalyticsController::requestVsApproved] {$e->getMessage()}");
             ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);
         }
+    }
+
+    /** Optional ?source=; only the literal 'tracking' changes the read path. */
+    private function resolveSource(): ?string
+    {
+        return is_string($_GET['source'] ?? null) ? $_GET['source'] : null;
     }
 }
