@@ -159,8 +159,12 @@ final class BudgetSnapshotService
         $errors = [];
         $valid = [];
 
+        // One existence query for the whole batch, not one per row.
+        $orgIds = array_map(static fn (array $r): int => (int) ($r['organization_id'] ?? 0), $rows);
+        $knownOrgs = $this->repo->existingOrganizationIds(array_values(array_unique($orgIds)));
+
         foreach (array_values($rows) as $index => $row) {
-            $rowErrors = $this->reconcile($row);
+            $rowErrors = $this->reconcile($row, $knownOrgs);
             if ($rowErrors !== []) {
                 foreach ($rowErrors as $field => $message) {
                     $errors[] = ['index' => $index, 'field' => $field, 'message' => $message];
@@ -234,10 +238,17 @@ final class BudgetSnapshotService
     }
 
     /**
-     * Quarter disbursed = quarter-end YTD - previous quarter-end YTD (Q1 base 0).
-     * This is snapshot-delta semantics, not a sum of month deltas.
+     * Quarter disbursed = last available YTD at/inside the quarter minus the
+     * last available YTD before it (Q1 base 0). Snapshot-delta semantics, not a
+     * sum of month deltas.
      *
-     * @param array<int,array<string,mixed>> $series
+     * The comparison uses the previous AVAILABLE period, not the previous
+     * nominal quarter: the real document skips some quarter-ends (2568 has no
+     * March or June snapshot), and falling back to "same YTD as last quarter"
+     * would report 0 for an empty quarter and dump its whole movement into the
+     * next one.
+     *
+     * @param array<int,array<string,mixed>> $series keyed by calendar month
      * @return list<array{quarter:int,label:string,disbursed:float}>
      */
     private function computeQuarterlyDeltas(array $series): array
@@ -251,8 +262,24 @@ final class BudgetSnapshotService
 
         $out = [];
         $previous = '0.00';
+        $startMonth = self::FISCAL_START_MONTH;
         foreach (self::QUARTER_END_MONTHS as $position => $month) {
-            $ytd = isset($series[$month]) ? $this->scale($series[$month]['disbursed']) : $previous;
+            // Fiscal-month range for this quarter, in Oct..Sep order.
+            $fromOffset = $position * 3;
+            $toOffset = $fromOffset + 2;
+            $latestInQuarter = null;
+            $latestMonth = 0;
+            for ($offset = $fromOffset; $offset <= $toOffset; $offset++) {
+                $calendarMonth = (($startMonth - 1 + $offset) % 12) + 1;
+                if (!isset($series[$calendarMonth])) {
+                    continue;
+                }
+                if ($calendarMonth > $latestMonth || $latestInQuarter === null) {
+                    $latestInQuarter = $this->scale($series[$calendarMonth]['disbursed']);
+                    $latestMonth = $calendarMonth;
+                }
+            }
+            $ytd = $latestInQuarter ?? $previous;
             $out[] = [
                 'quarter' => $position + 1,
                 'label' => $labels[$position + 1],
@@ -266,9 +293,10 @@ final class BudgetSnapshotService
 
     /**
      * @param array<string,mixed> $row
+     * @param array<int,true> $knownOrgs organization ids that exist
      * @return array<string,string> field => Thai message (empty = reconciled)
      */
-    private function reconcile(array $row): array
+    private function reconcile(array $row, array $knownOrgs): array
     {
         $allocatedReceived = $this->scale($row['allocated_received'] ?? '0');
         $transfer = $this->scale($row['transfer'] ?? '0');
@@ -277,6 +305,13 @@ final class BudgetSnapshotService
         $po = $this->scale($row['po_commitment'] ?? '0');
 
         $errors = [];
+
+        // fk_bms_org would otherwise reject the insert at commit time and turn
+        // a bad row into a 500. Reject it as a field error instead.
+        $organizationId = (int) ($row['organization_id'] ?? 0);
+        if ($organizationId <= 0 || !isset($knownOrgs[$organizationId])) {
+            $errors['organization_id'] = 'ไม่พบหน่วยงานนี้ในระบบ';
+        }
 
         $netBudget = bcadd($allocatedReceived, $transfer, self::MONEY_SCALE);
         if (!$this->withinTolerance($netBudget, $this->scale($row['net_budget'] ?? '0'))) {

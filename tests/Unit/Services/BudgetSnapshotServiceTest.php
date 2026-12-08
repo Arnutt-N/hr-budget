@@ -38,6 +38,9 @@ final class BudgetSnapshotServiceTest extends TestCase
                 grain_key TEXT NOT NULL UNIQUE
             )"
         );
+        // Import validation checks the org exists before the FK would fire.
+        $this->pdo->exec('CREATE TABLE organizations (id INTEGER PRIMARY KEY)');
+        $this->pdo->exec('INSERT INTO organizations (id) VALUES (1), (2)');
     }
 
     protected function tearDown(): void
@@ -171,6 +174,49 @@ final class BudgetSnapshotServiceTest extends TestCase
 
         $this->assertSame(1, $result['valid_count']);
         $this->assertSame([], $result['errors']);
+    }
+
+    public function test_quarterly_deltas_use_the_latest_available_quarter_end(): void
+    {
+        // Real 2568 data has no March or June snapshot: the closest earlier
+        // rows are February and May. Quarters must attribute the movement to
+        // the quarter it happened in (previous AVAILABLE period, same rule as
+        // the monthly deltas), never collapse Q2/Q3 to zero and dump everything
+        // into Q4.
+        $this->seed(['snapshot_date' => '2024-10-31', 'disbursed' => 100]);
+        $this->seed(['snapshot_date' => '2024-12-23', 'disbursed' => 200]);
+        $this->seed(['snapshot_date' => '2025-02-24', 'disbursed' => 300]);
+        $this->seed(['snapshot_date' => '2025-05-30', 'disbursed' => 500]);
+        $this->seed(['snapshot_date' => '2025-09-30', 'disbursed' => 900]);
+
+        $series = $this->service()->monthlySeries(2568, null);
+        $quarters = array_column($series['quarterly'], 'disbursed');
+
+        $this->assertSame([200.0, 100.0, 200.0, 400.0], $quarters);
+        $this->assertSame(900.0, array_sum($quarters));
+        $this->assertSame(900.0, array_sum($series['deltas']));
+    }
+
+    public function test_import_rejects_an_unknown_organization_before_writing(): void
+    {
+        // MySQL enforces fk_bms_org, so an unknown org id used to surface as a
+        // raw constraint error (HTTP 500) instead of a field-level validation
+        // failure. The reconciliation now checks existence first.
+        $result = $this->service()->import([[
+            'organization_id' => 999, 'fiscal_year' => 2568, 'snapshot_scope' => 'org_total',
+            'snapshot_date' => '2025-09-30', 'fiscal_month' => 9,
+            'plan_id' => null, 'project_id' => null, 'activity_id' => null,
+            'expense_type_id' => null, 'expense_item_id' => null,
+            'allocated_pba' => '0', 'allocated_received' => '100.00', 'transfer' => '0',
+            'disbursed' => '20.00', 'pending' => '0', 'po_commitment' => '0',
+            'remaining' => '80.00', 'net_budget' => '100.00',
+            'grain_key' => \App\Repositories\BudgetSnapshotRepository::grainKey(2568, 'org_total', 999, '2025-09-30'),
+        ]], false);
+
+        $this->assertSame(0, $result['valid_count']);
+        $this->assertSame(0, $result['inserted']);
+        $this->assertSame('organization_id', $result['errors'][0]['field']);
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM budget_monthly_snapshots')->fetchColumn());
     }
 
     public function test_dry_run_writes_nothing_and_real_run_reports_counts(): void

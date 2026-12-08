@@ -365,6 +365,34 @@ class BudgetSnapshotRepository
         return $found;
     }
 
+    /**
+     * Which of the given org ids exist, as an id => true map (one query).
+     *
+     * @param list<int> $organizationIds
+     * @return array<int,true>
+     */
+    public function existingOrganizationIds(array $organizationIds): array
+    {
+        $organizationIds = array_values(array_filter(
+            array_map('intval', $organizationIds),
+            static fn (int $id): bool => $id > 0
+        ));
+        if ($organizationIds === []) {
+            return [];
+        }
+        $placeholders = implode(',', array_fill(0, count($organizationIds), '?'));
+        $rows = Database::query(
+            "SELECT id FROM organizations WHERE id IN ({$placeholders})",
+            $organizationIds
+        );
+        $found = [];
+        foreach ($rows as $row) {
+            $found[(int) $row['id']] = true;
+        }
+
+        return $found;
+    }
+
     /** Select fragment for the amount columns, aliased as plain names. */
     private function amountSelect(): string
     {
