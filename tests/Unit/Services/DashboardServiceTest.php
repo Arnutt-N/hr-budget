@@ -10,6 +10,8 @@ use App\Services\DashboardService;
 
 class DashboardServiceTest extends TestCase
 {
+    use BudgetSnapshotFixture;
+
     private \PDO $pdo;
 
     protected function setUp(): void
@@ -17,6 +19,8 @@ class DashboardServiceTest extends TestCase
         $this->pdo = new \PDO('sqlite::memory:');
         $this->pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
         Database::setInstance($this->pdo);
+
+        $this->createBudgetMonthlySnapshotsTable($this->pdo);
 
         $this->pdo->exec("
             CREATE TABLE budget_trackings (
@@ -169,5 +173,55 @@ class DashboardServiceTest extends TestCase
         $chart = $service->monthlyExpenditure(2569, [1]);
         $this->assertSame(0, $chart['unclassified_count']);
         $this->assertSame(0.0, $chart['unclassified_amount']);
+    }
+
+    /** @test */
+    public function summary_reads_the_latest_snapshot_not_the_twelve_month_sum(): void
+    {
+        $this->seedSnapshotYear($this->pdo);
+
+        $summary = (new DashboardService())->summary(2568);
+
+        // September YTD only: 120, not 10+20+...+120 and not 12 × budget.
+        $this->assertSame(120.0, $summary['disbursed']);
+        $this->assertSame(1000.0, $summary['total_budget']);
+        $this->assertSame(900.0, $summary['allocated_pba']);
+        $this->assertSame(1000.0, $summary['allocated_received']);
+        $this->assertSame('snapshot', $summary['data_source']);
+        $this->assertSame('2025-09-30', $summary['as_of_date']);
+    }
+
+    /** @test */
+    public function monthly_expenditure_returns_deltas_and_cumulative_from_snapshots(): void
+    {
+        $this->seedSnapshotYear($this->pdo);
+
+        $chart = (new DashboardService())->monthlyExpenditure(2568);
+
+        $this->assertSame(120.0, array_sum($chart['data']));
+        $this->assertSame(10.0, $chart['data'][0]);
+        $this->assertSame(120.0, $chart['cumulative_data'][11]);
+        $this->assertSame('snapshot', $chart['data_source']);
+        $this->assertSame('2025-09-30', $chart['as_of_date']);
+        $this->assertSame(0.0, $chart['unclassified_amount']);
+        $this->assertSame(0, $chart['unclassified_count']);
+    }
+
+    /** @test */
+    public function source_tracking_forces_the_tracking_path(): void
+    {
+        $this->seedSnapshotYear($this->pdo);
+        $this->seedTracking(2568, 500.0, 0.0, 55.0, 0.0, 0.0);
+
+        $summary = (new DashboardService())->summary(2568, null, 'tracking');
+        $this->assertSame('tracking', $summary['data_source']);
+        $this->assertNull($summary['as_of_date']);
+        $this->assertSame(500.0, $summary['allocated']);
+        $this->assertSame(55.0, $summary['disbursed']);
+
+        $chart = (new DashboardService())->monthlyExpenditure(2568, null, 'tracking');
+        $this->assertSame('tracking', $chart['data_source']);
+        $this->assertNull($chart['as_of_date']);
+        $this->assertSame(55.0, array_sum($chart['data']) + $chart['unclassified_amount']);
     }
 }

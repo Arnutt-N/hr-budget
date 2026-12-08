@@ -18,12 +18,16 @@ use App\Services\AnalyticsService;
  */
 class AnalyticsServiceTest extends RbacSqliteTestCase
 {
+    use BudgetSnapshotFixture;
+
     private AnalyticsService $service;
 
     protected function setUp(): void
     {
         parent::setUp();
         $this->service = new AnalyticsService();
+
+        $this->createBudgetMonthlySnapshotsTable($this->pdo);
 
         $this->pdo->exec(
             "CREATE TABLE budget_trackings (
@@ -101,6 +105,9 @@ class AnalyticsServiceTest extends RbacSqliteTestCase
         $this->assertSame(100.0, $byYear[2569]['disbursed']);
         $this->assertSame(200.0, $byYear[2570]['budget']);
         $this->assertSame(10.0, $byYear[2570]['disbursed']);
+        $this->assertSame('tracking', $byYear[2569]['data_source']);
+        $this->assertNull($byYear[2569]['as_of_date']);
+        $this->assertSame('tracking', $result['data_source']);
     }
 
     /** @test */
@@ -148,6 +155,63 @@ class AnalyticsServiceTest extends RbacSqliteTestCase
     }
 
     // ---------------------------------------------------------------------
+    // Snapshot source (cumulative YTD)
+    // ---------------------------------------------------------------------
+
+    /** @test */
+    public function comparison_year_uses_the_latest_snapshot_not_the_month_sum(): void
+    {
+        $this->seedSnapshotYear($this->pdo);
+
+        $result = $this->service->comparison($this->makeAdmin(), 2568, 'year');
+
+        $byYear = [];
+        foreach ($result['rows'] as $row) {
+            $byYear[$row['fiscal_year']] = $row;
+        }
+        $this->assertSame(1000.0, $byYear[2568]['budget']); // September net, not 12 × 1000
+        $this->assertSame(120.0, $byYear[2568]['disbursed']);
+        $this->assertSame('snapshot', $byYear[2568]['data_source']);
+        $this->assertSame('2025-09-30', $byYear[2568]['as_of_date']);
+        $this->assertSame('snapshot', $result['data_source']);
+        $this->assertSame('2025-09-30', $result['as_of_date']);
+    }
+
+    /** @test */
+    public function comparison_quarter_uses_quarter_end_stock_and_deltas(): void
+    {
+        $this->seedSnapshotYear($this->pdo);
+
+        $result = $this->service->comparison($this->makeAdmin(), 2568, 'quarter');
+
+        $this->assertCount(4, $result['rows']);
+        $this->assertSame(120.0, array_sum(array_column($result['rows'], 'disbursed')));
+        foreach ($result['rows'] as $row) {
+            // Budget is the net stock at the quarter's last snapshot, not a sum.
+            $this->assertSame(1000.0, $row['budget']);
+        }
+        $this->assertSame(30.0, $result['rows'][0]['disbursed']);
+        $this->assertSame('snapshot', $result['data_source']);
+        $this->assertSame('2025-09-30', $result['as_of_date']);
+    }
+
+    /** @test */
+    public function comparison_month_uses_monthly_deltas_and_budget_stock(): void
+    {
+        $this->seedSnapshotYear($this->pdo);
+
+        $result = $this->service->comparison($this->makeAdmin(), 2568, 'month');
+
+        $this->assertCount(12, $result['rows']);
+        $this->assertSame(120.0, array_sum(array_column($result['rows'], 'disbursed')));
+        $this->assertSame(10.0, $result['rows'][0]['disbursed']);
+        foreach ($result['rows'] as $row) {
+            $this->assertSame(1000.0, $row['budget']);
+        }
+        $this->assertSame('snapshot', $result['data_source']);
+    }
+
+    // ---------------------------------------------------------------------
     // Forecast
     // ---------------------------------------------------------------------
 
@@ -180,6 +244,22 @@ class AnalyticsServiceTest extends RbacSqliteTestCase
         $this->assertSame(100.0, $result['actual_cumulative'][0]);
         $this->assertSame(150.0, $result['actual_cumulative'][1]);
         $this->assertSame(150.0, $result['actual_cumulative'][11]);
+        $this->assertSame('tracking', $result['data_source']);
+        $this->assertNull($result['as_of_date']);
+    }
+
+    /** @test */
+    public function forecast_uses_snapshot_stock_and_the_cumulative_series(): void
+    {
+        $this->seedSnapshotYear($this->pdo);
+
+        $result = $this->service->forecast($this->makeAdmin(), 2568);
+
+        $this->assertSame(1000.0, $result['total_allocated']);
+        $this->assertSame(120.0, array_sum($result['actual_monthly']));
+        $this->assertSame(120.0, $result['actual_cumulative'][11]);
+        $this->assertSame('snapshot', $result['data_source']);
+        $this->assertSame('2025-09-30', $result['as_of_date']);
     }
 
     /** @test */

@@ -15,6 +15,8 @@ use PHPUnit\Framework\TestCase;
  */
 final class BudgetExecutionServiceTest extends TestCase
 {
+    use BudgetSnapshotFixture;
+
     private \PDO $pdo;
 
     protected function setUp(): void
@@ -23,6 +25,7 @@ final class BudgetExecutionServiceTest extends TestCase
         $this->pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
         Database::setInstance($this->pdo);
 
+        $this->createBudgetMonthlySnapshotsTable($this->pdo);
         $this->pdo->exec("CREATE TABLE organizations (id INTEGER PRIMARY KEY, name_th TEXT, parent_id INTEGER)");
         $this->pdo->exec("CREATE TABLE projects (id INTEGER PRIMARY KEY, name_th TEXT)");
         $this->pdo->exec("CREATE TABLE activities (id INTEGER PRIMARY KEY, project_id INTEGER, name_th TEXT)");
@@ -94,6 +97,30 @@ final class BudgetExecutionServiceTest extends TestCase
             (2, 2, 2000, 0,   500, 0,  0),
             (3, 3, 800,  0,   300, 20, 10),
             (4, 4, 999,  0,   111, 0,  0)");
+    }
+
+    /**
+     * Four activity_item quarter-end snapshots for org 1 / activity 1,
+     * cumulative disbursed 100 → 250 → 400 → 500 (fy 2570, no trackings).
+     */
+    private function seedActivitySnapshots(): void
+    {
+        $ytd = ['2026-12-31' => 100, '2027-03-31' => 250, '2027-06-30' => 400, '2027-09-30' => 500];
+        foreach ($ytd as $date => $disbursed) {
+            $this->seedSnapshot($this->pdo, [
+                'organization_id' => 1,
+                'fiscal_year' => 2570,
+                'snapshot_scope' => 'activity_item',
+                'snapshot_date' => $date,
+                'fiscal_month' => (int) substr($date, 5, 2),
+                'project_id' => 1,
+                'activity_id' => 1,
+                'allocated_pba' => 900,
+                'allocated_received' => 1000,
+                'disbursed' => $disbursed,
+                'remaining' => 1000 - $disbursed,
+            ]);
+        }
     }
 
     /** @test */
@@ -307,6 +334,94 @@ final class BudgetExecutionServiceTest extends TestCase
         $this->assertSame('โครงการพัฒนาบุคลากร', $rows[0]['project_name']);
         $this->assertSame(1000.0, $rows[0]['allocated']);
         $this->assertArrayHasKey('used_percent', $rows[0]);
+    }
+
+    // ---- Snapshot source (cumulative YTD) ----
+
+    /** @test */
+    public function activity_item_snapshots_build_the_same_report_shape(): void
+    {
+        $this->seedActivitySnapshots();
+
+        $report = $this->service()->report(2570, null);
+
+        $this->assertSame('snapshot', $report['data_source']);
+        $this->assertSame('2027-09-30', $report['as_of_date']);
+
+        $stats = $report['stats'];
+        $this->assertSame(1000.0, $stats['allocated']);
+        $this->assertSame(1000.0, $stats['total_budget']);
+        $this->assertSame(500.0, $stats['disbursed']); // latest YTD, not the 4-row sum
+        $this->assertSame(500.0, $stats['remaining']);
+        $this->assertSame(50.0, $stats['used_percent']);
+        $this->assertSame(900.0, $stats['allocated_pba']);
+
+        $this->assertCount(1, $report['projects']);
+        $project = $report['projects'][0];
+        $this->assertSame('โครงการพัฒนาบุคลากร', $project['project_name']);
+        $this->assertSame(100.0, $project['q1']);
+        $this->assertSame(150.0, $project['q2']);
+        $this->assertSame(150.0, $project['q3']);
+        $this->assertSame(100.0, $project['q4']);
+        $this->assertSame(['กองการเจ้าหน้าที่'], $report['org_chart']['labels']);
+
+        $this->assertCount(1, $project['activities']);
+        $activity = $project['activities'][0];
+        $this->assertSame('อบรม', $activity['activity_name']);
+        $this->assertSame('กองการเจ้าหน้าที่', $activity['org_name']);
+        $this->assertSame(500.0, $activity['disbursed']);
+        $this->assertSame(900.0, $activity['allocated_pba']);
+        $this->assertSame('2027-09-30', $activity['as_of_date']);
+    }
+
+    /** @test */
+    public function snapshot_year_exports_allocated_pba_and_as_of_date(): void
+    {
+        $this->seedActivitySnapshots();
+
+        $rows = $this->service()->exportRows(2570, null);
+
+        $this->assertCount(1, $rows);
+        $this->assertSame(900.0, $rows[0]['allocated_pba']);
+        $this->assertSame('2027-09-30', $rows[0]['as_of_date']);
+        $this->assertSame(500.0, $rows[0]['disbursed']);
+    }
+
+    /** @test */
+    public function tracking_year_report_keeps_the_tracking_source(): void
+    {
+        $report = $this->service()->report(2569, null);
+
+        $this->assertSame('tracking', $report['data_source']);
+        $this->assertNull($report['as_of_date']);
+        $this->assertSame(0.0, $report['stats']['allocated_pba']);
+        $this->assertNull($report['projects'][0]['activities'][0]['allocated_pba']);
+        $this->assertNull($report['projects'][0]['activities'][0]['as_of_date']);
+
+        $rows = $this->service()->exportRows(2569, null);
+        $this->assertSame('', $rows[0]['allocated_pba']);
+        $this->assertSame('', $rows[0]['as_of_date']);
+    }
+
+    /** @test */
+    public function source_tracking_forces_the_tracking_path_over_snapshots(): void
+    {
+        $this->seedActivitySnapshots();
+
+        $report = $this->service()->report(2570, null, null, 'tracking');
+
+        $this->assertSame('tracking', $report['data_source']);
+        $this->assertSame([], $report['projects']); // no trackings for fy 2570
+    }
+
+    /** @test */
+    public function available_years_include_snapshot_years(): void
+    {
+        $this->seedActivitySnapshots();
+
+        $years = array_map(static fn ($r) => (int) $r['fiscal_year'], $this->service()->availableYears());
+
+        $this->assertSame([2570, 2569, 2568], $years);
     }
 
     // ---- RBAC org scoping (H2) — $user = null stays unrestricted (above) ----
