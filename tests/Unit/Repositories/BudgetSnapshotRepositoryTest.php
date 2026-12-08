@@ -113,6 +113,18 @@ final class BudgetSnapshotRepositoryTest extends TestCase
         $this->assertSame('2025-01-31', $summary['as_of_date']);
     }
 
+    public function test_latest_org_summary_qualifies_the_org_scope_column(): void
+    {
+        // The joined subquery also carries organization_id; an unqualified
+        // fragment is ambiguous in MySQL when orgIds is a non-empty list.
+        $this->seed(['organization_id' => 1, 'snapshot_date' => '2025-09-30', 'disbursed' => 10]);
+        $this->seed(['organization_id' => 2, 'snapshot_date' => '2025-09-30', 'disbursed' => 900]);
+
+        $summary = $this->repo->latestOrgSummary(2568, [1]);
+
+        $this->assertSame(10.0, $summary['disbursed']);
+    }
+
     public function test_empty_org_ids_deny_all(): void
     {
         $this->seed(['organization_id' => 1, 'disbursed' => 900]);

@@ -111,13 +111,16 @@ class BudgetSnapshotRepository
     public function latestOrgSummary(int $fiscalYear, ?array $orgIds, ?string $asOfDate = null): array
     {
         [$scopeSql, $scopeParams] = $this->scopeFilter($orgIds);
+        // The joined subquery also carries organization_id, so the outer
+        // fragment must be qualified or the column is ambiguous.
+        [$outerScopeSql, $outerScopeParams] = $this->scopeFilter($orgIds, 's.organization_id');
         $bounded = "fiscal_year = ? AND snapshot_scope = 'org_total'
                     AND (? IS NULL OR snapshot_date <= ?)";
         $params = array_merge(
             [$fiscalYear, $asOfDate, $asOfDate],
             $scopeParams,
             [$fiscalYear, $asOfDate, $asOfDate],
-            $scopeParams
+            $outerScopeParams
         );
 
         $row = Database::queryOne(
@@ -139,7 +142,7 @@ class BudgetSnapshotRepository
              ) latest
                ON latest.organization_id = s.organization_id
               AND latest.max_date = s.snapshot_date
-             WHERE s.{$bounded}{$scopeSql}",
+             WHERE s.{$bounded}{$outerScopeSql}",
             $params
         ) ?? [];
 
@@ -381,11 +384,12 @@ class BudgetSnapshotRepository
 
     /**
      * Mirrors DashboardService::scopeFilter: null = no filter, [] = deny all.
+     * The column is qualified where a joined subquery shares the name.
      *
      * @param list<int>|null $orgIds
      * @return array{string, list<int>}
      */
-    private function scopeFilter(?array $orgIds): array
+    private function scopeFilter(?array $orgIds, string $column = 'organization_id'): array
     {
         if ($orgIds === null) {
             return ['', []];
@@ -395,7 +399,7 @@ class BudgetSnapshotRepository
         }
 
         return [
-            ' AND organization_id IN (' . implode(',', array_fill(0, count($orgIds), '?')) . ')',
+            ' AND ' . $column . ' IN (' . implode(',', array_fill(0, count($orgIds), '?')) . ')',
             array_map('intval', $orgIds),
         ];
     }
