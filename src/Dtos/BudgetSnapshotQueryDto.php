@@ -10,21 +10,20 @@ namespace App\Dtos;
  * Thai-message map.
  *
  * The org scope is NOT taken from here; it comes from AccessScopeResolver so a
- * client cannot widen its own visibility. `scope` is whitelisted because it
- * reaches a SQL predicate.
+ * client cannot widen its own visibility.
+ *
+ * ponytail: no `scope`/`org_id` yet. /latest always serves the org_total grain,
+ * and a validated-but-inert input is a false affordance. Add them together with
+ * the activity_item read that consumes them (PR 1B breakdown reads).
  */
 final class BudgetSnapshotQueryDto
 {
-    public const VALID_SCOPES = ['org_total', 'activity_item'];
-
     private const FY_MIN = 2500;
     private const FY_MAX = 2600;
 
     public function __construct(
         public readonly int $fiscalYear,
         public readonly ?string $asOfDate = null,
-        public readonly string $scope = 'org_total',
-        public readonly ?int $orgId = null,
     ) {}
 
     /** @param array{current?: int}|null $fiscalYearConfig */
@@ -44,18 +43,7 @@ final class BudgetSnapshotQueryDto
             $asOfDate = null;
         }
 
-        $scope = trim((string) ($_GET['scope'] ?? 'org_total'));
-        if ($scope === '') {
-            $scope = 'org_total';
-        }
-
-        $orgId = null;
-        $orgParam = $_GET['org_id'] ?? null;
-        if ($orgParam !== null && ctype_digit((string) $orgParam) && (int) $orgParam > 0) {
-            $orgId = (int) $orgParam;
-        }
-
-        return new self(fiscalYear: $fiscalYear, asOfDate: $asOfDate, scope: $scope, orgId: $orgId);
+        return new self(fiscalYear: $fiscalYear, asOfDate: $asOfDate);
     }
 
     /** @return array<string,string> */
@@ -69,10 +57,6 @@ final class BudgetSnapshotQueryDto
 
         if ($this->asOfDate !== null && !$this->isValidDate($this->asOfDate)) {
             $errors['as_of_date'] = 'รูปแบบวันที่ต้องเป็น YYYY-MM-DD';
-        }
-
-        if (!in_array($this->scope, self::VALID_SCOPES, true)) {
-            $errors['scope'] = 'ระดับข้อมูลไม่ถูกต้อง';
         }
 
         return $errors;

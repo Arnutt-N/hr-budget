@@ -161,16 +161,27 @@ final class ImportBudgetSnapshotDto
             $errors['snapshot_date'] = 'รูปแบบวันที่ต้องเป็น YYYY-MM-DD';
         }
 
+        // Columns that are inherently signed in the source PDF: a transfer can
+        // be a negative movement and remaining goes negative when spending
+        // exceeds the net budget (ก.ย. 68: transfer -2,905,649.94, remaining
+        // -3,992,461.02). The rest are stocks that cannot be negative.
+        $signedFields = ['transfer', 'net_budget', 'remaining'];
+
         foreach ([
             'allocated_pba', 'allocated_received', 'transfer', 'disbursed',
             'pending', 'po_commitment', 'remaining', 'net_budget',
         ] as $field) {
             $value = (string) $row[$field];
-            if (preg_match('/^\d+(\.\d{1,2})?$/', $value) !== 1 || bccomp($value, '0', 2) < 0) {
-                $errors[$field] = 'ยอดต้องเป็นตัวเลขที่ไม่ติดลบ';
+            $pattern = in_array($field, $signedFields, true)
+                ? '/^-?\d+(\.\d{1,2})?$/'
+                : '/^\d+(\.\d{1,2})?$/';
+            if (preg_match($pattern, $value) !== 1) {
+                $errors[$field] = in_array($field, $signedFields, true)
+                    ? 'ยอดต้องเป็นตัวเลข'
+                    : 'ยอดต้องเป็นตัวเลขที่ไม่ติดลบ';
                 continue;
             }
-            if (strlen(explode('.', $value, 2)[0]) > self::MAX_INTEGER_DIGITS) {
+            if (strlen(explode('.', ltrim($value, '-'), 2)[0]) > self::MAX_INTEGER_DIGITS) {
                 $errors[$field] = 'ยอดมีจำนวนหลักมากเกินกว่าที่ระบบรองรับ';
             }
         }

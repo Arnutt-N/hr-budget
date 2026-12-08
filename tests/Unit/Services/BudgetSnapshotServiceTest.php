@@ -152,6 +152,27 @@ final class BudgetSnapshotServiceTest extends TestCase
         $this->assertStringContainsString('คงเหลือ', $bad['errors'][0]['message']);
     }
 
+    public function test_import_reconciles_a_real_signed_reference_row(): void
+    {
+        // งวด ก.ย. 68, กองบริหารทรัพยากรบุคคล (PRP-1 §6 acceptance figures):
+        // a negative transfer and a negative remaining must reconcile, not be
+        // rejected, or the import of the source document can never succeed.
+        $result = $this->service()->import([[
+            'organization_id' => 1, 'fiscal_year' => 2568, 'snapshot_scope' => 'org_total',
+            'snapshot_date' => '2025-09-30', 'fiscal_month' => 9,
+            'plan_id' => null, 'project_id' => null, 'activity_id' => null,
+            'expense_type_id' => null, 'expense_item_id' => null,
+            'allocated_pba' => '246684200.00', 'allocated_received' => '246684200.00',
+            'transfer' => '-2905649.94', 'disbursed' => '247771011.08',
+            'pending' => '0', 'po_commitment' => '0',
+            'remaining' => '-3992461.02', 'net_budget' => '243778550.06',
+            'grain_key' => \App\Repositories\BudgetSnapshotRepository::grainKey(2568, 'org_total', 1, '2025-09-30'),
+        ]], true);
+
+        $this->assertSame(1, $result['valid_count']);
+        $this->assertSame([], $result['errors']);
+    }
+
     public function test_dry_run_writes_nothing_and_real_run_reports_counts(): void
     {
         $row = [
