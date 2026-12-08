@@ -215,11 +215,13 @@ const detailSeeded = computed(
 )
 
 // Seed the amounts map from a loaded detail. Returns false when the detail
-// belongs to a different record (caller waits for the watcher instead).
-// Guards on the record id, so a repeated call for the same record is a no-op
-// and an in-flight edit is never overwritten.
+// belongs to a different record than the one currently selected (caller waits
+// for the watcher instead). Guards on the record id, so a repeated call for
+// the same record is a no-op and an in-flight edit is never overwritten. A
+// detail for another record must never replace the active draft (F7).
 function seedFromDetail(detail: DisbursementRecordDetail | undefined): boolean {
   if (!detail || !expenseTree.value) return false
+  if (detail.record.id !== recordId.value) return false
   if (seededRecordId.value === detail.record.id) return true
   seededRecordId.value = detail.record.id
   seededRevision.value = detail.record.revision ?? 0
@@ -243,8 +245,10 @@ function seedFromDetail(detail: DisbursementRecordDetail | undefined): boolean {
 
 // Once the tree + record detail are both loaded, seed the amounts map for
 // every active item, prefilling from existing trackings. Re-seeds per record.
+// recordId is part of the source so a record selection made after its detail
+// was already cached still seeds (the detail object reference is unchanged).
 watch(
-  [expenseTree, recordDetail],
+  [expenseTree, recordDetail, recordId],
   ([tree, detail]) => {
     if (!tree || !detail) return
     seedFromDetail(detail)
@@ -591,8 +595,10 @@ const AMOUNT_FIELDS: { key: keyof Omit<SaveTrackingItem, 'expense_item_id'>; lab
         <p class="text-sm text-dark-muted">กิจกรรม: {{ selectedActivityName }}</p>
         <div v-if="recordLoading" class="py-6 text-center text-dark-muted">กำลังโหลดข้อมูล...</div>
         <!-- A failed detail fetch must NOT render an editable zero-table over an
-             existing record — that would invite overwriting saved amounts. -->
-        <QueryErrorState v-else-if="recordFailed" :error="recordError" />
+             existing record — that would invite overwriting saved amounts.
+             Retry keeps the seeded draft; a retry that lands reseeds through
+             the watcher and stays subject to the revision check (F6). -->
+        <QueryErrorState v-else-if="recordFailed" :error="recordError" :retry="() => refetchRecord()" />
         <!-- A failed structure read would render an empty amount table (M7). -->
         <QueryErrorState
           v-else-if="expenseFailed"
@@ -670,6 +676,10 @@ const AMOUNT_FIELDS: { key: keyof Omit<SaveTrackingItem, 'expense_item_id'>; lab
       <!-- STEP 4 -->
       <section v-else class="space-y-4">
         <h2 class="text-lg font-semibold text-white">ขั้นที่ 4 – สรุปและบันทึก</h2>
+        <!-- A background refetch that fails must not leave Save disabled with
+             the error panel only on the previous step: expose the same retry
+             here (F6). -->
+        <QueryErrorState v-if="recordFailed" :error="recordError" :retry="() => refetchRecord()" />
         <dl class="grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
           <div>
             <dt class="text-dark-muted">หน่วยงาน</dt>

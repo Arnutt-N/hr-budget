@@ -478,13 +478,22 @@ final class BudgetRequestService
     /**
      * Notify the approvers eligible at the request's first level. Recipients
      * come from the same role+scope rule the chain enforces, not the legacy
-     * org-bound `approvers` table (M3).
+     * org-bound `approvers` table (M3). The submit is already committed here,
+     * so a lookup or one delivery failure must not end the loop for the rest
+     * (F4).
      */
     private function dispatchSubmitNotifications(int $requestId, array $request, int $firstLevel): void
     {
-        $orgId = isset($request['org_id']) ? (int) $request['org_id'] : null;
+        $orgId = isset($request['org_id']) && $request['org_id'] !== null ? (int) $request['org_id'] : null;
         try {
-            foreach ($this->approvalChain->eligibleApproversAt($firstLevel, $orgId) as $userId) {
+            $userIds = $this->approvalChain->eligibleApproversAt($firstLevel, $orgId);
+        } catch (\Throwable $e) {
+            error_log("[BudgetRequestService::dispatchSubmitNotifications] recipient lookup: {$e->getMessage()}");
+
+            return;
+        }
+        foreach ($userIds as $userId) {
+            try {
                 $this->notificationService->notify(
                     $userId,
                     'approval_request',
@@ -492,9 +501,9 @@ final class BudgetRequestService
                     $request['request_title'],
                     "/requests/{$requestId}"
                 );
+            } catch (\Throwable $e) {
+                error_log("[BudgetRequestService::dispatchSubmitNotifications] {$e->getMessage()}");
             }
-        } catch (\Throwable $e) {
-            error_log("[BudgetRequestService::dispatchSubmitNotifications] {$e->getMessage()}");
         }
     }
 

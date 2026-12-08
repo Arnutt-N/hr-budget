@@ -6,6 +6,7 @@ namespace Tests\Unit\Services;
 use App\Core\Database;
 use App\Repositories\ApprovalChainRepository;
 use App\Services\ApprovalChainService;
+use App\Services\NotificationService;
 
 /**
  * Multi-step approval chain: advancement, finalization, rejection, and the
@@ -338,5 +339,51 @@ class ApprovalChainServiceTest extends ApprovalSqliteTestCase
             [$departmentApprover['id']]
         );
         $this->assertNotNull($note, 'the next level must be notified when the chain advances (M3)');
+    }
+
+    /**
+     * @test
+     * F4: the decision commits first, so one recipient's delivery failure must
+     * not fail the request nor stop the other recipients' notifications, and
+     * the committed advance stays visible.
+     */
+    public function one_recipient_failure_does_not_fail_or_stop_the_advance(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $req = $this->makeRequest($org, 'pending', 1);
+        $first = $this->approver('approver_department', $org);
+        $second = $this->approver('approver_department', $org);
+        $repo = new StubFailingNotificationRepository([$first['id']]);
+        $service = new ApprovalChainService(notifications: new NotificationService($repo));
+
+        $res = $service->act($this->approver('approver_division', $org), $req, 'approve', null);
+
+        $this->assertTrue($res['ok'], 'a delivery failure must not turn a committed advance into a failure');
+        $this->assertSame(2, $res['level']);
+        $this->assertSame(2, (int) Database::queryOne('SELECT current_level FROM budget_requests WHERE id = ?', [$req])['current_level']);
+        $this->assertContains($second['id'], $repo->delivered, 'the other recipient still gets notified');
+    }
+
+    /**
+     * @test
+     * F4: recipient lookup runs outside the commit boundary; when it throws,
+     * the decision is still committed and the call still reports success.
+     */
+    public function recipient_lookup_failure_after_commit_does_not_fail_the_advance(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $req = $this->makeRequest($org, 'pending', 1);
+        $repo = new class extends ApprovalChainRepository {
+            public function grantsForRoleCode(string $roleCode): array
+            {
+                throw new \RuntimeException('recipient lookup failed');
+            }
+        };
+        $service = new ApprovalChainService(repo: $repo);
+
+        $res = $service->act($this->approver('approver_division', $org), $req, 'approve', null);
+
+        $this->assertTrue($res['ok'], 'a lookup failure after commit must not fail the advance');
+        $this->assertSame(2, (int) Database::queryOne('SELECT current_level FROM budget_requests WHERE id = ?', [$req])['current_level']);
     }
 }

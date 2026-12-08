@@ -54,6 +54,8 @@ vi.mock('@/queries/useFiscalYears', () => ({
 const saveRecord = vi.fn()
 const recordDetail = ref<unknown>(undefined)
 const refetchRecord = vi.fn()
+const recordFailed = ref(false)
+const recordError = ref<unknown>(null)
 const createRecord = vi.fn()
 const activities = ref<unknown[]>([])
 // One active leaf item so seeding has something to prefill (A2/A3 tests).
@@ -83,8 +85,8 @@ vi.mock('@/queries/useDisbursements', () => ({
   useDisbursementRecord: () => ({
     data: recordDetail,
     isLoading: ref(false),
-    isError: ref(false),
-    error: ref(null),
+    isError: computed(() => recordFailed.value),
+    error: recordError,
     refetch: refetchRecord,
   }),
   useExpenseStructure: () => ({ data: expenseTree }),
@@ -137,6 +139,9 @@ describe('DisbursementWizardPage organization selection', () => {
     organizationsError.value = null
     creatingSession.value = false
     createSession.mockResolvedValue({ id: 303 })
+    recordFailed.value = false
+    recordError.value = null
+    recordDetail.value = undefined
   })
 
   afterEach(() => wrapper?.unmount())
@@ -302,7 +307,8 @@ describe('DisbursementWizardPage organization selection', () => {
     expect(wizard.amounts[7]?.allocated).toBe('120')
   })
 
-  test('a failed latest-reload keeps the conflict alert and the draft (A3)', async () => {    recordDetail.value = {
+  test('a failed latest-reload keeps the conflict alert and the draft (A3)', async () => {
+    recordDetail.value = {
       record: { id: 42, session_id: 1, activity_id: 100, status: 'draft', revision: 3 },
       session: { id: 1, organization_id: 1, fiscal_year: FISCAL_YEAR, record_month: MONTH, record_date: '', created_by: null, created_at: '', updated_at: '' },
       activity: null,
@@ -381,5 +387,52 @@ describe('DisbursementWizardPage organization selection', () => {
       id: 42,
       body: { revision: 3, items: [expect.objectContaining({ expense_item_id: 7, allocated: '5' })] },
     })
+  })
+
+  /** F7: a detail for another record must never seed or replace the active draft. */
+  test('a detail for a different record is never seeded into the active draft', async () => {
+    // Active record is 11; the cached detail belongs to record 12.
+    recordDetail.value = {
+      record: { id: 12, session_id: 1, activity_id: 100, status: 'draft', revision: 9 },
+      session: { id: 1, organization_id: 1, fiscal_year: FISCAL_YEAR, record_month: MONTH, record_date: '', created_by: null, created_at: '', updated_at: '' },
+      activity: null,
+      trackings: { 7: { expense_item_id: 7, allocated: '777', transfer: '0', disbursed: '0', pending: '0', po: '0', remaining: '777' } },
+    }
+    activities.value = [{ activity_id: 100, code: 'AC-1', name_th: 'กิจกรรม', record_id: 11, record_status: 'draft' }]
+    // Step 2 creates record 11 while the cached detail still describes 12.
+    createRecord.mockResolvedValue({ id: 11, session_id: 1, activity_id: 100, status: 'draft', revision: 1, created_at: '', updated_at: '' })
+
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    wrapper = mount(DisbursementWizardPage, { global: { plugins: [pinia], stubs: { Select: true, Message: true } } })
+    const wizard = useDisbursementWizard()
+    wizard.setSession({ id: 1, organization_id: 1, fiscal_year: FISCAL_YEAR, record_month: MONTH, record_date: '', created_by: null, created_at: '', updated_at: '' })
+    wizard.goToStep(2)
+    await nextTick()
+    wrapper.get<HTMLInputElement>('input[type="radio"][name="activity"]').setValue(true)
+    await nextTick()
+    await wrapper.findAll('button').find((b) => b.text() === 'ถัดไป')!.trigger('click')
+    await nextTick()
+
+    // The 12 detail must not have seeded 777 into the record-11 draft.
+    expect(wizard.amounts[7]?.allocated ?? '0').toBe('0')
+  })
+
+  /** F6: a failed detail fetch exposes a retry on Step 3. */
+  test('a failed detail fetch offers Record Retry on Step 3', async () => {
+    recordFailed.value = true
+    recordError.value = new Error('โหลดข้อมูลไม่สำเร็จ')
+
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    wrapper = mount(DisbursementWizardPage, { global: { plugins: [pinia], stubs: { Select: true, Message: true } } })
+    const wizard = useDisbursementWizard()
+    wizard.setSession({ id: 1, organization_id: 1, fiscal_year: FISCAL_YEAR, record_month: MONTH, record_date: '', created_by: null, created_at: '', updated_at: '' })
+    wizard.setRecord({ id: 42, session_id: 1, activity_id: 100, status: 'draft', revision: 3, created_at: '', updated_at: '' })
+    await nextTick()
+
+    await wrapper.findAll('button').find((b) => b.text() === 'ลองอีกครั้ง')!.trigger('click')
+
+    expect(refetchRecord).toHaveBeenCalledTimes(1)
   })
 })

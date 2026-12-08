@@ -21,6 +21,8 @@ final class ApplyMigrationsTest extends TestCase
     private string $logFile;
     private string $ledgerFile;
     private string $fakeMysql;
+    /** Per-test schema name, so the runner's lock file never collides with a straggler run. */
+    private string $dbName;
 
     protected function setUp(): void
     {
@@ -28,6 +30,7 @@ final class ApplyMigrationsTest extends TestCase
         $this->migrationsDir = $this->workDir . '/migrations';
         $this->logFile = $this->workDir . '/argv.log';
         $this->ledgerFile = $this->workDir . '/ledger';
+        $this->dbName = 'hr_budget_test_fake_' . bin2hex(random_bytes(4));
         mkdir($this->migrationsDir, 0777, true);
         file_put_contents($this->migrationsDir . '/migrations.manifest', "093_test.sql\n");
         file_put_contents($this->migrationsDir . '/093_test.sql', "SELECT 1;\n");
@@ -47,6 +50,10 @@ if ($stdin !== '') {
 }
 $query = $argv[count($argv) - 1] ?? '';
 $response = '';
+if (str_contains($query, "TABLE_NAME = 'schema_migrations'")) {
+    // Ledger-table existence probe (no write).
+    $response = '1';
+}
 if (str_contains($query, 'SELECT COUNT(*) FROM schema_migrations')) {
     $response = file_exists(getenv('FAKE_MYSQL_LEDGER')) ? "1\t" : "0\t";
 }
@@ -56,6 +63,9 @@ if (str_contains($query, 'information_schema.TABLES')) {
 if (str_contains($query, 'information_schema.COLUMNS')) {
     // files.folder_id nullability invariant (093); overridable per test.
     $response = (string) (getenv('FAKE_MYSQL_FOLDER_NULLABLE') ?: 'YES');
+}
+if (str_contains($query, 'SELECT snapshot FROM schema_snapshot_lineage')) {
+    $response = (string) (getenv('FAKE_MYSQL_LINEAGE') ?: 'hr_budget_only.sql@fiscal-p2');
 }
 if (str_contains($query, 'COALESCE(MAX(checksum)')) {
     $ledger = file_exists(getenv('FAKE_MYSQL_LEDGER')) ? file_get_contents(getenv('FAKE_MYSQL_LEDGER')) : '';
@@ -83,6 +93,9 @@ PHP);
         putenv('FAKE_MYSQL_LOG');
         putenv('FAKE_MYSQL_LEDGER');
         putenv('FAKE_MYSQL_TABLES');
+        putenv('FAKE_MYSQL_FOLDER_NULLABLE');
+        putenv('FAKE_MYSQL_LINEAGE');
+        putenv('ENV_FILE');
         $this->removeTree($this->workDir);
         parent::tearDown();
     }
@@ -120,14 +133,19 @@ PHP);
             'TMP' => sys_get_temp_dir(),
             'MYSQL_BIN' => $this->fakeMysql,
             'MIGRATIONS_DIR' => $this->migrationsDir,
-            'DB_NAME' => 'hr_budget_test_fake',
-            'DB_USER' => 'fake',
-            'DB_PASS' => 'fake-pass',
+            // The app's names, which are what exercises the one-.env contract;
+            // the exported names win over the (absent) file (F1).
+            'DB_DATABASE' => $this->dbName,
+            'DB_USERNAME' => 'fake',
+            'DB_PASSWORD' => 'fake-pass',
+            'DB_HOST' => 'fake-host',
+            'DB_PORT' => '3306',
             'CONFIRM' => 'yes',
             'FAKE_MYSQL_LOG' => $this->logFile,
             'FAKE_MYSQL_LEDGER' => $this->ledgerFile,
             'FAKE_MYSQL_TABLES' => $tables,
             'FAKE_MYSQL_FOLDER_NULLABLE' => $folderNullable,
+            'FAKE_MYSQL_LINEAGE' => getenv('FAKE_MYSQL_LINEAGE') ?: 'hr_budget_only.sql@fiscal-p2',
         ];
         $process = proc_open($cmd, $descriptors, $pipes, null, $env);
         self::assertIsResource($process);
@@ -301,7 +319,7 @@ PHP);
 
     public function test_runner_fails_fast_when_another_run_holds_the_lock(): void
     {
-        $lockPath = sys_get_temp_dir() . '/hr_budget_migrations_hr_budget_test_fake.lock';
+        $lockPath = sys_get_temp_dir() . '/hr_budget_migrations_' . $this->dbName . '.lock';
         $handle = fopen($lockPath, 'c');
         self::assertIsResource($handle);
         self::assertTrue(flock($handle, LOCK_EX));
@@ -313,6 +331,111 @@ PHP);
         } finally {
             flock($handle, LOCK_UN);
             fclose($handle);
+        }
+    }
+
+    /**
+     * F1: with nothing exported, the runner must resolve the same target the
+     * app does from its .env file, print it, and use it.
+     */
+    public function test_target_resolves_from_the_app_env_file(): void
+    {
+        @unlink($this->ledgerFile);
+        file_put_contents($this->logFile, '');
+        $envFile = $this->workDir . '/app.env';
+        file_put_contents($envFile, "DB_HOST=env-host\nDB_PORT=3399\nDB_DATABASE=env_db\nDB_USERNAME=env_user\nDB_PASSWORD=env-pass\n");
+
+        $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 3) . '/scripts/apply_migrations.php');
+        $env = [
+            'PATH' => getenv('PATH'),
+            'TEMP' => sys_get_temp_dir(),
+            'TMP' => sys_get_temp_dir(),
+            'MYSQL_BIN' => $this->fakeMysql,
+            'MIGRATIONS_DIR' => $this->migrationsDir,
+            'ENV_FILE' => $envFile,
+            'CONFIRM' => 'yes',
+            'FAKE_MYSQL_LOG' => $this->logFile,
+            'FAKE_MYSQL_LEDGER' => $this->ledgerFile,
+            'FAKE_MYSQL_TABLES' => self::FULL_SNAPSHOT,
+            'FAKE_MYSQL_FOLDER_NULLABLE' => 'YES',
+        ];
+        $process = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);
+        self::assertIsResource($process);
+        fclose($pipes[0]);
+        $out = stream_get_contents($pipes[1]);
+        stream_get_contents($pipes[2]);
+        proc_close($process);
+
+        self::assertStringContainsString('Target: env-host:3399 user=env_user schema=env_db', (string) $out);
+        $log = (string) file_get_contents($this->logFile);
+        self::assertStringContainsString('-henv-host', $log);
+        self::assertStringContainsString('-P3399', $log);
+        self::assertStringContainsString('env_db', $log);
+        self::assertStringNotContainsString('env-pass', $log, 'password must stay out of argv');
+    }
+
+    /** F1: an exported target wins over the .env file. */
+    public function test_exported_target_beats_the_env_file(): void
+    {
+        @unlink($this->ledgerFile);
+        file_put_contents($this->logFile, '');
+        $envFile = $this->workDir . '/app.env';
+        file_put_contents($envFile, "DB_HOST=env-host\nDB_PORT=3399\nDB_DATABASE=env_db\nDB_USERNAME=env_user\n");
+
+        $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 3) . '/scripts/apply_migrations.php');
+        $env = [
+            'PATH' => getenv('PATH'),
+            'TEMP' => sys_get_temp_dir(),
+            'TMP' => sys_get_temp_dir(),
+            'MYSQL_BIN' => $this->fakeMysql,
+            'MIGRATIONS_DIR' => $this->migrationsDir,
+            'ENV_FILE' => $envFile,
+            'CONFIRM' => 'yes',
+            'DB_HOST' => 'exported-host',
+            'DB_PORT' => '3400',
+            'DB_DATABASE' => 'exported_db',
+            'DB_USERNAME' => 'exported_user',
+            'DB_PASSWORD' => '',
+            'FAKE_MYSQL_LOG' => $this->logFile,
+            'FAKE_MYSQL_LEDGER' => $this->ledgerFile,
+            'FAKE_MYSQL_TABLES' => self::FULL_SNAPSHOT,
+            'FAKE_MYSQL_FOLDER_NULLABLE' => 'YES',
+        ];
+        $process = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);
+        self::assertIsResource($process);
+        fclose($pipes[0]);
+        $out = stream_get_contents($pipes[1]);
+        stream_get_contents($pipes[2]);
+        proc_close($process);
+
+        self::assertStringContainsString('Target: exported-host:3400 user=exported_user schema=exported_db', (string) $out);
+    }
+
+    /** F3: a missing manifest file fails before the baseline writes anything. */
+    public function test_missing_tail_migration_fails_before_any_write(): void
+    {
+        file_put_contents($this->migrationsDir . '/migrations.manifest', "093_test.sql\n109_missing_tail.sql\n");
+
+        [$code, , $err] = $this->runRunner(self::FULL_SNAPSHOT);
+
+        self::assertSame(1, $code);
+        self::assertStringContainsString('migration file not found', $err);
+        $log = (string) file_get_contents($this->logFile);
+        self::assertStringNotContainsString('BASELINE', $log, 'a missing file must fail before the baseline');
+        self::assertStringNotContainsString('INSERT IGNORE INTO schema_migrations', $log);
+    }
+
+    /** F3: a baseline requires the declared snapshot lineage. */
+    public function test_baseline_requires_the_declared_snapshot_lineage(): void
+    {
+        putenv('FAKE_MYSQL_LINEAGE=older_snapshot.sql');
+        try {
+            [$code, , $err] = $this->runRunner(self::FULL_SNAPSHOT);
+            self::assertSame(1, $code);
+            self::assertStringContainsString('baseline requires the snapshot lineage', $err);
+            self::assertStringNotContainsString('BASELINE', (string) file_get_contents($this->logFile));
+        } finally {
+            putenv('FAKE_MYSQL_LINEAGE');
         }
     }
 }

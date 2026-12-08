@@ -50,20 +50,28 @@ changes the schema, run the migration **before** promoting the matching app
 build (the new bundle calls columns the old schema lacks, and the old bundle
 fails against the new API):
 
-1. Run the runner with the same `.env` the app uses — it reads
-   `DB_HOST` / `DB_PORT` / `DB_DATABASE` / `DB_USERNAME` / `DB_PASSWORD`:
+1. Run the runner with the same `.env` the app uses — it resolves the target
+   from exported `DB_HOST` / `DB_PORT` / `DB_DATABASE` / `DB_USERNAME` /
+   `DB_PASSWORD` first, then from the app `.env` when those are not exported:
 
    ```
    CONFIRM=yes php scripts/apply_migrations.php
    ```
 
-   Preflight prints `host:port user=... schema=...`; confirm it is the target
-   you mean before continuing.
+   Every release prints the resolved target (`host:port user=... schema=...`)
+   before any database write, and refuses to run when host, port, schema, or
+   user is unresolved. Check it is the database you mean before continuing.
 2. Then pull the matching `main` (and let the Composer deployment action run).
 
 The runner records applied files in `schema_migrations` with an LF-canonical
 SHA-256 checksum, so the same migration hashes identically on Windows and
 Linux checkouts. Re-running is a no-op.
+
+A target with no ledger is baselined (pre-094 migrations recorded as applied)
+only when it proves the shipped snapshot's lineage: the representative tables,
+the 093 folder column, and the `schema_snapshot_lineage` row matching the
+lineage constant in the runner. Import the current `database/hr_budget_only.sql`
+for a fresh schema, or set `BASELINE_SNAPSHOT` to the lineage being imported.
 
 ### Vault access rollout
 
