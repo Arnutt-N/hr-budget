@@ -241,6 +241,42 @@ final class VaultServiceTest extends TestCase
         }
     }
 
+    /**
+     * @test
+     * F5: a reference-check query throwing after the delete committed must not
+     * fail the request; the blob is preserved and every later blob in the
+     * pass is still processed.
+     */
+    public function reference_check_failure_after_commit_preserves_the_blob(): void
+    {
+        $svc = $this->service();
+        $created = $svc->createFolder(new CreateFolderDto(name: 'โฟลเดอร์', fiscalYear: 2569), 1, true);
+        $folderId = (int) $created['folder']['id'];
+
+        $this->pdo->exec("INSERT INTO files (folder_id, original_name, stored_name, file_path, file_type, file_size, uploaded_by)
+                          VALUES ({$folderId}, 'a.pdf', 'x.pdf', 'uploads/vault/test-tmp-f5/{$folderId}/x.pdf', 'pdf', 10, 1)");
+        $full = dirname(__DIR__, 3) . "/public/uploads/vault/test-tmp-f5/{$folderId}/x.pdf";
+        if (!is_dir(dirname($full))) {
+            mkdir(dirname($full), 0755, true);
+        }
+        file_put_contents($full, '%PDF-1.4 test');
+        $this->tempPaths[] = $full;
+
+        $repo = new class extends \App\Repositories\FileRepository {
+            public function pathExists(string $webPath): bool
+            {
+                throw new \RuntimeException('reference check failed');
+            }
+        };
+        $svcWithFailures = new \App\Services\VaultService(files: $repo);
+
+        $result = $svcWithFailures->deleteFolder($folderId, true);
+
+        $this->assertTrue($result['success'], 'a reference-check failure after commit must not fail the request');
+        $this->assertFileExists($full, 'the blob whose check failed must be preserved for a retry pass');
+        $this->assertNull(Database::queryOne('SELECT id FROM folders WHERE id = ?', [$folderId]), 'the folder delete still committed');
+    }
+
     /** @test */
     public function list_folders_returns_roots_for_year(): void
     {

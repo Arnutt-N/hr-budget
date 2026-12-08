@@ -5,35 +5,73 @@ declare(strict_types=1);
 /**
  * Apply forward migrations from database/migrations/migrations.manifest in order.
  * Applied files are recorded in schema_migrations; the first failure stops the run.
- * Environment: DB_HOST, DB_PORT, DB_DATABASE (or DB_NAME), DB_USERNAME (or DB_USER),
- * DB_PASSWORD (or DB_PASS), MYSQL_BIN, MIGRATIONS_DIR, CONFIRM.
+ * Environment: DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME, DB_PASSWORD,
+ * MYSQL_BIN, MIGRATIONS_DIR, ENV_FILE, CONFIRM, BASELINE_SNAPSHOT.
  *
- * DB_DATABASE/DB_USERNAME/DB_PASSWORD are the app's config/database.php names, so
- * one .env drives both the app and the runner (M9). The short aliases stay for
- * existing invocations.
+ * One target-resolution contract with the app: exported variables win, and the
+ * app's `.env` file fills the rest, so a shell that has the file but no
+ * exported vars resolves the same database the app uses. Host, port, schema,
+ * and user must resolve from one of the two; there are no silent defaults.
+ * The resolved target is printed before any database write (F1).
  */
 
 $root = dirname(__DIR__);
-$dir = getenv('MIGRATIONS_DIR') ?: $root . '/database/migrations';
+$autoload = $root . '/vendor/autoload.php';
+if (is_file($autoload)) {
+    require $autoload;
+}
+
+// The snapshot lineage the shipped dump declares. Bump it when
+// database/hr_budget_only.sql is regenerated, so a stale dump fails the
+// baseline instead of being trusted (F3).
+const BASELINE_LINEAGE = 'hr_budget_only.sql@fiscal-p2';
+
+// Immutable load: an exported variable always beats the file.
+$envFile = getenv('ENV_FILE') ?: $root . '/.env';
+if (is_file($envFile)) {
+    Dotenv\Dotenv::createImmutable(dirname($envFile), basename($envFile))->safeLoad();
+}
+/** Exported value first, then the loaded .env (F1). */
+function envValue(string $name): ?string
+{
+    $exported = getenv($name);
+
+    return $exported !== false ? $exported : ($_ENV[$name] ?? ($_SERVER[$name] ?? null));
+}
+
+$dir = envValue('MIGRATIONS_DIR') ?: $root . '/database/migrations';
 $manifest = $dir . '/migrations.manifest';
-$mysql = getenv('MYSQL_BIN') ?: 'mysql';
-$dbName = getenv('DB_DATABASE') ?: (getenv('DB_NAME') ?: 'hr_budget');
-$dbHost = getenv('DB_HOST') ?: 'localhost';
-$dbPort = getenv('DB_PORT') ?: '3306';
-$dbUser = getenv('DB_USERNAME') ?: (getenv('DB_USER') ?: 'your_production_user');
+$mysql = envValue('MYSQL_BIN') ?: 'mysql';
+// The app's config/database.php names, so one .env drives both (M9).
+$dbName = envValue('DB_DATABASE');
+$dbHost = envValue('DB_HOST');
+$dbPort = envValue('DB_PORT');
+$dbUser = envValue('DB_USERNAME');
 // Empty string is a legitimate password (passwordless local account); only an
 // unset variable falls back. Using ?: here would send the placeholder as a
 // real password and fail with 1045 (M9).
-$dbPass = getenv('DB_PASSWORD');
-if ($dbPass === false) {
-    $dbPass = getenv('DB_PASS');
-}
-if ($dbPass === false || $dbPass === 'your_production_pass') {
-    // Placeholder (or absent) means "no password configured". An empty
-    // password is the passwordless local account; it must not become the
-    // placeholder string (M9). Windows proc_open also drops empty env
-    // values, so callers pass either the real password or nothing.
+$dbPass = envValue('DB_PASSWORD') ?? '';
+if ($dbPass === 'your_production_pass') {
     $dbPass = '';
+}
+
+// An unattended release must never fall back to a guess: resolve every part of
+// the target explicitly, then print it (credentials omitted) before any write.
+$missing = [];
+foreach ([
+    'DB_HOST' => $dbHost,
+    'DB_PORT' => $dbPort,
+    'DB_DATABASE' => $dbName,
+    'DB_USERNAME' => $dbUser,
+] as $name => $value) {
+    if ($value === null || $value === '') {
+        $missing[] = $name;
+    }
+}
+if ($missing !== []) {
+    fwrite(STDERR, 'Error: no migration target: set ' . implode(', ', $missing)
+        . ' in the environment or in the app .env (' . $envFile . ")\n");
+    exit(1);
 }
 
 // Only one runner may mutate the ledger at a time on this host.
@@ -51,13 +89,16 @@ if (!flock($lock, LOCK_EX | LOCK_NB)) {
 // in argv and never as an empty MYSQL_PWD (an empty value makes the client
 // authenticate with a password, which fails a passwordless account).
 
-if (getenv('CONFIRM') !== 'yes') {
+// Show the whole target before ANY write, attended or not (F1). A second
+// instance on another port is visible here.
+fwrite(STDOUT, "Target: {$dbHost}:{$dbPort} user={$dbUser} schema={$dbName}\n");
+
+if (envValue('CONFIRM') !== 'yes') {
     if (!stream_isatty(STDIN)) {
         fwrite(STDERR, "Error: set CONFIRM=yes when running non-interactively\n");
         exit(1);
     }
-    // Show the whole target so a second instance on another port is visible (M9).
-    fwrite(STDOUT, "Target: {$dbHost}:{$dbPort} user={$dbUser} schema={$dbName}\nContinue? (yes/no): ");
+    fwrite(STDOUT, 'Continue? (yes/no): ');
     $confirm = trim((string) fgets(STDIN));
     if ($confirm !== 'yes') {
         fwrite(STDOUT, "Migration cancelled.\n");
@@ -107,20 +148,12 @@ function runMysql(string $mysql, array $args, ?string $password = null, ?string 
 }
 
 $connect = ['-h' . $dbHost, '-P' . $dbPort, '-u' . $dbUser, $dbName];
-$bootstrap = 'CREATE TABLE IF NOT EXISTS schema_migrations ('
-    . 'filename VARCHAR(255) NOT NULL PRIMARY KEY, '
-    . 'applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, '
-    . 'checksum CHAR(64) NULL) '
-    . 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;'
-    . "SET @has_checksum = (SELECT COUNT(*) FROM information_schema.COLUMNS "
-    . "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'schema_migrations' AND COLUMN_NAME = 'checksum');"
-    . "SET @ddl = IF(@has_checksum = 0, 'ALTER TABLE schema_migrations ADD COLUMN checksum CHAR(64) NULL', 'DO 0');"
-    . 'PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;';
-[$code, , $err] = runMysql($mysql, [...$connect, '-e', $bootstrap], $dbPass);
-if ($code !== 0) {
-    fwrite(STDERR, "Error: cannot create schema_migrations\n" . trim($err) . "\n");
-    exit(1);
-}
+
+// ---------------------------------------------------------------------------
+// Pre-flight. Nothing below writes to the target: a package missing a manifest
+// file or a schema without the declared snapshot lineage fails here, leaving
+// schema and ledger untouched (F3).
+// ---------------------------------------------------------------------------
 
 $lines = file($manifest, FILE_IGNORE_NEW_LINES) ?: [];
 $entries = [];
@@ -136,16 +169,47 @@ foreach ($lines as $line) {
     $entries[] = $migration;
 }
 
-// A database created before fiscal P2 has no history table. Mark pre-P2
-// migrations as applied so only the fiscal migrations (094+) run on it.
+// Validate the whole manifest/package BEFORE opening the target for writes.
+// The old loop stopped at 094_, so a package missing a later file only failed
+// after the baseline and earlier forwards had already been applied (F3).
+foreach ($entries as $migration) {
+    if (!is_file($dir . '/' . $migration)) {
+        fwrite(STDERR, "Error: migration file not found: {$dir}/{$migration}\n");
+        exit(1);
+    }
+}
+
+
+// Read target state without creating anything yet.
 [$code, $out] = runMysql($mysql, [...$connect, '-N', '-B', '-e',
-    "SELECT COUNT(*) FROM schema_migrations"], $dbPass);
+    "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() "
+    . "AND TABLE_NAME = 'schema_migrations'"], $dbPass);
 if ($code !== 0) {
-    fwrite(STDERR, "Error: cannot read migration history\n");
+    fwrite(STDERR, "Error: cannot inspect migration history\n");
     exit(1);
 }
-if (trim($out) === '0') {
-    // 001-093 never create users/budgets; they only alter an imported snapshot.
+$ledgerExists = trim($out) !== '0';
+
+$historyCount = 0;
+if ($ledgerExists) {
+    [$code, $out] = runMysql($mysql, [...$connect, '-N', '-B', '-e',
+        "SELECT COUNT(*) FROM schema_migrations"], $dbPass);
+    if ($code !== 0) {
+        fwrite(STDERR, "Error: cannot read migration history\n");
+        exit(1);
+    }
+    $historyCount = (int) trim($out);
+}
+
+// A database created before fiscal P2 has no history table. Mark pre-P2
+// migrations as applied so only the fiscal migrations (094+) run on it. The
+// baseline claims the pre-094 sequence is already in the schema, so every
+// invariant it relies on must be proven first: representative tables, the 093
+// column, and the snapshot's declared lineage (F3). Table names alone do not
+// prove lineage, because another schema can carry those names and still lack
+// earlier changes.
+$needsBaseline = !$ledgerExists || $historyCount === 0;
+if ($needsBaseline) {    // 001-093 never create users/budgets; they only alter an imported snapshot.
     // Three table names alone do not prove the snapshot carries the pre-094
     // schema: a target can have all three and still lack the RBAC tables (066)
     // or the nullable attachment folder column (093), and the ledger would
@@ -180,17 +244,39 @@ if (trim($out) === '0') {
         exit(1);
     }
 
-    // Every manifest file must exist before any baseline row is written.
-    foreach ($entries as $migration) {
-        if (str_starts_with($migration, '094_')) {
-            break;
-        }
-        if (!is_file($dir . '/' . $migration)) {
-            fwrite(STDERR, "Error: baseline manifest file not found: {$dir}/{$migration}\n");
-            exit(1);
-        }
+    // Declared snapshot lineage. The shipped dump records the snapshot that
+    // produced this schema; a target imported from an older, unlisted dump
+    // fails here instead of being silently marked as carrying 001-093 (F3).
+    $expectedLineage = envValue('BASELINE_SNAPSHOT') ?: BASELINE_LINEAGE;
+    [$code, $out] = runMysql($mysql, [...$connect, '-N', '-B', '-e',
+        "SELECT snapshot FROM schema_snapshot_lineage WHERE id = 1"], $dbPass);
+    if ($code !== 0 || trim($out) !== $expectedLineage) {
+        $found = trim($out) === '' ? 'no lineage declared' : 'lineage "' . trim($out) . '"';
+        fwrite(STDERR, "Error: baseline requires the snapshot lineage \"{$expectedLineage}\"; found {$found}.\n"
+            . "Import the current database/hr_budget_only.sql, or set BASELINE_SNAPSHOT to the declared lineage.\n");
+        exit(1);
     }
+}
 
+// ---------------------------------------------------------------------------
+// Writes start here.
+// ---------------------------------------------------------------------------
+$bootstrap = 'CREATE TABLE IF NOT EXISTS schema_migrations ('
+    . 'filename VARCHAR(255) NOT NULL PRIMARY KEY, '
+    . 'applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, '
+    . 'checksum CHAR(64) NULL) '
+    . 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;'
+    . "SET @has_checksum = (SELECT COUNT(*) FROM information_schema.COLUMNS "
+    . "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'schema_migrations' AND COLUMN_NAME = 'checksum');"
+    . "SET @ddl = IF(@has_checksum = 0, 'ALTER TABLE schema_migrations ADD COLUMN checksum CHAR(64) NULL', 'DO 0');"
+    . 'PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;';
+[$code, , $err] = runMysql($mysql, [...$connect, '-e', $bootstrap], $dbPass);
+if ($code !== 0) {
+    fwrite(STDERR, "Error: cannot create schema_migrations\n" . trim($err) . "\n");
+    exit(1);
+}
+
+if ($needsBaseline) {
     $baselineSql = '';
     foreach ($entries as $migration) {
         if (str_starts_with($migration, '094_')) {

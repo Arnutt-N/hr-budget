@@ -99,6 +99,11 @@ final class ApprovalChainService
             }
         }
 
+        // The transaction error boundary ends at commit: whatever happens to
+        // notification delivery afterwards must not roll back or fail a
+        // decision the next approver already owns (F4).
+        $notifyOwner = null;
+        $notifyLevel = null;
         Database::beginTransaction();
         try {
             if ($decision === 'reject') {
@@ -114,14 +119,11 @@ final class ApprovalChainService
                 }
                 $this->recordDecision($requestId, $decision, $level, $actor, $note);
                 Database::commit();
-                $this->notifyOwner($req, 'rejected', 'คำขอถูกปฏิเสธ', $note);
-                return ['ok' => true, 'status' => 'rejected', 'level' => null];
-            }
-
-            // approve: advance to the next ACTIVE level, or finalize when none
-            // remains. A gap (inactive middle level) must not strand the chain (M3).
-            $next = $this->repo->nextLevelAfter($level);
-            if ($next === null) {
+                $notifyOwner = ['rejected', 'คำขอถูกปฏิเสธ', $note];
+                $result = ['ok' => true, 'status' => 'rejected', 'level' => null];
+            } elseif (($next = $this->repo->nextLevelAfter($level)) === null) {
+                // approve with no ACTIVE level remaining: finalize. A gap
+                // (inactive middle level) must not strand the chain (M3).
                 $finalized = $this->repo->updateRequestAtLevel($requestId, $level, [
                     'request_status' => 'approved',
                     'current_level' => null,
@@ -133,23 +135,33 @@ final class ApprovalChainService
                 }
                 $this->recordDecision($requestId, $decision, $level, $actor, $note);
                 Database::commit();
-                $this->notifyOwner($req, 'approved', 'คำขอได้รับการอนุมัติ', null);
-                return ['ok' => true, 'status' => 'approved', 'level' => null];
+                $notifyOwner = ['approved', 'คำขอได้รับการอนุมัติ', null];
+                $result = ['ok' => true, 'status' => 'approved', 'level' => null];
+            } else {
+                $advanced = $this->repo->updateRequestAtLevel($requestId, $level, ['current_level' => $next]);
+                if (!$advanced) {
+                    Database::rollback();
+                    return ['ok' => false, 'error' => 'stale_level'];
+                }
+                $this->recordDecision($requestId, $decision, $level, $actor, $note);
+                Database::commit();
+                $notifyLevel = $next;
+                $result = ['ok' => true, 'status' => 'pending', 'level' => $next];
             }
-            $advanced = $this->repo->updateRequestAtLevel($requestId, $level, ['current_level' => $next]);
-            if (!$advanced) {
-                Database::rollback();
-                return ['ok' => false, 'error' => 'stale_level'];
-            }
-            $this->recordDecision($requestId, $decision, $level, $actor, $note);
-            Database::commit();
-            // Tell the next level's eligible approvers their action is due (M3).
-            $this->notifyLevelApprovers($req, $next);
-            return ['ok' => true, 'status' => 'pending', 'level' => $next];
         } catch (\Throwable $e) {
             Database::rollback();
             throw $e;
         }
+
+        if ($notifyOwner !== null) {
+            $this->notifyOwner($req, $notifyOwner[0], $notifyOwner[1], $notifyOwner[2]);
+        }
+        if ($notifyLevel !== null) {
+            // Tell the next level's eligible approvers their action is due (M3).
+            $this->notifyLevelApprovers($req, $notifyLevel);
+        }
+
+        return $result;
     }
 
     /**
@@ -201,15 +213,23 @@ final class ApprovalChainService
 
     /**
      * Notify the approvers eligible at a level that a request awaits them.
-     * Outside the transaction: notification failure never rolls back a
-     * committed decision (M3).
+     * The decision is already committed here, so neither the recipient lookup
+     * nor one recipient's delivery may fail the request: each failure is
+     * logged and the rest of the recipients still get theirs (F4).
      *
      * @param array<string,mixed> $request
      */
     private function notifyLevelApprovers(array $request, int $level): void
     {
         $orgId = $request['org_id'] !== null ? (int) $request['org_id'] : null;
-        foreach ($this->eligibleApproversAt($level, $orgId) as $userId) {
+        try {
+            $userIds = $this->eligibleApproversAt($level, $orgId);
+        } catch (\Throwable $e) {
+            error_log("[ApprovalChainService::notifyLevelApprovers] recipient lookup: {$e->getMessage()}");
+
+            return;
+        }
+        foreach ($userIds as $userId) {
             try {
                 $this->notifications->notify(
                     $userId,

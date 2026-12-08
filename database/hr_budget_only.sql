@@ -23,6 +23,16 @@ CREATE DATABASE /*!32312 IF NOT EXISTS*/ `hr_budget` /*!40100 DEFAULT CHARACTER 
 
 USE `hr_budget`;
 
+-- Snapshot lineage. scripts/apply_migrations.php refuses to baseline a target
+-- whose declared lineage differs from the constant it ships with, so a stale
+-- dump cannot be silently marked as carrying migrations 001-093 (F3).
+CREATE TABLE IF NOT EXISTS schema_snapshot_lineage (
+  id tinyint NOT NULL PRIMARY KEY,
+  snapshot varchar(128) NOT NULL,
+  imported_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+INSERT IGNORE INTO schema_snapshot_lineage (id, snapshot) VALUES (1, 'hr_budget_only.sql@fiscal-p2');
+
 --
 -- Table structure for table `activities`
 --

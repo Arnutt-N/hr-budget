@@ -209,7 +209,7 @@ minutes. Verification runs locally instead. Do not assume a PR was gated by CI.
 ### Local verification gate (what actually runs today)
 
 - **`composer verify`** (repo root), PHPStan + PHPUnit Unit suite (`@analyse` then `@test:unit`).
-- **`npm run verify`** (`frontend/`), `typecheck` (`vue-tsc --noEmit`) + `test:unit` (`vitest run`) + `build` (`vue-tsc -b && vite build`).
+- **`npm run verify`** (`frontend/`), `typecheck` (`vue-tsc -p tsconfig.app.json --noEmit && vue-tsc -p tsconfig.node.json --noEmit`) + `test:unit` (`vitest run`) + `build` (`vue-tsc -b && vite build`).
 - **git `pre-push` hook is tracked** at `.githooks/pre-push` (enable per clone with
   `git config core.hooksPath .githooks`), blocks a push when either the local ref or the
   destination ref is `refs/heads/main`. For other pushes it runs `composer audit`, `composer verify`,

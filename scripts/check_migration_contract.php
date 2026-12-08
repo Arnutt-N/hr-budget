@@ -67,6 +67,12 @@ function ok(string $message): void
 $connect = ['-h' . $host, '-P' . $port, '-u' . $user];
 $db = [...$connect, $schema];
 
+// Drop the disposable schema on every exit path, failures included, so a
+// failed contract run never leaves it behind (F8).
+register_shutdown_function(static function () use ($mysql, $connect, $schema, $pass): void {
+    mysqlRun($mysql, [...$connect, '-e', "DROP DATABASE IF EXISTS {$schema}"], $pass);
+});
+
 // 1. Create the disposable schema and import the shipped snapshot.
 [$code] = mysqlRun($mysql, [...$connect, '-e', "CREATE DATABASE {$schema} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"], $pass);
 if ($code !== 0) {
@@ -82,6 +88,29 @@ if ($code !== 0) {
     fail('snapshot import failed: ' . trim($err));
 }
 ok('snapshot imported');
+
+// The shipped snapshot already carries disbursement_records.revision, so the
+// forward 102 would take its no-op branch and hide a broken ALTER, default, or
+// rollback. Drop the column first so the contract exercises the real change,
+// and seed one pre-102 record with a known activity (F8).
+mysqlRun($mysql, $db, $pass, 'ALTER TABLE disbursement_records DROP COLUMN revision;');
+[$code, $out] = mysqlRun($mysql, [...$db, '-N', '-B', '-e',
+    "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
+    . "AND TABLE_NAME = 'disbursement_records' AND COLUMN_NAME = 'revision'"], $pass);
+if ($code !== 0 || trim($out) !== '0') {
+    fail('could not drop disbursement_records.revision for the pre-102 fixture');
+}
+[$code, , $err] = mysqlRun($mysql, [...$db, '-e',
+    "INSERT INTO disbursement_records (session_id, activity_id, status) "
+    . "SELECT s.id, (SELECT MIN(id) FROM activities), 'draft' FROM disbursement_sessions s "
+    . "WHERE EXISTS (SELECT 1 FROM activities) "
+    . "AND NOT EXISTS (SELECT 1 FROM disbursement_records r WHERE r.session_id = s.id "
+    . "AND r.activity_id = (SELECT MIN(id) FROM activities)) "
+    . "ORDER BY s.id DESC LIMIT 1"], $pass);
+if ($code !== 0) {
+    fail('could not seed a pre-102 record: ' . trim($err));
+}
+ok('pre-102 record seeded without a revision column');
 
 // 2. Forward run through the real runner.
 $runEnv = [
@@ -128,12 +157,54 @@ if ($code !== 0) {
 }
 ok('forward migration run');
 
-// 3. Re-run is a no-op.
+// 3. Re-run is a no-op, and every manifest entry reports SKIP.
 [$code, $out] = $run();
+$manifestEntries = array_values(array_filter(array_map(
+    'trim',
+    explode("\n", (string) file_get_contents($root . '/database/migrations/migrations.manifest'))
+), static fn (string $line): bool => $line !== '' && !str_starts_with($line, '#')));
 if ($code !== 0 || !str_contains($out, 'SKIP 102_add_disbursement_record_revision.sql')) {
     fail('second forward run is not a no-op');
 }
+foreach ($manifestEntries as $entry) {
+    if (!str_contains($out, "SKIP {$entry}")) {
+        fail("repeat forward run did not skip {$entry}");
+    }
+}
 ok('repeat forward run is a no-op');
+
+// 3b. The 102 forward really added the column: existing records default to 0,
+// a correct revision saves, and a stale revision changes nothing (F8).
+[$code, $out] = mysqlRun($mysql, [...$db, '-N', '-B', '-e',
+    "SELECT COLUMN_NAME, COLUMN_DEFAULT, IS_NULLABLE FROM information_schema.COLUMNS "
+    . "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'disbursement_records' AND COLUMN_NAME = 'revision'"], $pass);
+if ($code !== 0 || !str_contains($out, 'revision') || !str_contains($out, '0')) {
+    fail('102 did not add disbursement_records.revision with default 0');
+}
+[$code, $out] = mysqlRun($mysql, [...$db, '-N', '-B', '-e',
+    "SELECT COUNT(*) FROM disbursement_records WHERE revision <> 0"], $pass);
+if ($code !== 0 || trim($out) !== '0') {
+    fail('the pre-102 record did not default to revision 0');
+}
+ok('102 adds revision defaulting to 0 for the existing row');
+
+$recordId = trim((string) mysqlRun($mysql, [...$db, '-N', '-B', '-e',
+    "SELECT id FROM disbursement_records ORDER BY id LIMIT 1"], $pass)[1]);
+// A correct save at revision 0 bumps it to 1 and completes the row.
+[$code, $out] = mysqlRun($mysql, [...$db, '-N', '-B', '-e',
+    "UPDATE disbursement_records SET status = 'completed', revision = 1 "
+    . "WHERE id = {$recordId} AND revision = 0; SELECT ROW_COUNT();"], $pass);
+if ($code !== 0 || trim($out) !== '1') {
+    fail('a save at the current revision did not match the pre-102 row');
+}
+// A stale save at revision 0 must match nothing.
+[$code, $out] = mysqlRun($mysql, [...$db, '-N', '-B', '-e',
+    "UPDATE disbursement_records SET status = 'completed', revision = 1 "
+    . "WHERE id = {$recordId} AND revision = 0; SELECT ROW_COUNT();"], $pass);
+if ($code !== 0 || trim($out) !== '0') {
+    fail('a stale revision save changed the row');
+}
+ok('stale revision save changes nothing');
 
 // 4. Rollback 101, then confirm the ledger no longer claims 101 applied.
 $rollback = (string) file_get_contents($root . '/database/migrations/101_rollback_vault_permissions.sql');
@@ -158,5 +229,34 @@ if ($code !== 0 || trim($out) !== '1') {
 }
 ok('forward after rollback restores 101');
 
-mysqlRun($mysql, [...$connect, '-e', "DROP DATABASE IF EXISTS {$schema}"], $pass);
+// 6. Rollback 102 and reapply: the column goes, the ledger row is reconciled,
+// and a forward run restores the column with default 0 (F8).
+$rollback102 = (string) file_get_contents($root . '/database/migrations/102_rollback_disbursement_record_revision.sql');
+[$code, , $err] = mysqlRun($mysql, $db, $pass, $rollback102);
+if ($code !== 0) {
+    fail('102 rollback failed: ' . trim($err));
+}
+[$code, $out] = mysqlRun($mysql, [...$db, '-N', '-B', '-e',
+    "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
+    . "AND TABLE_NAME = 'disbursement_records' AND COLUMN_NAME = 'revision'"], $pass);
+if ($code !== 0 || trim($out) !== '0') {
+    fail('102 rollback did not drop the revision column');
+}
+[$code, $out] = mysqlRun($mysql, [...$db, '-N', '-B', '-e',
+    "SELECT COUNT(*) FROM schema_migrations WHERE filename = '102_add_disbursement_record_revision.sql'"], $pass);
+if ($code !== 0 || trim($out) !== '0') {
+    fail('102 rollback did not reconcile its ledger row');
+}
+[$code, $out] = $run();
+if ($code !== 0 || !str_contains($out, 'Applying 102_add_disbursement_record_revision.sql... SUCCESS')) {
+    fail('forward-after-rollback did not re-apply 102');
+}
+[$code, $out] = mysqlRun($mysql, [...$db, '-N', '-B', '-e',
+    "SELECT COLUMN_NAME, COLUMN_DEFAULT FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
+    . "AND TABLE_NAME = 'disbursement_records' AND COLUMN_NAME = 'revision'"], $pass);
+if ($code !== 0 || trim($out) !== "revision\t0") {
+    fail('re-applied 102 did not restore the revision column with default 0');
+}
+ok('102 rollback reconciles and a forward run restores the column');
+
 fwrite(STDOUT, "Migration contract holds.\n");

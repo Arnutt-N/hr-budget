@@ -125,10 +125,10 @@ final class VaultService
     }
 
     /**
-     * Remove vault blobs after the database commit. Failures are logged and
-     * skipped, never thrown: rows are already gone, so an unlink warning must
-     * not surface as a 500 with orphan cleanup half-done (M6). The orphaned
-     * files stay behind for a later run to retry.
+     * Remove vault blobs after the database commit. The delete already
+     * committed, so a failed reference check or unlink must never fail the
+     * request: the blob is preserved and logged for a later cleanup pass, and
+     * the remaining blobs in this pass still get processed (F5).
      *
      * @param list<string> $blobPaths web paths of deleted file rows
      * @param list<int> $folderIds folder ids whose on-disk dirs may be empty
@@ -136,24 +136,36 @@ final class VaultService
     private function cleanupBlobs(array $blobPaths, array $folderIds): void
     {
         foreach ($blobPaths as $webPath) {
-            if ($this->files->pathExists($webPath)) {
-                continue;
-            }
-            $full = FileService::containedPath($webPath);
-            if ($full !== null && is_file($full)) {
-                $this->unlinkQuietly($full);
+            try {
+                if ($this->files->pathExists($webPath)) {
+                    continue;
+                }
+                $full = FileService::containedPath($webPath);
+                if ($full !== null && is_file($full)) {
+                    $this->unlinkQuietly($full);
+                }
+            } catch (\Throwable $e) {
+                error_log("[VaultService] blob cleanup check failed, blob preserved (retry later): {$webPath}: {$e->getMessage()}");
             }
         }
         foreach ($folderIds as $folderId) {
-            $dir = FileService::containedPath(self::UPLOAD_BASE . '/' . $folderId);
-            if ($dir === null || !is_dir($dir) || $this->files->folderExists($folderId)) {
-                continue;
-            }
-            foreach (glob($dir . DIRECTORY_SEPARATOR . '*') ?: [] as $file) {
-                $webPath = self::UPLOAD_BASE . '/' . $folderId . '/' . basename($file);
-                if (is_file($file) && !$this->files->pathExists($webPath)) {
+            try {
+                $dir = FileService::containedPath(self::UPLOAD_BASE . '/' . $folderId);
+                if ($dir === null || !is_dir($dir) || $this->files->folderExists($folderId)) {
+                    continue;
+                }
+                foreach (glob($dir . DIRECTORY_SEPARATOR . '*') ?: [] as $file) {
+                    $webPath = self::UPLOAD_BASE . '/' . $folderId . '/' . basename($file);
+                    if (!is_file($file)) {
+                        continue;
+                    }
+                    if ($this->files->pathExists($webPath)) {
+                        continue;
+                    }
                     $this->unlinkQuietly($file);
                 }
+            } catch (\Throwable $e) {
+                error_log("[VaultService] folder cleanup check failed, blobs preserved in folder {$folderId} (retry later): {$e->getMessage()}");
             }
         }
     }

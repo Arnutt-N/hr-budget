@@ -6,7 +6,7 @@ namespace App\Repositories;
 
 use App\Core\Database;
 
-final class FileRepository
+class FileRepository
 {
     public function findByRequestId(int $requestId): array
     {
