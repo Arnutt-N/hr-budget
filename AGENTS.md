@@ -352,7 +352,15 @@ supported surface.
 
 - **No migration framework.** Files in `database/migrations/` are hand-written SQL applied via
   the runners in that directory (`run_migrations.bat` / `run_migrations.sh`, shell out to
-  `mysql` CLI). Range currently `001`–`101`.
+  `mysql` CLI). Range currently `001`–`103`.
+- **`budget_monthly_snapshots` holds cumulative YTD figures at a close-of-period date,
+  while `budget_trackings` holds monthly flows.** Read snapshots as `MAX(snapshot_date)` per
+  grain (each organization's latest row, or `<= as_of_date`), then sum across organizations —
+  never `SUM` across `snapshot_date`, which multiplies a year's total. Monthly/quarterly
+  flows are deltas of successive YTD rows. Reads and imports go through
+  `BudgetSnapshotRepository` / `BudgetSnapshotService`; the API is
+  `GET /api/v1/budget-snapshots/dates`, `GET /api/v1/budget-snapshots/latest` and
+  `POST /api/v1/budget-snapshots/import`.
 - **Number collisions exist:** `022_*` (two files), `023_*` (two files), `024_*` (two files).
   Several numbers are skipped (`005`, `006`, `020`, `030`, `039`, `042–049`, `055–059`).
   **Check the directory before adding a new one, don't just increment the highest existing number.**

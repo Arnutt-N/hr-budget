@@ -89,3 +89,4 @@
 100_drop_legacy_transaction_index.sql
 101_vault_permissions.sql
 102_add_disbursement_record_revision.sql
+103_extend_budget_monthly_snapshots.sql
