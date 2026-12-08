@@ -1,0 +1,203 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\Services;
+
+use App\Core\Database;
+use App\Services\BudgetSnapshotService;
+use App\Services\AccessScopeResolver;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * The invariant under test: SUM(monthly deltas) === latest YTD disbursed, and
+ * a negative adjustment stays negative instead of being clipped.
+ */
+final class BudgetSnapshotServiceTest extends TestCase
+{
+    private \PDO $pdo;
+
+    protected function setUp(): void
+    {
+        $this->pdo = new \PDO('sqlite::memory:');
+        $this->pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+        Database::setInstance($this->pdo);
+        $this->pdo->exec(
+            "CREATE TABLE budget_monthly_snapshots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                allocation_id INTEGER, organization_id INTEGER,
+                fiscal_year INTEGER NOT NULL,
+                snapshot_scope TEXT NOT NULL DEFAULT 'org_total',
+                snapshot_date TEXT NOT NULL, fiscal_month INTEGER,
+                plan_id INTEGER, project_id INTEGER, activity_id INTEGER,
+                expense_type_id INTEGER, expense_item_id INTEGER,
+                import_batch_id TEXT, updated_at TEXT,
+                allocated_pba REAL DEFAULT 0, allocated_received REAL DEFAULT 0,
+                transfer REAL DEFAULT 0, disbursed REAL DEFAULT 0, pending REAL DEFAULT 0,
+                po_commitment REAL DEFAULT 0, remaining REAL DEFAULT 0,
+                grain_key TEXT NOT NULL UNIQUE
+            )"
+        );
+    }
+
+    protected function tearDown(): void
+    {
+        Database::resetInstance();
+    }
+
+    /** @param array<string,mixed> $overrides */
+    private function seed(array $overrides): void
+    {
+        $row = array_merge([
+            'allocation_id' => null, 'organization_id' => 1, 'fiscal_year' => 2568,
+            'snapshot_scope' => 'org_total', 'snapshot_date' => '2025-09-30',
+            'fiscal_month' => null, 'plan_id' => null, 'project_id' => null,
+            'activity_id' => null, 'expense_type_id' => null, 'expense_item_id' => null,
+            'import_batch_id' => null, 'updated_at' => null,
+            'allocated_pba' => 0, 'allocated_received' => 0, 'transfer' => 0,
+            'disbursed' => 0, 'pending' => 0, 'po_commitment' => 0, 'remaining' => 0,
+        ], $overrides);
+        $row['grain_key'] = \App\Repositories\BudgetSnapshotRepository::grainKey(
+            (int) $row['fiscal_year'],
+            (string) $row['snapshot_scope'],
+            $row['organization_id'] === null ? null : (int) $row['organization_id'],
+            (string) $row['snapshot_date'],
+            null,
+            $row['plan_id'], $row['project_id'], $row['activity_id'],
+            $row['expense_type_id'], $row['expense_item_id'],
+        );
+        $cols = implode(', ', array_keys($row));
+        $ph = implode(', ', array_fill(0, count($row), '?'));
+        $this->pdo->prepare("INSERT INTO budget_monthly_snapshots ({$cols}) VALUES ({$ph})")
+            ->execute(array_values($row));
+    }
+
+    private function service(): BudgetSnapshotService
+    {
+        return new BudgetSnapshotService();
+    }
+
+    public function test_monthly_deltas_sum_to_latest_ytd_disbursed(): void
+    {
+        $this->seed(['snapshot_date' => '2024-10-31', 'disbursed' => 100]);
+        $this->seed(['snapshot_date' => '2024-11-30', 'disbursed' => 130]);
+        $this->seed(['snapshot_date' => '2024-12-31', 'disbursed' => 200]);
+        $this->seed(['snapshot_date' => '2025-09-30', 'disbursed' => 900]);
+
+        $series = $this->service()->monthlySeries(2568, null);
+
+        $this->assertSame(900.0, array_sum($series['deltas']));
+        $this->assertSame(100.0, $series['deltas'][0]);   // Oct
+        $this->assertSame(30.0, $series['deltas'][1]);    // Nov
+        $this->assertSame(70.0, $series['deltas'][2]);    // Dec
+        $this->assertSame(700.0, $series['deltas'][11]);  // Sep delta after a gap
+        $this->assertFalse($series['has_negative_adjustment']);
+    }
+
+    public function test_negative_delta_is_kept_and_flagged(): void
+    {
+        $this->seed(['snapshot_date' => '2024-10-31', 'disbursed' => 100]);
+        $this->seed(['snapshot_date' => '2024-11-30', 'disbursed' => 80]);
+
+        $series = $this->service()->monthlySeries(2568, null);
+
+        $this->assertSame(-20.0, $series['deltas'][1]);
+        $this->assertTrue($series['has_negative_adjustment']);
+    }
+
+    public function test_quarterly_deltas_are_quarter_end_differences(): void
+    {
+        // Quarter-ends: Dec 100, Mar 400, Jun 700, Sep 1000.
+        $this->seed(['snapshot_date' => '2024-12-31', 'disbursed' => 100]);
+        $this->seed(['snapshot_date' => '2025-03-31', 'disbursed' => 400]);
+        $this->seed(['snapshot_date' => '2025-06-30', 'disbursed' => 700]);
+        $this->seed(['snapshot_date' => '2025-09-30', 'disbursed' => 1000]);
+
+        $series = $this->service()->monthlySeries(2568, null);
+
+        $this->assertSame(100.0, $series['quarterly'][0]['disbursed']);
+        $this->assertSame(300.0, $series['quarterly'][1]['disbursed']);
+        $this->assertSame(300.0, $series['quarterly'][2]['disbursed']);
+        $this->assertSame(300.0, $series['quarterly'][3]['disbursed']);
+    }
+
+    public function test_import_accepts_tolerance_and_rejects_beyond_it(): void
+    {
+        $ok = $this->service()->import([[
+            'fiscal_year' => 2568, 'snapshot_scope' => 'org_total', 'organization_id' => 1,
+            'snapshot_date' => '2024-10-31', 'fiscal_month' => 10,
+            'plan_id' => null, 'project_id' => null, 'activity_id' => null,
+            'expense_type_id' => null, 'expense_item_id' => null,
+            'allocated_pba' => '0', 'allocated_received' => '100.00', 'transfer' => '0',
+            'disbursed' => '20.00', 'pending' => '0', 'po_commitment' => '0',
+            'remaining' => '80.04', // 0.04 off — within tolerance
+            'net_budget' => '100.00',
+            'grain_key' => \App\Repositories\BudgetSnapshotRepository::grainKey(2568, 'org_total', 1, '2024-10-31'),
+        ]]);
+
+        $this->assertSame(1, $ok['valid_count']);
+        $this->assertSame([], $ok['errors']);
+
+        $bad = $this->service()->import([[
+            'fiscal_year' => 2568, 'snapshot_scope' => 'org_total', 'organization_id' => 1,
+            'snapshot_date' => '2024-10-31', 'allocated_received' => '100.00', 'transfer' => '0',
+            'disbursed' => '20.00', 'pending' => '0', 'po_commitment' => '0',
+            'remaining' => '79.94', 'net_budget' => '100.00',
+            'grain_key' => \App\Repositories\BudgetSnapshotRepository::grainKey(2568, 'org_total', 1, '2024-10-31'),
+        ]]);
+
+        $this->assertSame(0, $bad['valid_count']);
+        $this->assertNotEmpty($bad['errors']);
+        $this->assertSame('remaining', $bad['errors'][0]['field']);
+        $this->assertStringContainsString('คงเหลือ', $bad['errors'][0]['message']);
+    }
+
+    public function test_dry_run_writes_nothing_and_real_run_reports_counts(): void
+    {
+        $row = [
+            'fiscal_year' => 2568, 'snapshot_scope' => 'org_total', 'organization_id' => 1,
+            'snapshot_date' => '2024-10-31', 'fiscal_month' => 10,
+            'plan_id' => null, 'project_id' => null, 'activity_id' => null,
+            'expense_type_id' => null, 'expense_item_id' => null,
+            'allocated_pba' => '0', 'allocated_received' => '100.00', 'transfer' => '0',
+            'disbursed' => '20.00', 'pending' => '0', 'po_commitment' => '0',
+            'remaining' => '80.00', 'net_budget' => '100.00',
+            'grain_key' => \App\Repositories\BudgetSnapshotRepository::grainKey(2568, 'org_total', 1, '2024-10-31'),
+        ];
+
+        $dry = $this->service()->import([$row], true);
+        $this->assertSame(0, $dry['inserted']);
+        $this->assertTrue($dry['dry_run']);
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM budget_monthly_snapshots')->fetchColumn());
+
+        $real = $this->service()->import([$row], false);
+        $this->assertSame(1, $real['inserted']);
+        $this->assertSame(0, $real['updated']);
+        $this->assertFalse($real['dry_run']);
+        $this->assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM budget_monthly_snapshots')->fetchColumn());
+    }
+
+    public function test_summary_reports_tracking_when_no_snapshots(): void
+    {
+        $summary = $this->service()->summary(2568, null);
+
+        $this->assertSame('tracking', $summary['data_source']);
+        $this->assertNull($summary['as_of_date']);
+        $this->assertSame(0.0, $summary['total_budget']);
+    }
+
+    public function test_summary_returns_snapshot_source_and_totals(): void
+    {
+        $this->seed(['snapshot_date' => '2025-09-30', 'allocated_received' => 100,
+            'transfer' => 20, 'disbursed' => 30, 'pending' => 10, 'po_commitment' => 5]);
+
+        $summary = $this->service()->summary(2568, null);
+
+        $this->assertSame('snapshot', $summary['data_source']);
+        $this->assertSame(120.0, $summary['total_budget']);
+        $this->assertSame(45.0, $summary['total_used']);
+        $this->assertSame(75.0, $summary['remaining']);
+        $this->assertSame('2025-09-30', $summary['as_of_date']);
+        $this->assertSame(100.0, $summary['allocated']);
+    }
+}

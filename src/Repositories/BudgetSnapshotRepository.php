@@ -1,0 +1,402 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Repositories;
+
+use App\Core\Database;
+
+/**
+ * Read/write access for budget_monthly_snapshots — cumulative (YTD) figures at
+ * a close-of-period date.
+ *
+ * Headline rule (PRP-1 §2): a year's total is the row at MAX(snapshot_date)
+ * per grain, never a SUM across snapshot_date. This class is the only place
+ * that knows the grain, and grainKey() is the single source of truth shared
+ * with migration 103 and the tests.
+ *
+ * SQL stays portable (MySQL 8 and the SQLite unit harness): no window
+ * functions, no MySQL-only syntax.
+ */
+class BudgetSnapshotRepository
+{
+    /** Amount columns summed into every read shape. */
+    private const AMOUNT_COLUMNS = [
+        'allocated_pba', 'allocated_received', 'transfer', 'disbursed', 'pending', 'po_commitment', 'remaining',
+    ];
+
+    /**
+     * The '|' encoding migration 103 backfills. Missing dimensions collapse to
+     * -1 so two grains never share a key.
+     */
+    public static function grainKey(
+        int $fiscalYear,
+        string $scope,
+        ?int $organizationId,
+        string $snapshotDate,
+        ?int $allocationId = null,
+        ?int $planId = null,
+        ?int $projectId = null,
+        ?int $activityId = null,
+        ?int $expenseTypeId = null,
+        ?int $expenseItemId = null,
+    ): string {
+        return implode('|', [
+            $fiscalYear,
+            $scope,
+            $organizationId ?? -1,
+            $snapshotDate,
+            $allocationId ?? -1,
+            $planId ?? -1,
+            $projectId ?? -1,
+            $activityId ?? -1,
+            $expenseTypeId ?? -1,
+            $expenseItemId ?? -1,
+        ]);
+    }
+
+    public function hasSnapshots(int $fiscalYear, ?array $orgIds, string $scope = 'org_total'): bool
+    {
+        [$scopeSql, $scopeParams] = $this->scopeFilter($orgIds);
+
+        return Database::queryOne(
+            "SELECT 1 AS found FROM budget_monthly_snapshots
+             WHERE fiscal_year = ? AND snapshot_scope = ?{$scopeSql}
+             LIMIT 1",
+            array_merge([$fiscalYear, $scope], $scopeParams)
+        ) !== null;
+    }
+
+    public function latestDate(
+        int $fiscalYear,
+        ?array $orgIds,
+        ?string $asOfDate = null,
+        string $scope = 'org_total',
+    ): ?string {
+        [$scopeSql, $scopeParams] = $this->scopeFilter($orgIds);
+        $row = Database::queryOne(
+            "SELECT MAX(snapshot_date) AS as_of_date FROM budget_monthly_snapshots
+             WHERE fiscal_year = ? AND snapshot_scope = ?
+               AND (? IS NULL OR snapshot_date <= ?){$scopeSql}",
+            array_merge([$fiscalYear, $scope, $asOfDate, $asOfDate], $scopeParams)
+        );
+        $date = $row['as_of_date'] ?? null;
+
+        return $date === null ? null : (string) $date;
+    }
+
+    /** @return list<string> */
+    public function availableDates(int $fiscalYear, ?array $orgIds, string $scope = 'org_total'): array
+    {
+        [$scopeSql, $scopeParams] = $this->scopeFilter($orgIds);
+        $rows = Database::query(
+            "SELECT DISTINCT snapshot_date FROM budget_monthly_snapshots
+             WHERE fiscal_year = ? AND snapshot_scope = ?{$scopeSql}
+             ORDER BY snapshot_date",
+            array_merge([$fiscalYear, $scope], $scopeParams)
+        );
+
+        return array_map(static fn (array $r): string => (string) $r['snapshot_date'], $rows);
+    }
+
+    /**
+     * Sum of each organization's latest snapshot row (org_total grain).
+     *
+     * @param list<int>|null $orgIds
+     * @return array{
+     *   allocated_pba:float, allocated_received:float, transfer:float, disbursed:float,
+     *   pending:float, po:float, remaining:float, as_of_date:?string
+     * }
+     */
+    public function latestOrgSummary(int $fiscalYear, ?array $orgIds, ?string $asOfDate = null): array
+    {
+        [$scopeSql, $scopeParams] = $this->scopeFilter($orgIds);
+        $bounded = "fiscal_year = ? AND snapshot_scope = 'org_total'
+                    AND (? IS NULL OR snapshot_date <= ?)";
+        $params = array_merge(
+            [$fiscalYear, $asOfDate, $asOfDate],
+            $scopeParams,
+            [$fiscalYear, $asOfDate, $asOfDate],
+            $scopeParams
+        );
+
+        $row = Database::queryOne(
+            "SELECT
+                COALESCE(SUM(s.allocated_pba), 0)      AS allocated_pba,
+                COALESCE(SUM(s.allocated_received), 0) AS allocated_received,
+                COALESCE(SUM(s.transfer), 0)           AS transfer,
+                COALESCE(SUM(s.disbursed), 0)          AS disbursed,
+                COALESCE(SUM(s.pending), 0)            AS pending,
+                COALESCE(SUM(s.po_commitment), 0)      AS po_commitment,
+                COALESCE(SUM(s.remaining), 0)          AS remaining,
+                MAX(s.snapshot_date)                   AS as_of_date
+             FROM budget_monthly_snapshots s
+             INNER JOIN (
+                 SELECT organization_id, MAX(snapshot_date) AS max_date
+                 FROM budget_monthly_snapshots
+                 WHERE {$bounded}{$scopeSql}
+                 GROUP BY organization_id
+             ) latest
+               ON latest.organization_id = s.organization_id
+              AND latest.max_date = s.snapshot_date
+             WHERE s.{$bounded}{$scopeSql}",
+            $params
+        ) ?? [];
+
+        $summary = [];
+        foreach (self::AMOUNT_COLUMNS as $column) {
+            $key = $column === 'po_commitment' ? 'po' : $column;
+            $summary[$key] = (float) ($row[$column] ?? 0);
+        }
+        $summary['as_of_date'] = isset($row['as_of_date']) ? (string) $row['as_of_date'] : null;
+
+        return $summary;
+    }
+
+    /**
+     * YTD amounts per calendar month: each organization's latest row within
+     * that month, summed across organizations.
+     *
+     * fiscal_month is derived in PHP from snapshot_date, so a NULL column
+     * (legacy rows) and both drivers agree. Rows whose date cannot be parsed
+     * are skipped.
+     *
+     * @param list<int>|null $orgIds
+     * @return array<int,array<string,mixed>> keyed by calendar month 1..12
+     */
+    public function monthlyOrgSeries(int $fiscalYear, ?array $orgIds, ?string $asOfDate = null): array
+    {
+        [$scopeSql, $scopeParams] = $this->scopeFilter($orgIds);
+        $rows = Database::query(
+            "SELECT organization_id, snapshot_date" . $this->amountSelect()
+            . " FROM budget_monthly_snapshots
+             WHERE fiscal_year = ? AND snapshot_scope = 'org_total'
+               AND (? IS NULL OR snapshot_date <= ?){$scopeSql}",
+            array_merge([$fiscalYear, $asOfDate, $asOfDate], $scopeParams)
+        );
+
+        // Keep each organization's latest row per month, then sum across orgs.
+        $latestPerOrg = [];
+        foreach ($rows as $row) {
+            $month = $this->monthOf((string) $row['snapshot_date']);
+            if ($month === null) {
+                continue;
+            }
+            $orgKey = (string) ($row['organization_id'] ?? -1);
+            $current = $latestPerOrg[$month][$orgKey] ?? null;
+            if ($current === null || (string) $row['snapshot_date'] > (string) $current['snapshot_date']) {
+                $latestPerOrg[$month][$orgKey] = $row;
+            }
+        }
+
+        $series = [];
+        foreach ($latestPerOrg as $month => $orgRows) {
+            $series[$month] = ['as_of_date' => ''];
+            foreach (self::AMOUNT_COLUMNS as $column) {
+                $series[$month][$column] = 0.0;
+            }
+            foreach ($orgRows as $row) {
+                foreach (self::AMOUNT_COLUMNS as $column) {
+                    $series[$month][$column] += (float) ($row[$column] ?? 0);
+                }
+                $series[$month]['as_of_date'] = max($series[$month]['as_of_date'], (string) $row['snapshot_date']);
+            }
+        }
+        ksort($series);
+
+        return $series;
+    }
+
+    /**
+     * Latest activity/expense-item snapshot per grain (activity_item scope).
+     *
+     * @param array{sql:string,params:array<int,mixed>}|null $scopeFilter
+     * @return array<int,array<string,mixed>>
+     */
+    public function latestActivityBreakdown(
+        int $fiscalYear,
+        ?int $orgId,
+        ?array $scopeFilter = null,
+        ?string $asOfDate = null,
+    ): array {
+        $sql = "SELECT organization_id, plan_id, project_id, activity_id,
+                       expense_type_id, expense_item_id, snapshot_date"
+            . $this->amountSelect()
+            . " FROM budget_monthly_snapshots
+              WHERE fiscal_year = ? AND snapshot_scope = 'activity_item'
+                AND (? IS NULL OR snapshot_date <= ?)";
+        $params = [$fiscalYear, $asOfDate, $asOfDate];
+        if ($orgId !== null) {
+            $sql .= " AND organization_id = ?";
+            $params[] = $orgId;
+        }
+        if ($scopeFilter !== null && $scopeFilter['sql'] !== '1=1') {
+            $sql .= " AND {$scopeFilter['sql']}";
+            foreach ($scopeFilter['params'] as $param) {
+                $params[] = $param;
+            }
+        }
+
+        $latest = [];
+        foreach (Database::query($sql, $params) as $row) {
+            // The grouping dims are the read grain; allocation_id is not part
+            // of an activity_item breakdown.
+            $grain = implode('|', [
+                $row['organization_id'] ?? -1,
+                $row['plan_id'] ?? -1,
+                $row['project_id'] ?? -1,
+                $row['activity_id'] ?? -1,
+                $row['expense_type_id'] ?? -1,
+                $row['expense_item_id'] ?? -1,
+            ]);
+            if (!isset($latest[$grain]) || (string) $row['snapshot_date'] > (string) $latest[$grain]['snapshot_date']) {
+                $latest[$grain] = $row;
+            }
+        }
+
+        $out = [];
+        foreach ($latest as $row) {
+            $item = [
+                'organization_id' => isset($row['organization_id']) ? (int) $row['organization_id'] : null,
+                'plan_id' => isset($row['plan_id']) ? (int) $row['plan_id'] : null,
+                'project_id' => isset($row['project_id']) ? (int) $row['project_id'] : null,
+                'activity_id' => isset($row['activity_id']) ? (int) $row['activity_id'] : null,
+                'expense_type_id' => isset($row['expense_type_id']) ? (int) $row['expense_type_id'] : null,
+                'expense_item_id' => isset($row['expense_item_id']) ? (int) $row['expense_item_id'] : null,
+                'as_of_date' => (string) $row['snapshot_date'],
+            ];
+            foreach (self::AMOUNT_COLUMNS as $column) {
+                $item[$column] = (float) ($row[$column] ?? 0);
+            }
+            $out[] = $item;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Portable upsert over grain_key inside one transaction.
+     *
+     * Inserts are counted from a pre-query of existing grain keys inside the
+     * transaction; MySQL reports rowCount 2 for an update and SQLite reports 1
+     * for both, so updates = total rows - inserts.
+     *
+     * @param array<int,array<string,mixed>> $rows
+     * @return array{inserted:int, updated:int}
+     */
+    public function upsertBatch(array $rows, string $batchId): array
+    {
+        if ($rows === []) {
+            return ['inserted' => 0, 'updated' => 0];
+        }
+
+        $isSqlite = Database::getInstance()->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'sqlite';
+        $columns = [
+            'fiscal_year', 'snapshot_scope', 'organization_id', 'fiscal_month',
+            'plan_id', 'project_id', 'activity_id', 'expense_type_id', 'expense_item_id',
+            'snapshot_date', 'allocated_pba', 'allocated_received', 'transfer',
+            'disbursed', 'pending', 'po_commitment', 'remaining', 'import_batch_id', 'grain_key',
+        ];
+        $placeholders = implode(', ', array_fill(0, count($columns), '?'));
+
+        $set = [];
+        foreach ($columns as $column) {
+            if ($column === 'grain_key') {
+                continue;
+            }
+            $set[] = $isSqlite
+                ? "{$column} = excluded.{$column}"
+                : "{$column} = VALUES({$column})";
+        }
+        $conflict = $isSqlite
+            ? 'ON CONFLICT(grain_key) DO UPDATE SET ' . implode(', ', $set)
+            : 'ON DUPLICATE KEY UPDATE ' . implode(', ', $set);
+
+        Database::beginTransaction();
+        try {
+            $keys = array_map(static fn (array $r): string => (string) $r['grain_key'], $rows);
+            $existing = $this->existingGrainKeys($keys);
+            $inserted = 0;
+
+            foreach ($rows as $row) {
+                $row['import_batch_id'] = $batchId;
+                $params = [];
+                foreach ($columns as $column) {
+                    $params[] = $row[$column] ?? null;
+                }
+                Database::query(
+                    "INSERT INTO budget_monthly_snapshots (" . implode(', ', $columns) . ")
+                     VALUES ({$placeholders}) {$conflict}",
+                    $params
+                );
+                if (!isset($existing[$row['grain_key']])) {
+                    $inserted++;
+                }
+            }
+
+            Database::commit();
+        } catch (\Throwable $e) {
+            Database::rollback();
+            throw $e;
+        }
+
+        return ['inserted' => $inserted, 'updated' => count($rows) - $inserted];
+    }
+
+    /**
+     * @param list<string> $keys
+     * @return array<string,true>
+     */
+    private function existingGrainKeys(array $keys): array
+    {
+        $placeholders = implode(',', array_fill(0, count($keys), '?'));
+        $rows = Database::query(
+            "SELECT grain_key FROM budget_monthly_snapshots WHERE grain_key IN ({$placeholders})",
+            $keys
+        );
+        $found = [];
+        foreach ($rows as $row) {
+            $found[(string) $row['grain_key']] = true;
+        }
+
+        return $found;
+    }
+
+    /** Select fragment for the amount columns, aliased as plain names. */
+    private function amountSelect(): string
+    {
+        return ', ' . implode(', ', self::AMOUNT_COLUMNS);
+    }
+
+    /** Integer month of a 'YYYY-MM-DD' string, or null when it cannot be read. */
+    private function monthOf(string $date): ?int
+    {
+        if (preg_match('/^\d{4}-(\d{2})-\d{2}$/', $date, $m) !== 1) {
+            return null;
+        }
+        $month = (int) $m[1];
+
+        return $month >= 1 && $month <= 12 ? $month : null;
+    }
+
+    /**
+     * Mirrors DashboardService::scopeFilter: null = no filter, [] = deny all.
+     *
+     * @param list<int>|null $orgIds
+     * @return array{string, list<int>}
+     */
+    private function scopeFilter(?array $orgIds): array
+    {
+        if ($orgIds === null) {
+            return ['', []];
+        }
+        if ($orgIds === []) {
+            return [' AND 1=0', []];
+        }
+
+        return [
+            ' AND organization_id IN (' . implode(',', array_fill(0, count($orgIds), '?')) . ')',
+            array_map('intval', $orgIds),
+        ];
+    }
+}
