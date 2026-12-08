@@ -21,6 +21,8 @@ final class ApplyMigrationsTest extends TestCase
     private string $logFile;
     private string $ledgerFile;
     private string $fakeMysql;
+    /** Per-test schema name, so the runner's lock file never collides with a straggler run. */
+    private string $dbName;
 
     protected function setUp(): void
     {
@@ -28,6 +30,7 @@ final class ApplyMigrationsTest extends TestCase
         $this->migrationsDir = $this->workDir . '/migrations';
         $this->logFile = $this->workDir . '/argv.log';
         $this->ledgerFile = $this->workDir . '/ledger';
+        $this->dbName = 'hr_budget_test_fake_' . bin2hex(random_bytes(4));
         mkdir($this->migrationsDir, 0777, true);
         file_put_contents($this->migrationsDir . '/migrations.manifest', "093_test.sql\n");
         file_put_contents($this->migrationsDir . '/093_test.sql', "SELECT 1;\n");
@@ -132,7 +135,7 @@ PHP);
             'MIGRATIONS_DIR' => $this->migrationsDir,
             // The app's names, which are what exercises the one-.env contract;
             // the exported names win over the (absent) file (F1).
-            'DB_DATABASE' => 'hr_budget_test_fake',
+            'DB_DATABASE' => $this->dbName,
             'DB_USERNAME' => 'fake',
             'DB_PASSWORD' => 'fake-pass',
             'DB_HOST' => 'fake-host',
@@ -316,7 +319,7 @@ PHP);
 
     public function test_runner_fails_fast_when_another_run_holds_the_lock(): void
     {
-        $lockPath = sys_get_temp_dir() . '/hr_budget_migrations_hr_budget_test_fake.lock';
+        $lockPath = sys_get_temp_dir() . '/hr_budget_migrations_' . $this->dbName . '.lock';
         $handle = fopen($lockPath, 'c');
         self::assertIsResource($handle);
         self::assertTrue(flock($handle, LOCK_EX));
