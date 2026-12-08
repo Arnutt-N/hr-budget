@@ -95,8 +95,8 @@ class BudgetSnapshotRepository
         [$scopeSql, $scopeParams] = $this->scopeFilter($orgIds);
         $row = Database::queryOne(
             "SELECT MAX(snapshot_date) AS as_of_date FROM budget_monthly_snapshots
-             WHERE fiscal_year = ? AND snapshot_scope = ?
-               AND (? IS NULL OR snapshot_date <= ?){$scopeSql}",
+             WHERE fiscal_year = ? AND snapshot_scope = ?" . $this->readableGrainSql($scope)
+               . " AND (? IS NULL OR snapshot_date <= ?){$scopeSql}",
             array_merge([$fiscalYear, $scope, $asOfDate, $asOfDate], $scopeParams)
         );
         $date = $row['as_of_date'] ?? null;

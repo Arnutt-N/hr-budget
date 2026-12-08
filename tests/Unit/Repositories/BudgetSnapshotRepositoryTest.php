@@ -156,6 +156,17 @@ final class BudgetSnapshotRepositoryTest extends TestCase
         $this->assertSame('2024-11-30', $series[11]['as_of_date']);
     }
 
+    public function test_latest_date_ignores_unusable_legacy_rows(): void
+    {
+        // as_of_date must agree with what the readers can see: a later legacy
+        // row would otherwise report a date newer than the summary's own.
+        $this->seed(['organization_id' => 1, 'snapshot_date' => '2025-09-30', 'disbursed' => 100]);
+        $this->seed(['organization_id' => null, 'snapshot_date' => '2025-12-31', 'disbursed' => 999]);
+        $this->seed(['organization_id' => 1, 'snapshot_date' => '2025-12-31', 'plan_id' => 5, 'disbursed' => 999]);
+
+        $this->assertSame('2025-09-30', $this->repo->latestDate(2568, null));
+    }
+
     public function test_latest_activity_breakdown_one_row_per_grain_and_scopes(): void
     {
         $this->seed(['snapshot_scope' => 'activity_item', 'activity_id' => 7, 'expense_item_id' => 3,
