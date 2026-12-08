@@ -85,6 +85,25 @@ class BudgetSnapshotRepository
         return $date === null ? null : (string) $date;
     }
 
+    /**
+     * Distinct fiscal years that have snapshots in scope, newest first.
+     *
+     * @param list<int>|null $orgIds
+     * @return list<int>
+     */
+    public function availableFiscalYears(?array $orgIds, string $scope = 'org_total'): array
+    {
+        [$scopeSql, $scopeParams] = $this->scopeFilter($orgIds);
+        $rows = Database::query(
+            "SELECT DISTINCT fiscal_year FROM budget_monthly_snapshots
+             WHERE snapshot_scope = ?{$scopeSql}
+             ORDER BY fiscal_year DESC",
+            array_merge([$scope], $scopeParams)
+        );
+
+        return array_map(static fn (array $r): int => (int) $r['fiscal_year'], $rows);
+    }
+
     /** @return list<string> */
     public function availableDates(int $fiscalYear, ?array $orgIds, string $scope = 'org_total'): array
     {

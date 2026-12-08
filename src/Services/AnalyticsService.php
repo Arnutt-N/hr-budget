@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Repositories\AnalyticsRepository;
+use App\Repositories\BudgetSnapshotRepository;
 
 /**
  * Read-only analytics aggregations for the SPA /analytics page.
@@ -45,34 +46,46 @@ final class AnalyticsService
 
     private const FISCAL_START_MONTH = 10; // October
 
+    private const YEAR_ROW_LIMIT = 5;
+
     public function __construct(
         private readonly AnalyticsRepository $repo = new AnalyticsRepository(),
         private readonly AccessScopeResolver $scopeResolver = new AccessScopeResolver(),
+        private readonly BudgetSnapshotRepository $snapshotRepo = new BudgetSnapshotRepository(),
+        private readonly BudgetSnapshotService $snapshotService = new BudgetSnapshotService(),
     ) {}
 
     /**
      * Budget vs disbursed, dimensioned by year | quarter | month.
      *
+     * A fiscal year with org_total snapshots is read from the latest YTD rows
+     * (a stock per month/quarter, deltas for disbursed); years without them
+     * keep the tracking sums. ?source=tracking forces the tracking path.
+     *
      * @param array<string,mixed> $user
      * @return array{
-     *   dimension:string, scope:string,
-     *   rows: array<int,array<string,mixed>>
+     *   dimension:string, scope:string, rows: array<int,array<string,mixed>>,
+     *   data_source:string, as_of_date:?string
      * }
      */
-    public function comparison(array $user, int $fiscalYear, string $dimension): array
+    public function comparison(array $user, int $fiscalYear, string $dimension, ?string $source = null): array
     {
         $scope = $this->trackingsScope($user);
+        $orgIds = AccessScopeResolver::orgIdsFromFilter($scope['filter']);
+        $useSnapshots = $this->snapshotService->shouldUseSnapshots($fiscalYear, $orgIds, $source);
 
         $rows = match ($dimension) {
-            'quarter' => $this->quarterRows($fiscalYear, $scope['filter']),
-            'month'   => $this->monthRows($fiscalYear, $scope['filter']),
-            default   => $this->yearRows($scope['filter']),
+            'quarter' => $this->quarterRows($fiscalYear, $scope['filter'], $orgIds, $useSnapshots),
+            'month'   => $this->monthRows($fiscalYear, $scope['filter'], $orgIds, $useSnapshots),
+            default   => $this->yearRows($scope['filter'], $orgIds, $source),
         };
 
         return [
             'dimension' => $dimension,
             'scope' => $scope['label'],
             'rows' => $rows,
+            'data_source' => $useSnapshots ? 'snapshot' : 'tracking',
+            'as_of_date' => $useSnapshots ? $this->snapshotRepo->latestDate($fiscalYear, $orgIds) : null,
         ];
     }
 
@@ -80,16 +93,46 @@ final class AnalyticsService
      * Flat forecast (total allocated / 12) vs actual disbursed per month, both
      * with running-sum cumulatives, in fiscal-month order (Oct → Sep).
      *
+     * Snapshot years forecast against the latest YTD net budget and read the
+     * cumulative straight from the YTD series; tracking years keep the 12-row
+     * sums.
+     *
      * @param array<string,mixed> $user
      * @return array{
      *   scope:string, total_allocated:float, labels: list<string>,
      *   forecast_monthly: list<float>, actual_monthly: list<float>,
-     *   forecast_cumulative: list<float>, actual_cumulative: list<float>
+     *   forecast_cumulative: list<float>, actual_cumulative: list<float>,
+     *   data_source:string, as_of_date:?string
      * }
      */
-    public function forecast(array $user, int $fiscalYear): array
+    public function forecast(array $user, int $fiscalYear, ?string $source = null): array
     {
         $scope = $this->trackingsScope($user);
+        $orgIds = AccessScopeResolver::orgIdsFromFilter($scope['filter']);
+
+        if ($this->snapshotService->shouldUseSnapshots($fiscalYear, $orgIds, $source)) {
+            $summary = $this->snapshotService->summary($fiscalYear, $orgIds);
+            $series = $this->snapshotService->monthlySeries($fiscalYear, $orgIds);
+
+            $totalAllocated = (float) $summary['total_budget'];
+            $forecastMonthly = array_fill(
+                0,
+                self::MONTHS_PER_YEAR,
+                round($totalAllocated / self::MONTHS_PER_YEAR, 2)
+            );
+
+            return [
+                'scope' => $scope['label'],
+                'total_allocated' => $totalAllocated,
+                'labels' => self::MONTH_LABELS,
+                'forecast_monthly' => $forecastMonthly,
+                'actual_monthly' => $series['deltas'],
+                'forecast_cumulative' => $this->runningSum($forecastMonthly),
+                'actual_cumulative' => $series['cumulative'],
+                'data_source' => 'snapshot',
+                'as_of_date' => $summary['as_of_date'],
+            ];
+        }
 
         $data = $this->repo->yearAllocatedAndMonthlyDisbursed($fiscalYear, $scope['filter']);
         $totalAllocated = (float) ($data['total_allocated'] ?? 0);
@@ -107,6 +150,8 @@ final class AnalyticsService
             'actual_monthly' => $actualMonthly,
             'forecast_cumulative' => $this->runningSum($forecastMonthly),
             'actual_cumulative' => $this->runningSum($actualMonthly),
+            'data_source' => 'tracking',
+            'as_of_date' => null,
         ];
     }
 
@@ -150,30 +195,84 @@ final class AnalyticsService
     // ---- dimension builders ------------------------------------------------
 
     /**
+     * Years from trackings, plus (unless tracking is forced) years that only
+     * have snapshots. A year with snapshots in scope reports the latest YTD
+     * stock; the merged list keeps the newest 5 years.
+     *
      * @param array{sql:string, params:array<int,mixed>} $filter
-     * @return array<int,array{fiscal_year:int, budget:float, disbursed:float}>
+     * @param list<int>|null $orgIds
+     * @return array<int,array{fiscal_year:int, budget:float, disbursed:float, data_source:string, as_of_date:?string}>
      */
-    private function yearRows(array $filter): array
+    private function yearRows(array $filter, ?array $orgIds, ?string $source): array
     {
-        return array_map(
-            static fn (array $row): array => [
-                'fiscal_year' => (int) $row['fiscal_year'],
-                'budget' => (float) $row['budget'],
-                'disbursed' => (float) $row['disbursed'],
-            ],
-            $this->repo->yearlyComparison($filter)
-        );
+        $trackingByYear = [];
+        foreach ($this->repo->yearlyComparison($filter, null) as $row) {
+            $trackingByYear[(int) $row['fiscal_year']] = $row;
+        }
+
+        $years = array_keys($trackingByYear);
+        if ($source !== 'tracking') {
+            $years = array_merge($years, $this->snapshotRepo->availableFiscalYears($orgIds));
+        }
+        $years = array_values(array_unique(array_map('intval', $years)));
+        rsort($years);
+        $years = array_slice($years, 0, self::YEAR_ROW_LIMIT);
+
+        $rows = [];
+        foreach ($years as $year) {
+            if ($this->snapshotService->shouldUseSnapshots($year, $orgIds, $source)) {
+                $summary = $this->snapshotService->summary($year, $orgIds);
+                $rows[] = [
+                    'fiscal_year' => $year,
+                    'budget' => (float) $summary['total_budget'],
+                    'disbursed' => (float) $summary['disbursed'],
+                    'data_source' => 'snapshot',
+                    'as_of_date' => $summary['as_of_date'],
+                ];
+                continue;
+            }
+            if (!isset($trackingByYear[$year])) {
+                continue;
+            }
+            $rows[] = [
+                'fiscal_year' => $year,
+                'budget' => (float) $trackingByYear[$year]['budget'],
+                'disbursed' => (float) $trackingByYear[$year]['disbursed'],
+                'data_source' => 'tracking',
+                'as_of_date' => null,
+            ];
+        }
+
+        return $rows;
     }
 
     /**
+     * Quarter budget is the net stock at the quarter's last available
+     * snapshot; quarter disbursed is the YTD delta (BudgetSnapshotService's
+     * quarter-end rule). Tracking path unchanged.
+     *
      * @param array{sql:string, params:array<int,mixed>} $filter
+     * @param list<int>|null $orgIds
      * @return array<int,array{label:string, budget:float, disbursed:float}>
      */
-    private function quarterRows(int $fiscalYear, array $filter): array
+    private function quarterRows(int $fiscalYear, array $filter, ?array $orgIds, bool $useSnapshots): array
     {
-        $row = $this->repo->quarterlyComparison($fiscalYear, $filter);
-
         $rows = [];
+
+        if ($useSnapshots) {
+            $series = $this->snapshotService->monthlySeries($fiscalYear, $orgIds);
+            foreach ($series['quarterly'] as $index => $quarter) {
+                $rows[] = [
+                    'label' => self::QUARTER_LABELS[$index],
+                    'budget' => (float) $quarter['budget'],
+                    'disbursed' => (float) $quarter['disbursed'],
+                ];
+            }
+
+            return $rows;
+        }
+
+        $row = $this->repo->quarterlyComparison($fiscalYear, $filter);
         for ($q = 1; $q <= 4; $q++) {
             $rows[] = [
                 'label' => self::QUARTER_LABELS[$q - 1],
@@ -187,12 +286,29 @@ final class AnalyticsService
 
     /**
      * 12 buckets in fiscal-month order (Oct → Sep), filling missing months.
+     * Snapshot months pair the disbursed delta with the month's net budget
+     * stock; tracking months keep the summed flows.
      *
      * @param array{sql:string, params:array<int,mixed>} $filter
+     * @param list<int>|null $orgIds
      * @return array<int,array{label:string, budget:float, disbursed:float}>
      */
-    private function monthRows(int $fiscalYear, array $filter): array
+    private function monthRows(int $fiscalYear, array $filter, ?array $orgIds, bool $useSnapshots): array
     {
+        if ($useSnapshots) {
+            $series = $this->snapshotService->monthlySeries($fiscalYear, $orgIds);
+            $rows = [];
+            for ($i = 0; $i < self::MONTHS_PER_YEAR; $i++) {
+                $rows[] = [
+                    'label' => self::MONTH_LABELS[$i],
+                    'budget' => (float) $series['cumulative_budget'][$i],
+                    'disbursed' => (float) $series['deltas'][$i],
+                ];
+            }
+
+            return $rows;
+        }
+
         $monthly = $this->repo->monthlyComparison($fiscalYear, $filter);
         $budget = $this->bucketByFiscalMonth($monthly, 'budget');
         $disbursed = $this->bucketByFiscalMonth($monthly, 'disbursed');

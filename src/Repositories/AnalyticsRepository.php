@@ -34,12 +34,13 @@ final class AnalyticsRepository
 
     /**
      * Per fiscal year: budget (allocated+transfer) + disbursed, newest first.
-     * Optionally bounded to the most recent $limit years.
+     * Optionally bounded to the most recent $limit years; null = all years
+     * (the service merges snapshot-only years before applying the row limit).
      *
      * @param array{sql:string, params:array<int,mixed>} $scope
      * @return array<int,array<string,mixed>>
      */
-    public function yearlyComparison(array $scope, int $limit = 5): array
+    public function yearlyComparison(array $scope, ?int $limit = 5): array
     {
         $sql = "SELECT
                     bt.fiscal_year AS fiscal_year,
@@ -48,10 +49,13 @@ final class AnalyticsRepository
                 FROM budget_trackings bt
                 WHERE {$scope['sql']}
                 GROUP BY bt.fiscal_year
-                ORDER BY bt.fiscal_year DESC
-                LIMIT ?";
+                ORDER BY bt.fiscal_year DESC";
 
-        $params = array_merge($scope['params'], [$limit]);
+        $params = $scope['params'];
+        if ($limit !== null) {
+            $sql .= " LIMIT ?";
+            $params[] = $limit;
+        }
 
         return Database::query($sql, $params);
     }

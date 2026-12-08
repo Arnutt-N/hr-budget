@@ -266,4 +266,24 @@ final class AccessScopeResolver
         $placeholders = implode(',', array_fill(0, count($orgIds), '?'));
         return ['sql' => "$column IN ($placeholders)", 'params' => $orgIds];
     }
+
+    /**
+     * Org ids equivalent to an orgScopeFilter() fragment, for readers that
+     * take a list instead of SQL: '1=1' = unrestricted (null), '1=0' =
+     * deny-all ([]), otherwise the fragment's org ids.
+     *
+     * @param array{sql:string, params:array<int,mixed>} $filter
+     * @return list<int>|null
+     */
+    public static function orgIdsFromFilter(array $filter): ?array
+    {
+        if ($filter['sql'] === '1=1') {
+            return null;
+        }
+        if ($filter['sql'] === '1=0') {
+            return [];
+        }
+
+        return array_map('intval', $filter['params']);
+    }
 }
