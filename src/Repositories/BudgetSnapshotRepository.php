@@ -240,12 +240,13 @@ class BudgetSnapshotRepository
     }
 
     /**
-     * Latest activity/expense-item snapshot per grain (activity_item scope).
+     * Every activity_item row for the year (all close-of-period dates) within
+     * scope/asOfDate — the history the quarterly delta splits need.
      *
      * @param array{sql:string,params:array<int,mixed>}|null $scopeFilter
      * @return array<int,array<string,mixed>>
      */
-    public function latestActivityBreakdown(
+    public function activityRows(
         int $fiscalYear,
         ?int $orgId,
         ?array $scopeFilter = null,
@@ -269,8 +270,23 @@ class BudgetSnapshotRepository
             }
         }
 
+        return Database::query($sql, $params);
+    }
+
+    /**
+     * Latest activity/expense-item snapshot per grain (activity_item scope).
+     *
+     * @param array{sql:string,params:array<int,mixed>}|null $scopeFilter
+     * @return array<int,array<string,mixed>>
+     */
+    public function latestActivityBreakdown(
+        int $fiscalYear,
+        ?int $orgId,
+        ?array $scopeFilter = null,
+        ?string $asOfDate = null,
+    ): array {
         $latest = [];
-        foreach (Database::query($sql, $params) as $row) {
+        foreach ($this->activityRows($fiscalYear, $orgId, $scopeFilter, $asOfDate) as $row) {
             // The grouping dims are the read grain; allocation_id is not part
             // of an activity_item breakdown.
             $grain = implode('|', [

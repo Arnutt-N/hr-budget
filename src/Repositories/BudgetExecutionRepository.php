@@ -119,15 +119,81 @@ final class BudgetExecutionRepository
     }
 
     /**
-     * Distinct fiscal years that have any disbursement data, newest first.
+     * Display names for the activity_item report, in three portable lookups:
+     * organization, activity (with the activity's catalog project id) and
+     * project names, keyed by id.
+     *
+     * @param list<int> $organizationIds
+     * @param list<int> $activityIds
+     * @return array{
+     *   organizations: array<int,string>,
+     *   activities: array<int,array{name:string,project_id:?int}>,
+     *   projects: array<int,string>
+     * }
+     */
+    public function snapshotDisplayNames(array $organizationIds, array $activityIds): array
+    {
+        $organizations = [];
+        foreach ($this->rowsById('organizations', 'id, name_th', $organizationIds) as $row) {
+            $organizations[(int) $row['id']] = (string) $row['name_th'];
+        }
+
+        $activities = [];
+        $projectIds = [];
+        foreach ($this->rowsById('activities', 'id, name_th, project_id', $activityIds) as $row) {
+            $activities[(int) $row['id']] = [
+                'name' => (string) $row['name_th'],
+                'project_id' => $row['project_id'] === null ? null : (int) $row['project_id'],
+            ];
+            if ($row['project_id'] !== null) {
+                $projectIds[] = (int) $row['project_id'];
+            }
+        }
+
+        $projects = [];
+        foreach ($this->rowsById('projects', 'id, name_th', $projectIds) as $row) {
+            $projects[(int) $row['id']] = (string) $row['name_th'];
+        }
+
+        return ['organizations' => $organizations, 'activities' => $activities, 'projects' => $projects];
+    }
+
+    /**
+     * Distinct fiscal years with disbursement data OR cumulative snapshots,
+     * newest first.
      *
      * @return array<int,array<string,mixed>>
      */
     public function availableYears(): array
     {
         return Database::query(
-            "SELECT DISTINCT fiscal_year FROM disbursement_sessions
+            "SELECT fiscal_year FROM (
+                 SELECT fiscal_year FROM disbursement_sessions
+                 UNION
+                 SELECT fiscal_year FROM budget_monthly_snapshots
+             ) years
              ORDER BY fiscal_year DESC"
         );
+    }
+
+    /**
+     * Rows of one table for a set of ids (one query, portable IN list).
+     * $table / $columns are internal constants, never user input.
+     *
+     * @param list<int> $ids
+     * @return array<int,array<string,mixed>>
+     */
+    private function rowsById(string $table, string $columns, array $ids): array
+    {
+        $ids = array_values(array_unique(array_filter(
+            array_map('intval', $ids),
+            static fn (int $id): bool => $id > 0
+        )));
+        if ($ids === []) {
+            return [];
+        }
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+
+        return Database::query("SELECT {$columns} FROM {$table} WHERE id IN ({$placeholders})", $ids);
     }
 }

@@ -31,7 +31,12 @@ final class BudgetExecutionController
         $user = AuthMiddleware::require();
 
         try {
-            $result = $this->service->report($this->resolveFiscalYear(), $this->resolveOrg(), $user);
+            $result = $this->service->report(
+                $this->resolveFiscalYear(),
+                $this->resolveOrg(),
+                $user,
+                $this->resolveSource(),
+            );
             if ($result === null) {
                 ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงข้อมูลหน่วยงานนี้');
                 return;
@@ -61,7 +66,7 @@ final class BudgetExecutionController
 
         try {
             $fiscalYear = $this->resolveFiscalYear();
-            $rows = $this->service->exportRows($fiscalYear, $this->resolveOrg(), $user);
+            $rows = $this->service->exportRows($fiscalYear, $this->resolveOrg(), $user, $this->resolveSource());
             if ($rows === null) {
                 ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงข้อมูลหน่วยงานนี้');
                 return;
@@ -105,23 +110,25 @@ final class BudgetExecutionController
 
         $headers = [
             'A' => 'หน่วยงาน',
-            'B' => 'ผลผลิต/โครงการ',
-            'C' => 'กิจกรรม',
-            'D' => 'งบจัดสรร',
-            'E' => 'โอน/เปลี่ยนแปลง',
-            'F' => 'งบสุทธิ',
-            'G' => 'เบิกจ่าย',
-            'H' => 'PO คงค้าง',
-            'I' => 'รอเบิก',
-            'J' => 'รวมใช้ไป',
-            'K' => 'คงเหลือ',
-            'L' => '% ใช้ไป',
+            'B' => 'งบตาม พ.ร.บ.',
+            'C' => 'ณ วันที่',
+            'D' => 'ผลผลิต/โครงการ',
+            'E' => 'กิจกรรม',
+            'F' => 'งบจัดสรร',
+            'G' => 'โอน/เปลี่ยนแปลง',
+            'H' => 'งบสุทธิ',
+            'I' => 'เบิกจ่าย',
+            'J' => 'PO คงค้าง',
+            'K' => 'รอเบิก',
+            'L' => 'รวมใช้ไป',
+            'M' => 'คงเหลือ',
+            'N' => '% ใช้ไป',
         ];
         foreach ($headers as $col => $text) {
             $sheet->setCellValue($col . '1', $text);
             $sheet->getColumnDimension($col)->setAutoSize(true);
         }
-        $sheet->getStyle('A1:L1')->applyFromArray([
+        $sheet->getStyle('A1:N1')->applyFromArray([
             'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
             'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '4B5563']],
             'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER],
@@ -134,26 +141,30 @@ final class BudgetExecutionController
             // '=', '+', '-', '@', tab or CR cannot be evaluated as a formula
             // when the workbook is opened (CSV/Excel formula injection).
             $sheet->setCellValueExplicit('A' . $rowNum, (string) $r['org_name'], DataType::TYPE_STRING);
-            $sheet->setCellValueExplicit('B' . $rowNum, (string) $r['project_name'], DataType::TYPE_STRING);
-            $sheet->setCellValueExplicit('C' . $rowNum, (string) $r['activity_name'], DataType::TYPE_STRING);
-            $sheet->setCellValue('D' . $rowNum, $r['allocated']);
-            $sheet->setCellValue('E' . $rowNum, $r['transfer']);
-            $sheet->setCellValue('F' . $rowNum, $r['net_budget']);
-            $sheet->setCellValue('G' . $rowNum, $r['disbursed']);
-            $sheet->setCellValue('H' . $rowNum, $r['po']);
-            $sheet->setCellValue('I' . $rowNum, $r['pending']);
-            $sheet->setCellValue('J' . $rowNum, $r['total_used']);
-            $sheet->setCellValue('K' . $rowNum, $r['balance']);
-            $sheet->setCellValue('L' . $rowNum, ((float) $r['used_percent']) / 100);
+            // '' for a tracking year: no งบตาม พ.ร.บ. / close-of-period date.
+            $sheet->setCellValue('B' . $rowNum, $r['allocated_pba']);
+            $sheet->setCellValueExplicit('C' . $rowNum, (string) $r['as_of_date'], DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit('D' . $rowNum, (string) $r['project_name'], DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit('E' . $rowNum, (string) $r['activity_name'], DataType::TYPE_STRING);
+            $sheet->setCellValue('F' . $rowNum, $r['allocated']);
+            $sheet->setCellValue('G' . $rowNum, $r['transfer']);
+            $sheet->setCellValue('H' . $rowNum, $r['net_budget']);
+            $sheet->setCellValue('I' . $rowNum, $r['disbursed']);
+            $sheet->setCellValue('J' . $rowNum, $r['po']);
+            $sheet->setCellValue('K' . $rowNum, $r['pending']);
+            $sheet->setCellValue('L' . $rowNum, $r['total_used']);
+            $sheet->setCellValue('M' . $rowNum, $r['balance']);
+            $sheet->setCellValue('N' . $rowNum, ((float) $r['used_percent']) / 100);
 
             $rowNum++;
         }
 
         $lastRow = $rowNum - 1;
         if ($lastRow >= 2) {
-            $sheet->getStyle("D2:K{$lastRow}")->getNumberFormat()->setFormatCode('#,##0.00');
-            $sheet->getStyle("L2:L{$lastRow}")->getNumberFormat()->setFormatCode('0.0%');
-            $sheet->getStyle("A2:L{$lastRow}")
+            $sheet->getStyle("B2:B{$lastRow}")->getNumberFormat()->setFormatCode('#,##0.00');
+            $sheet->getStyle("F2:M{$lastRow}")->getNumberFormat()->setFormatCode('#,##0.00');
+            $sheet->getStyle("N2:N{$lastRow}")->getNumberFormat()->setFormatCode('0.0%');
+            $sheet->getStyle("A2:N{$lastRow}")
                 ->applyFromArray(['borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN]]]);
         }
 
@@ -181,5 +192,11 @@ final class BudgetExecutionController
         }
 
         return null;
+    }
+
+    /** Optional ?source=; only the literal 'tracking' changes the read path. */
+    private function resolveSource(): ?string
+    {
+        return is_string($_GET['source'] ?? null) ? $_GET['source'] : null;
     }
 }
