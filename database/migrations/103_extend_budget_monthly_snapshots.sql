@@ -21,6 +21,11 @@
 SET NAMES utf8mb4;
 
 -- 1. Columns (one atomic ALTER, guarded on the snapshot_scope sentinel).
+--    grain_key carries no DEFAULT: with a DEFAULT '' the first insert that
+--    omits it absorbs the '' key and every later one collides on 1062 (the
+--    Python ETL writes that exact column list). NOT NULL without a default
+--    fails loudly (1364) instead. It is backfilled in step 3 and added to the
+--    table as nullable-then-not-null below so the ALTER never needs a default.
 SET @has_cols = (
     SELECT COUNT(*) FROM information_schema.COLUMNS
     WHERE TABLE_SCHEMA = DATABASE()
@@ -38,7 +43,7 @@ SET @ddl = IF(@has_cols = 0,
         ADD COLUMN expense_item_id INT NULL,
         ADD COLUMN import_batch_id VARCHAR(64) NULL,
         ADD COLUMN updated_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-        ADD COLUMN grain_key VARCHAR(191) NOT NULL DEFAULT '''',
+        ADD COLUMN grain_key VARCHAR(191) NULL,
         ADD KEY idx_bms_scope_fy_org_date (fiscal_year, snapshot_scope, organization_id, snapshot_date),
         ADD KEY idx_bms_scope_fy_act_date (fiscal_year, snapshot_scope, activity_id, snapshot_date)',
     'DO 0');
@@ -103,14 +108,28 @@ SET @ddl = IF(@fk = 0,
     'DO 0');
 PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
--- 3. Backfill the grain key for every existing row (the '' default marks them).
---    Missing dimensions collapse to -1 so one grain key never equals another.
+-- 3. Backfill the grain key for every existing row (NULL marks them, since the
+--    column was added nullable with no default). Missing dimensions collapse
+--    to -1 so one grain key never equals another.
 UPDATE budget_monthly_snapshots
 SET grain_key = CONCAT_WS('|',
         fiscal_year, snapshot_scope, COALESCE(organization_id, -1), snapshot_date,
         COALESCE(allocation_id, -1), COALESCE(plan_id, -1), COALESCE(project_id, -1),
         COALESCE(activity_id, -1), COALESCE(expense_type_id, -1), COALESCE(expense_item_id, -1))
-WHERE grain_key = '';
+WHERE grain_key IS NULL;
+
+-- 3b. Enforce NOT NULL once every row has a key. Guarded on IS_NULLABLE so a
+--     re-run is a no-op. This runs after the backfill, so no default is needed
+--     on the populated column.
+SET @grain_nullable = (
+    SELECT IS_NULLABLE FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'budget_monthly_snapshots'
+      AND COLUMN_NAME = 'grain_key'
+);
+SET @ddl = IF(@grain_nullable = 'YES',
+    'ALTER TABLE budget_monthly_snapshots MODIFY grain_key VARCHAR(191) NOT NULL',
+    'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 -- 4. Unique grain key (guarded on STATISTICS so a re-run is a no-op).
 SET @has_uq = (
