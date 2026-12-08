@@ -27,10 +27,16 @@ final class BudgetSnapshotController
         $user = AuthMiddleware::require();
 
         try {
+            $dto = BudgetSnapshotQueryDto::fromQueryString();
+            $errors = $dto->validate();
+            if ($errors !== []) {
+                ApiResponse::validationFailed($errors);
+                return;
+            }
+
             $scope = $this->resolver->resolve($user);
             $orgIds = $scope['hasAll'] ? null : $scope['orgIds'];
-            $fiscalYear = $this->resolveFiscalYear();
-            ApiResponse::ok($this->service->availableDates($fiscalYear, $orgIds));
+            ApiResponse::ok($this->service->availableDates($dto->fiscalYear, $orgIds));
         } catch (\Throwable $e) {
             error_log("[BudgetSnapshotController::dates] {$e->getMessage()}");
             ApiResponse::error('ไม่สามารถดึงรายการวันที่ปิดงวดได้', 500);
@@ -92,17 +98,5 @@ final class BudgetSnapshotController
             error_log("[BudgetSnapshotController::import] {$e->getMessage()}");
             ApiResponse::error('นำเข้าข้อมูลผลเบิกจ่ายสะสมไม่สำเร็จ', 500);
         }
-    }
-
-    /** Fiscal year (Buddhist era) from ?year=, else config default. */
-    private function resolveFiscalYear(): int
-    {
-        $param = $_GET['year'] ?? null;
-        if ($param !== null && ctype_digit((string) $param)) {
-            return (int) $param;
-        }
-
-        $config = require __DIR__ . '/../../../config/app.php';
-        return (int) ($config['fiscal_year']['current'] ?? throw new \RuntimeException('Missing fiscal year configuration'));
     }
 }
