@@ -70,12 +70,22 @@ final class ImportBudgetSnapshotDto
         $rows = [];
         $rawErrors = [];
 
+        $seenGrains = [];
         foreach ($rawRows as $index => $rawRow) {
             if (!is_array($rawRow)) {
                 $rawErrors["rows.{$index}"] = 'รูปแบบรายการไม่ถูกต้อง';
                 continue;
             }
-            $rows[] = self::normalize($rawRow);
+            $row = self::normalize($rawRow);
+            // Two rows with the same grain key collapse into one at upsert,
+            // silently dropping the first payload. Reject it here instead.
+            $grain = (string) $row['grain_key'];
+            if (isset($seenGrains[$grain])) {
+                $rawErrors['rows.duplicates'] = 'มีรายการซ้ำกันเองในชุดนำเข้า (หน่วยงานและวันที่เดียวกัน)';
+                continue;
+            }
+            $seenGrains[$grain] = true;
+            $rows[] = $row;
         }
 
         // A real write needs an explicit dry_run=false.
@@ -159,6 +169,23 @@ final class ImportBudgetSnapshotDto
 
         if (!self::isValidDate((string) $row['snapshot_date'])) {
             $errors['snapshot_date'] = 'รูปแบบวันที่ต้องเป็น YYYY-MM-DD';
+        } elseif (self::fiscalYearOfDate((string) $row['snapshot_date']) !== $fiscalYear) {
+            // The date decides which year's series the row lands in; a
+            // mislabelled fiscal_year would put a May row inside the wrong
+            // year's deltas.
+            $errors['fiscal_year'] = 'ปีงบประมาณไม่ตรงกับวันที่ปิดงวด (ต้องตรงกับปีงบไทย ต.ค.–ก.ย.)';
+        }
+
+        // An org_total row is the whole organization's figure; carrying a
+        // plan/activity/expense dimension would land a second row on the same
+        // org+date and be summed into the headline. Dimensions belong to
+        // activity_item rows only.
+        if ((string) $row['snapshot_scope'] === 'org_total') {
+            foreach (['plan_id', 'project_id', 'activity_id', 'expense_type_id', 'expense_item_id'] as $dim) {
+                if ($row[$dim] !== null) {
+                    $errors[$dim] = 'แถวระดับหน่วยงานต้องไม่ระบุรหัสแผน/โครงการ/กิจกรรม/หมวดรายจ่าย';
+                }
+            }
         }
 
         // Columns that are inherently signed in the source PDF: a transfer can
@@ -230,5 +257,17 @@ final class ImportBudgetSnapshotDto
         [$year, $month, $day] = array_map('intval', explode('-', $date));
 
         return checkdate($month, $day, $year);
+    }
+
+    /**
+     * Thai fiscal year for a Gregorian date: October starts the next FY.
+     * 2024-10-31 → 2568, 2025-09-30 → 2568, 2025-10-01 → 2569.
+     */
+    private static function fiscalYearOfDate(string $date): int
+    {
+        [$year, $month] = array_map('intval', explode('-', $date));
+        $buddhistYear = $year + 543;
+
+        return $month >= 10 ? $buddhistYear + 1 : $buddhistYear;
     }
 }

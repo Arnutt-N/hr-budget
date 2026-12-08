@@ -116,6 +116,13 @@ class BudgetSnapshotRepository
         [$outerScopeSql, $outerScopeParams] = $this->scopeFilter($orgIds, 's.organization_id');
         $bounded = "fiscal_year = ? AND snapshot_scope = 'org_total'
                     AND (? IS NULL OR snapshot_date <= ?)";
+        // An org_total row must carry no dimension ids. Without this predicate
+        // a dim-bearing row that shares the org's latest date (insertable today
+        // because the DTO accepts dims on any scope) is summed into the headline.
+        $dimensionlessSql = ' AND plan_id IS NULL AND project_id IS NULL AND activity_id IS NULL'
+            . ' AND expense_type_id IS NULL AND expense_item_id IS NULL';
+        $outerDimensionlessSql = ' AND s.plan_id IS NULL AND s.project_id IS NULL AND s.activity_id IS NULL'
+            . ' AND s.expense_type_id IS NULL AND s.expense_item_id IS NULL';
         $params = array_merge(
             [$fiscalYear, $asOfDate, $asOfDate],
             $scopeParams,
@@ -137,12 +144,12 @@ class BudgetSnapshotRepository
              INNER JOIN (
                  SELECT organization_id, MAX(snapshot_date) AS max_date
                  FROM budget_monthly_snapshots
-                 WHERE {$bounded}{$scopeSql}
+                 WHERE {$bounded}{$scopeSql}{$dimensionlessSql}
                  GROUP BY organization_id
              ) latest
                ON latest.organization_id = s.organization_id
               AND latest.max_date = s.snapshot_date
-             WHERE s.{$bounded}{$outerScopeSql}",
+             WHERE s.{$bounded}{$outerScopeSql}{$outerDimensionlessSql}",
             $params
         ) ?? [];
 
@@ -174,6 +181,9 @@ class BudgetSnapshotRepository
             "SELECT organization_id, snapshot_date" . $this->amountSelect()
             . " FROM budget_monthly_snapshots
              WHERE fiscal_year = ? AND snapshot_scope = 'org_total'
+               AND organization_id IS NOT NULL
+               AND plan_id IS NULL AND project_id IS NULL AND activity_id IS NULL
+               AND expense_type_id IS NULL AND expense_item_id IS NULL
                AND (? IS NULL OR snapshot_date <= ?){$scopeSql}",
             array_merge([$fiscalYear, $asOfDate, $asOfDate], $scopeParams)
         );

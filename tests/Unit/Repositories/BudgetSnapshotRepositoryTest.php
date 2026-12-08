@@ -170,6 +170,20 @@ final class BudgetSnapshotRepositoryTest extends TestCase
         $this->assertSame('2025-09-30', $rows[0]['as_of_date']);
     }
 
+    public function test_summary_and_series_ignore_dimension_bearing_org_total_rows(): void
+    {
+        // A malformed org_total row that carries a plan_id shares the org's
+        // latest date; summed alongside the real row it inflates the headline.
+        $this->seed(['organization_id' => 1, 'snapshot_date' => '2025-09-30', 'disbursed' => 100]);
+        $this->seed(['organization_id' => 1, 'snapshot_date' => '2025-09-30', 'plan_id' => 15, 'disbursed' => 999]);
+
+        $summary = $this->repo->latestOrgSummary(2568, null);
+        $this->assertSame(100.0, $summary['disbursed']);
+
+        $series = $this->repo->monthlyOrgSeries(2568, null);
+        $this->assertSame(100.0, $series[9]['disbursed']);
+    }
+
     public function test_upsert_batch_inserts_then_updates_one_row(): void
     {
         $row = [

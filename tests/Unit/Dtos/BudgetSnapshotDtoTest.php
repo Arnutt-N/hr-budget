@@ -158,6 +158,61 @@ final class BudgetSnapshotDtoTest extends TestCase
         $this->assertArrayHasKey('rows.0.transfer', $dto->validate());
     }
 
+    public function test_import_rejects_dimension_ids_on_an_org_total_row(): void
+    {
+        $dto = ImportBudgetSnapshotDto::fromArray(['rows' => [[
+            'organization_id' => 1, 'fiscal_year' => 2568, 'snapshot_date' => '2025-09-30',
+            'snapshot_scope' => 'org_total', 'plan_id' => 15,
+        ]]]);
+
+        $this->assertArrayHasKey('rows.0.plan_id', $dto->validate());
+    }
+
+    public function test_import_accepts_dimension_ids_on_an_activity_item_row(): void
+    {
+        $dto = ImportBudgetSnapshotDto::fromArray(['rows' => [[
+            'organization_id' => 1, 'fiscal_year' => 2568, 'snapshot_date' => '2025-09-30',
+            'snapshot_scope' => 'activity_item', 'plan_id' => 15, 'activity_id' => 7,
+        ]]]);
+
+        $errors = $dto->validate();
+        $this->assertArrayNotHasKey('rows.0.plan_id', $errors);
+        $this->assertArrayNotHasKey('rows.0.activity_id', $errors);
+    }
+
+    public function test_import_rejects_a_fiscal_year_that_does_not_match_the_date(): void
+    {
+        // 2026-05-29 is FY 2569, not 2568; a mislabelled row would sit in the
+        // wrong year's series.
+        $dto = ImportBudgetSnapshotDto::fromArray(['rows' => [[
+            'organization_id' => 1, 'fiscal_year' => 2568, 'snapshot_date' => '2026-05-29',
+        ]]]);
+
+        $this->assertArrayHasKey('rows.0.fiscal_year', $dto->validate());
+    }
+
+    public function test_import_accepts_the_matching_fiscal_year_across_the_october_boundary(): void
+    {
+        foreach ([['2024-10-31', 2568], ['2025-09-30', 2568], ['2025-10-01', 2569]] as [$date, $fy]) {
+            $dto = ImportBudgetSnapshotDto::fromArray(['rows' => [[
+                'organization_id' => 1, 'fiscal_year' => $fy, 'snapshot_date' => $date,
+            ]]]);
+            $this->assertArrayNotHasKey('rows.0.fiscal_year', $dto->validate(), "$date should be FY $fy");
+        }
+    }
+
+    public function test_import_rejects_duplicate_grains_within_one_batch(): void
+    {
+        $base = [
+            'organization_id' => 1, 'fiscal_year' => 2568, 'snapshot_date' => '2025-09-30',
+            'snapshot_scope' => 'org_total',
+        ];
+        $dto = ImportBudgetSnapshotDto::fromArray(['rows' => [$base, $base]]);
+
+        $this->assertArrayHasKey('rows.duplicates', $dto->validate());
+        $this->assertCount(1, $dto->rows);
+    }
+
     public function test_import_empty_rows_is_rejected(): void
     {
         $this->assertArrayHasKey('rows', ImportBudgetSnapshotDto::fromArray(['rows' => []])->validate());
