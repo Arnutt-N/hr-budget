@@ -40,11 +40,30 @@ final class BudgetSnapshotService
     ) {}
 
     /**
+     * True when a read for this year/scope should use snapshots: rows exist
+     * and the caller did not force ?source=tracking.
+     *
+     * The single place the source-resolution rule (PRP-1 §2) is written; the
+     * three aggregate readers all call it.
+     *
+     * @param list<int>|null $orgIds
+     */
+    public function shouldUseSnapshots(
+        int $fiscalYear,
+        ?array $orgIds,
+        ?string $source,
+        string $scope = 'org_total',
+    ): bool {
+        return $source !== 'tracking' && $this->repo->hasSnapshots($fiscalYear, $orgIds, $scope);
+    }
+
+    /**
      * Headline summary for one fiscal year.
      *
      * When snapshots exist, the figures are the per-org MAX(snapshot_date) rows.
      * When none exist, zero amounts with data_source='tracking' (PR 1B wires
-     * the tracking fallback; this slice only reports the source).
+     * the tracking fallback in the calling services; this method only reports
+     * the source).
      *
      * @param list<int>|null $orgIds
      * @return array<string,mixed>
@@ -115,6 +134,7 @@ final class BudgetSnapshotService
                 'labels' => self::MONTH_LABELS,
                 'deltas' => array_fill(0, 12, 0.0),
                 'cumulative' => array_fill(0, 12, 0.0),
+                'cumulative_budget' => array_fill(0, 12, 0.0),
                 'quarterly' => [
                     ['quarter' => 1, 'label' => 'ไตรมาส 1 (ต.ค.–ธ.ค.)', 'disbursed' => 0.0],
                     ['quarter' => 2, 'label' => 'ไตรมาส 2 (ม.ค.–มี.ค.)', 'disbursed' => 0.0],
@@ -134,6 +154,10 @@ final class BudgetSnapshotService
             'labels' => self::MONTH_LABELS,
             'deltas' => $deltas['labels_order'],
             'cumulative' => $deltas['cumulative'],
+            // Net budget stock at each fiscal month, carrying the previous
+            // available value forward — the month-grain counterpart of
+            // 'cumulative' that Analytics reads for its budget rows.
+            'cumulative_budget' => $deltas['cumulative_budget'],
             'quarterly' => $this->computeQuarterlyDeltas($series),
             'has_negative_adjustment' => $deltas['has_negative'],
             'data_source' => 'snapshot',
@@ -213,16 +237,19 @@ final class BudgetSnapshotService
     }
 
     /**
-     * Monthly disbursed deltas in fiscal order, with cumulative YTD.
+     * Monthly disbursed deltas in fiscal order, with cumulative YTD and the
+     * per-month net budget stock.
      *
      * @param array<int,array<string,mixed>> $series keyed by calendar month
-     * @return array{labels_order:list<float>, cumulative:list<float>, has_negative:bool}
+     * @return array{labels_order:list<float>, cumulative:list<float>, cumulative_budget:list<float>, has_negative:bool}
      */
     private function computeMonthlyDeltas(array $series): array
     {
         $labelsOrder = [];
         $cumulative = [];
+        $cumulativeBudget = [];
         $previousYtd = '0.00';
+        $previousBudget = '0.00';
         $hasNegative = false;
 
         for ($i = 0; $i < 12; $i++) {
@@ -230,37 +257,59 @@ final class BudgetSnapshotService
             if (!isset($series[$month])) {
                 $labelsOrder[] = 0.0;
                 $cumulative[] = (float) $previousYtd;
+                $cumulativeBudget[] = (float) $previousBudget;
                 continue;
             }
             $ytd = $this->scale($series[$month]['disbursed']);
+            $budget = bcadd(
+                $this->scale($series[$month]['allocated_received']),
+                $this->scale($series[$month]['transfer']),
+                self::MONEY_SCALE
+            );
             $delta = bcsub($ytd, $previousYtd, self::MONEY_SCALE);
             if (bccomp($delta, '0', self::MONEY_SCALE) < 0) {
                 $hasNegative = true;
             }
             $labelsOrder[] = (float) $delta;
             $cumulative[] = (float) $ytd;
+            $cumulativeBudget[] = (float) $budget;
             $previousYtd = $ytd;
+            $previousBudget = $budget;
         }
 
-        return ['labels_order' => $labelsOrder, 'cumulative' => $cumulative, 'has_negative' => $hasNegative];
+        return [
+            'labels_order' => $labelsOrder,
+            'cumulative' => $cumulative,
+            'cumulative_budget' => $cumulativeBudget,
+            'has_negative' => $hasNegative,
+        ];
     }
 
     /**
      * Quarter disbursed = last available YTD at/inside the quarter minus the
-     * last available YTD before it (Q1 base 0). Snapshot-delta semantics, not a
+     * last available YTD before it (Q1 base 0), plus the net budget stock at
+     * the quarter's last available snapshot. Snapshot-delta semantics, not a
      * sum of month deltas.
      *
-     * The comparison uses the previous AVAILABLE period, not the previous
-     * nominal quarter: the real document skips some quarter-ends (2568 has no
-     * March or June snapshot), and falling back to "same YTD as last quarter"
-     * would report 0 for an empty quarter and dump its whole movement into the
-     * next one.
-     *
      * @param array<int,array<string,mixed>> $series keyed by calendar month
-     * @return list<array{quarter:int,label:string,disbursed:float}>
+     * @return list<array{quarter:int,label:string,disbursed:float,budget:float}>
      */
     private function computeQuarterlyDeltas(array $series): array
     {
+        $disbursedByMonth = [];
+        $budgetByMonth = [];
+        foreach ($series as $month => $row) {
+            $disbursedByMonth[(int) $month] = $row['disbursed'];
+            $budgetByMonth[(int) $month] = (float) bcadd(
+                $this->scale($row['allocated_received']),
+                $this->scale($row['transfer']),
+                self::MONEY_SCALE
+            );
+        }
+
+        $disbursedEnds = $this->quarterEndValues($disbursedByMonth);
+        $budgetEnds = $this->quarterEndValues($budgetByMonth);
+
         $labels = [
             1 => 'ไตรมาส 1 (ต.ค.–ธ.ค.)',
             2 => 'ไตรมาส 2 (ม.ค.–มี.ค.)',
@@ -270,30 +319,50 @@ final class BudgetSnapshotService
 
         $out = [];
         $previous = '0.00';
-        $startMonth = self::FISCAL_START_MONTH;
-        foreach (self::QUARTER_END_MONTHS as $position => $month) {
-            // Fiscal-month range for this quarter, in Oct..Sep order.
-            $fromOffset = $position * 3;
-            $toOffset = $fromOffset + 2;
-            $latestInQuarter = null;
-            $latestMonth = 0;
-            for ($offset = $fromOffset; $offset <= $toOffset; $offset++) {
-                $calendarMonth = (($startMonth - 1 + $offset) % 12) + 1;
-                if (!isset($series[$calendarMonth])) {
-                    continue;
-                }
-                if ($calendarMonth > $latestMonth || $latestInQuarter === null) {
-                    $latestInQuarter = $this->scale($series[$calendarMonth]['disbursed']);
-                    $latestMonth = $calendarMonth;
-                }
-            }
-            $ytd = $latestInQuarter ?? $previous;
+        foreach ($disbursedEnds as $position => $ytd) {
+            $current = $this->scale($ytd);
             $out[] = [
                 'quarter' => $position + 1,
                 'label' => $labels[$position + 1],
-                'disbursed' => (float) bcsub($ytd, $previous, self::MONEY_SCALE),
+                'disbursed' => (float) bcsub($current, $previous, self::MONEY_SCALE),
+                'budget' => $budgetEnds[$position],
             ];
-            $previous = $ytd;
+            $previous = $current;
+        }
+
+        return $out;
+    }
+
+    /**
+     * The value at each fiscal quarter's last available month, Q1..Q4.
+     *
+     * A quarter with no data carries the previous value forward, which makes a
+     * quarter's delta equal "last available YTD inside the quarter minus the
+     * last available period before it". The real document skips some
+     * quarter-ends (2568 has no March or June snapshot), so using the previous
+     * AVAILABLE period — not the previous nominal quarter — keeps an empty
+     * quarter at zero instead of dumping its movement into the next one.
+     *
+     * @param array<int,float|int|string> $byMonth calendar month 1..12 => value
+     * @return list<float>
+     */
+    public function quarterEndValues(array $byMonth): array
+    {
+        $out = [];
+        $previous = '0.00';
+        $startMonth = self::FISCAL_START_MONTH;
+
+        foreach (self::QUARTER_END_MONTHS as $position => $month) {
+            $value = null;
+            // Fiscal months of this quarter, in Oct..Sep order.
+            for ($offset = $position * 3, $end = $offset + 2; $offset <= $end; $offset++) {
+                $calendarMonth = (($startMonth - 1 + $offset) % 12) + 1;
+                if (isset($byMonth[$calendarMonth])) {
+                    $value = $this->scale($byMonth[$calendarMonth]);
+                }
+            }
+            $previous = $value ?? $previous;
+            $out[] = (float) $previous;
         }
 
         return $out;

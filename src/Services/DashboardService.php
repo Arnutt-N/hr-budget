@@ -16,18 +16,32 @@ final class DashboardService
 
     private const FISCAL_START_MONTH = 10; // October
 
+    public function __construct(
+        private readonly BudgetSnapshotService $snapshots = new BudgetSnapshotService(),
+    ) {}
+
     /**
      * Aggregate budget figures for one fiscal year (Buddhist era).
      *
+     * A year with org_total snapshots reports each organization's latest YTD
+     * row (never a SUM across snapshot_date); otherwise the tracking sums are
+     * unchanged from before. ?source=tracking forces the tracking path.
+     *
      * @param list<int>|null $orgIds null = no filter; [] = deny all.
      * @return array{
-     *   fiscal_year:int, allocated:float, transfer:float, total_budget:float,
+     *   fiscal_year:int, allocated:float, allocated_pba:?float,
+     *   allocated_received:float, transfer:float, total_budget:float,
      *   disbursed:float, pending:float, po:float, total_used:float,
-     *   remaining:float, used_percent:float
+     *   remaining:float, used_percent:float, as_of_date:?string,
+     *   data_source:string
      * }
      */
-    public function summary(int $fiscalYear, ?array $orgIds = null): array
+    public function summary(int $fiscalYear, ?array $orgIds = null, ?string $source = null): array
     {
+        if ($this->snapshots->shouldUseSnapshots($fiscalYear, $orgIds, $source)) {
+            return $this->snapshots->summary($fiscalYear, $orgIds);
+        }
+
         [$scopeSql, $scopeParams] = $this->scopeFilter($orgIds);
         $params = array_merge([$fiscalYear], $scopeParams);
         $row = Database::queryOne(
@@ -56,6 +70,10 @@ final class DashboardService
         return [
             'fiscal_year'  => $fiscalYear,
             'allocated'    => $allocated,
+            // Key parity with the snapshot branch; tracking rows carry no
+            // allocated_pba (งบตาม พ.ร.บ.).
+            'allocated_pba' => null,
+            'allocated_received' => $allocated,
             'transfer'     => $transfer,
             'total_budget' => $totalBudget,
             'disbursed'    => $disbursed,
@@ -64,15 +82,44 @@ final class DashboardService
             'total_used'   => $totalUsed,
             'remaining'    => $remaining,
             'used_percent' => round($usedPercent, 1),
+            'as_of_date'   => null,
+            'data_source'  => 'tracking',
         ];
     }
 
     /**
+     * Monthly disbursed series with a cumulative series.
+     *
+     * A snapshot year returns deltas of the YTD rows plus the cumulative YTD
+     * series; tracking months are left exactly as before and get a running
+     * sum.
+     *
      * @param list<int>|null $orgIds null means all organizations, [] means none.
-     * @return array{labels: list<string>, data: list<float>, unclassified_amount: float, unclassified_count: int}
+     * @return array{
+     *   labels: list<string>, data: list<float>, unclassified_amount: float,
+     *   unclassified_count: int, cumulative_data: list<float>,
+     *   has_negative_adjustment?: bool, data_source: string, as_of_date: ?string
+     * }
      */
-    public function monthlyExpenditure(int $fiscalYear, ?array $orgIds = null): array
+    public function monthlyExpenditure(int $fiscalYear, ?array $orgIds = null, ?string $source = null): array
     {
+        if ($this->snapshots->shouldUseSnapshots($fiscalYear, $orgIds, $source)) {
+            $series = $this->snapshots->monthlySeries($fiscalYear, $orgIds);
+
+            return [
+                'labels' => $series['labels'],
+                'data' => $series['deltas'],
+                // Unclassified rows live only in the tracking wizard; the
+                // snapshot grain has no such bucket, but the SPA reads these.
+                'unclassified_amount' => 0.0,
+                'unclassified_count' => 0,
+                'cumulative_data' => $series['cumulative'],
+                'has_negative_adjustment' => $series['has_negative_adjustment'],
+                'data_source' => 'snapshot',
+                'as_of_date' => $series['as_of_date'],
+            ];
+        }
+
         [$scopeSql, $scopeParams] = $this->scopeFilter($orgIds);
         $rows = Database::query(
             "SELECT record_month AS month, SUM(disbursed) AS total, COUNT(*) AS row_count
@@ -99,11 +146,21 @@ final class DashboardService
             $data[$index] = (float) ($r['total'] ?? 0);
         }
 
+        $cumulative = [];
+        $running = 0.0;
+        foreach (array_values($data) as $value) {
+            $running += $value;
+            $cumulative[] = round($running, 2);
+        }
+
         return [
             'labels' => self::MONTH_LABELS,
             'data'   => array_values($data),
             'unclassified_amount' => $unclassifiedAmount,
             'unclassified_count' => $unclassifiedCount,
+            'cumulative_data' => $cumulative,
+            'data_source' => 'tracking',
+            'as_of_date' => null,
         ];
     }
     /**
