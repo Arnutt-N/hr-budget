@@ -219,6 +219,41 @@ final class BudgetSnapshotServiceTest extends TestCase
         $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM budget_monthly_snapshots')->fetchColumn());
     }
 
+    public function test_import_rejects_rows_outside_the_callers_org_scope(): void
+    {
+        // A grantee whose disbursement.record scope is org 1 only must not be
+        // able to write org 2's figures. null scope = unrestricted (admin/all).
+        $row = fn (int $org): array => [
+            'organization_id' => $org, 'fiscal_year' => 2568, 'snapshot_scope' => 'org_total',
+            'snapshot_date' => '2025-09-30', 'fiscal_month' => 9,
+            'plan_id' => null, 'project_id' => null, 'activity_id' => null,
+            'expense_type_id' => null, 'expense_item_id' => null,
+            'allocated_pba' => '0', 'allocated_received' => '100.00', 'transfer' => '0',
+            'disbursed' => '20.00', 'pending' => '0', 'po_commitment' => '0',
+            'remaining' => '80.00', 'net_budget' => '100.00',
+            'grain_key' => \App\Repositories\BudgetSnapshotRepository::grainKey(2568, 'org_total', $org, '2025-09-30'),
+        ];
+
+        // A batch with any out-of-scope row is rejected whole (all-or-nothing):
+        // nothing is written and the offending row is named.
+        $scoped = $this->service()->import([$row(1), $row(2)], false, [1]);
+        $this->assertSame(1, $scoped['valid_count']);
+        $this->assertSame('organization_id', $scoped['errors'][0]['field']);
+        $this->assertSame(0, $scoped['inserted']);
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM budget_monthly_snapshots')->fetchColumn());
+
+        // A batch entirely inside the scope writes normally.
+        $ok = $this->service()->import([$row(1)], false, [1]);
+        $this->assertSame(1, $ok['valid_count']);
+        $this->assertSame(1, $ok['inserted']);
+        $this->assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM budget_monthly_snapshots WHERE organization_id = 1')->fetchColumn());
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM budget_monthly_snapshots WHERE organization_id = 2')->fetchColumn());
+
+        // null scope = unrestricted: both rows validate.
+        $open = $this->service()->import([$row(1), $row(2)], true, null);
+        $this->assertSame(2, $open['valid_count']);
+    }
+
     public function test_dry_run_writes_nothing_and_real_run_reports_counts(): void
     {
         $row = [

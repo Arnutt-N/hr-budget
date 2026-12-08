@@ -87,7 +87,15 @@ final class BudgetSnapshotController
                 return;
             }
 
-            $result = $this->service->import($dto->rows, $dto->dryRun);
+            // can() above proves the capability; this derives the org scope that
+            // capability covers, so a scoped grantee cannot import elsewhere.
+            $scope = $this->resolver->resolveForPermission(
+                (int) ($user['id'] ?? 0),
+                'disbursement.record'
+            );
+            $allowedOrgIds = $scope['hasAll'] ? null : $scope['orgIds'];
+
+            $result = $this->service->import($dto->rows, $dto->dryRun, $allowedOrgIds);
             if ($result['errors'] !== []) {
                 ApiResponse::validationFailed($result['errors']);
                 return;

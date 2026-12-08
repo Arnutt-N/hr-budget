@@ -148,13 +148,18 @@ final class BudgetSnapshotService
      * remaining = net_budget - disbursed - pending - po_commitment within
      * 0.05 baht; the checks run in bc math, not float comparison.
      *
+     * $allowedOrgIds is the caller's disbursement.record org scope: null means
+     * unrestricted (hasAll), a list means rows outside it are rejected. Without
+     * this a scoped grantee could write another organization's figures.
+     *
      * @param array<int,array<string,mixed>> $rows
+     * @param list<int>|null $allowedOrgIds
      * @return array{
      *   valid_count:int, errors:list<array{index:int,field:string,message:string}>,
      *   inserted:int, updated:int, dry_run:bool
      * }
      */
-    public function import(array $rows, bool $dryRun = true): array
+    public function import(array $rows, bool $dryRun = true, ?array $allowedOrgIds = null): array
     {
         $errors = [];
         $valid = [];
@@ -162,9 +167,12 @@ final class BudgetSnapshotService
         // One existence query for the whole batch, not one per row.
         $orgIds = array_map(static fn (array $r): int => (int) ($r['organization_id'] ?? 0), $rows);
         $knownOrgs = $this->repo->existingOrganizationIds(array_values(array_unique($orgIds)));
+        $allowed = $allowedOrgIds === null
+            ? null
+            : array_fill_keys(array_map('intval', $allowedOrgIds), true);
 
         foreach (array_values($rows) as $index => $row) {
-            $rowErrors = $this->reconcile($row, $knownOrgs);
+            $rowErrors = $this->reconcile($row, $knownOrgs, $allowed);
             if ($rowErrors !== []) {
                 foreach ($rowErrors as $field => $message) {
                     $errors[] = ['index' => $index, 'field' => $field, 'message' => $message];
@@ -294,9 +302,10 @@ final class BudgetSnapshotService
     /**
      * @param array<string,mixed> $row
      * @param array<int,true> $knownOrgs organization ids that exist
+     * @param array<int,true>|null $allowedOrgs disbursement.record scope; null = unrestricted
      * @return array<string,string> field => Thai message (empty = reconciled)
      */
-    private function reconcile(array $row, array $knownOrgs): array
+    private function reconcile(array $row, array $knownOrgs, ?array $allowedOrgs): array
     {
         $allocatedReceived = $this->scale($row['allocated_received'] ?? '0');
         $transfer = $this->scale($row['transfer'] ?? '0');
@@ -311,6 +320,9 @@ final class BudgetSnapshotService
         $organizationId = (int) ($row['organization_id'] ?? 0);
         if ($organizationId <= 0 || !isset($knownOrgs[$organizationId])) {
             $errors['organization_id'] = 'ไม่พบหน่วยงานนี้ในระบบ';
+        } elseif ($allowedOrgs !== null && !isset($allowedOrgs[$organizationId])) {
+            // Outside the caller's disbursement.record org scope: cross-org write.
+            $errors['organization_id'] = 'ไม่มีสิทธิ์นำเข้าข้อมูลของหน่วยงานนี้';
         }
 
         $netBudget = bcadd($allocatedReceived, $transfer, self::MONEY_SCALE);
