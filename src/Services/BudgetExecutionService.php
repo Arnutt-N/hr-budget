@@ -84,7 +84,7 @@ final class BudgetExecutionService
         $useSnapshots = $this->snapshots->shouldUseSnapshots($fiscalYear, $orgIds, $source, 'activity_item');
 
         $rows = $useSnapshots
-            ? $this->snapshotBreakdownRows($fiscalYear, $orgId, $filter, $asOfDate)
+            ? $this->snapshotBreakdownRows($fiscalYear, $orgId, $this->snapshotScopeFilter($orgIds), $asOfDate)
             : $this->repo->breakdownRows($fiscalYear, $orgId, $filter);
 
         $grouped = [];
@@ -336,6 +336,31 @@ final class BudgetExecutionService
     }
 
     /**
+     * Org-scope fragment for budget_monthly_snapshots.
+     *
+     * scopeFor() builds its fragment with the tracking query's `ds.` alias,
+     * which does not exist on the snapshot table; passing it through would
+     * raise "no such column: ds.organization_id" for every scoped user.
+     *
+     * @param list<int>|null $orgIds
+     * @return array{sql:string,params:array<int,mixed>}|null
+     */
+    private function snapshotScopeFilter(?array $orgIds): ?array
+    {
+        if ($orgIds === null) {
+            return null;
+        }
+        if ($orgIds === []) {
+            return ['sql' => '1=0', 'params' => []];
+        }
+
+        return [
+            'sql' => 'organization_id IN (' . implode(',', array_fill(0, count($orgIds), '?')) . ')',
+            'params' => array_map('intval', $orgIds),
+        ];
+    }
+
+    /**
      * Activity-grained report rows for a snapshot year, shaped exactly like
      * BudgetExecutionRepository::breakdownRows(): one row per
      * (project, activity, organization).
@@ -443,10 +468,13 @@ final class BudgetExecutionService
     }
 
     /**
-     * Quarter-end disbursed deltas per report grain. Within a grain, each
-     * lower (plan/expense) grain contributes its latest row per month — the
-     * same shape BudgetSnapshotRepository::monthlyOrgSeries() uses one level
-     * up — and the deltas come from BudgetSnapshotService's quarter-end rule.
+     * Quarter-end disbursed deltas per report grain. Each lower
+     * (plan/expense) grain contributes its latest YTD row carried forward —
+     * the same rule BudgetSnapshotRepository::monthlyOrgSeries() applies one
+     * level up — and the deltas come from BudgetSnapshotService's quarter-end
+     * rule. Without the carry-forward a lower grain with no row in a month
+     * drops out of that month's stock and makes the next quarter's delta go
+     * negative (or shrink), breaking q1..q4 == disbursed.
      *
      * @param array<int,array<string,mixed>> $history
      * @param array{organizations:array<int,string>,activities:array<int,array{name:string,project_id:?int}>,projects:array<int,string>} $names
@@ -454,7 +482,8 @@ final class BudgetExecutionService
      */
     private function snapshotQuarterSplits(array $history, array $names): array
     {
-        $latestPerMonth = [];
+        // per report grain: per lower grain: month => latest row for the month
+        $perGrain = [];
         foreach ($history as $row) {
             $month = $this->monthOf((string) $row['snapshot_date']);
             if ($month === null) {
@@ -466,19 +495,39 @@ final class BudgetExecutionService
                 $row['expense_type_id'] ?? -1,
                 $row['expense_item_id'] ?? -1,
             ]);
-            $current = $latestPerMonth[$grain][$month][$lowerGrain] ?? null;
+            $current = $perGrain[$grain][$lowerGrain][$month] ?? null;
             if ($current === null || (string) $row['snapshot_date'] > (string) $current['snapshot_date']) {
-                $latestPerMonth[$grain][$month][$lowerGrain] = $row;
+                $perGrain[$grain][$lowerGrain][$month] = $row;
             }
         }
 
         $splits = [];
-        foreach ($latestPerMonth as $grain => $months) {
+        foreach ($perGrain as $grain => $lowerGrains) {
+            // Fiscal months present anywhere in this grain, in Oct..Sep order.
+            $months = [];
+            foreach ($lowerGrains as $byMonth) {
+                foreach (array_keys($byMonth) as $month) {
+                    $months[$month] = ($month - 10 + 12) % 12;
+                }
+            }
+            asort($months);
+
             $ytdByMonth = [];
-            foreach ($months as $month => $lowerRows) {
+            foreach ($months as $month => $index) {
                 $ytd = 0.0;
-                foreach ($lowerRows as $row) {
-                    $ytd += (float) $row['disbursed'];
+                foreach ($lowerGrains as $byMonth) {
+                    $latest = null;
+                    $latestIndex = -1;
+                    foreach ($byMonth as $lowerMonth => $row) {
+                        $lowerIndex = ($lowerMonth - 10 + 12) % 12;
+                        if ($lowerIndex <= $index && $lowerIndex > $latestIndex) {
+                            $latest = $row;
+                            $latestIndex = $lowerIndex;
+                        }
+                    }
+                    if ($latest !== null) {
+                        $ytd += (float) $latest['disbursed'];
+                    }
                 }
                 $ytdByMonth[(int) $month] = $ytd;
             }

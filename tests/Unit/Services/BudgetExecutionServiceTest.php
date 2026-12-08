@@ -503,4 +503,73 @@ final class BudgetExecutionServiceTest extends TestCase
         $this->assertNotNull($rows);
         $this->assertCount(2, $rows);
     }
+
+    /** @test */
+    public function scoped_user_reads_activity_item_snapshots_without_sql_error(): void
+    {
+        // The tracking scope fragment is built with the `ds.` alias, which the
+        // snapshot table does not have. Reusing it there threw
+        // "no such column: ds.organization_id" (500) for every scoped user.
+        $this->seedActivitySnapshots();
+        $user = $this->scopedUser(1);
+
+        $report = $this->service()->report(2570, null, $user);
+
+        $this->assertNotNull($report);
+        $this->assertSame('snapshot', $report['data_source']);
+        $this->assertSame(500.0, $report['stats']['disbursed']);
+    }
+
+    /** @test */
+    public function quarter_splits_carry_a_lagging_grain_forward(): void
+    {
+        // Expense item 2's last row is August (700). September's stock must
+        // still include it, or Q4's delta shrinks and q1..q4 != disbursed.
+        $this->seedSnapshot($this->pdo, [
+            'organization_id' => 1, 'fiscal_year' => 2570, 'snapshot_scope' => 'activity_item',
+            'snapshot_date' => '2026-08-31', 'fiscal_month' => 8,
+            'project_id' => 1, 'activity_id' => 1, 'expense_item_id' => 2,
+            'allocated_received' => 1000, 'disbursed' => 700,
+        ]);
+        $this->seedSnapshot($this->pdo, [
+            'organization_id' => 1, 'fiscal_year' => 2570, 'snapshot_scope' => 'activity_item',
+            'snapshot_date' => '2026-09-30', 'fiscal_month' => 9,
+            'project_id' => 1, 'activity_id' => 1, 'expense_item_id' => 3,
+            'allocated_received' => 500, 'disbursed' => 800,
+        ]);
+
+        $report = $this->service()->report(2570, null);
+
+        $activity = $report['projects'][0]['activities'][0];
+        $this->assertSame(1500.0, $activity['disbursed']);
+        $this->assertSame(
+            $activity['disbursed'],
+            $activity['q1'] + $activity['q2'] + $activity['q3'] + $activity['q4'],
+        );
+        $this->assertFalse($report['stats']['disbursed'] < 0);
+    }
+
+    /** @test */
+    public function moved_activity_is_one_row_not_two(): void
+    {
+        // Activity 1 moved from project 1 to project 2 mid-year. The old and
+        // new snapshot rows are the same activity's YTD at two dates, not two
+        // activities: the older row must not be summed in.
+        $this->seedSnapshot($this->pdo, [
+            'organization_id' => 1, 'fiscal_year' => 2570, 'snapshot_scope' => 'activity_item',
+            'snapshot_date' => '2026-08-31', 'fiscal_month' => 8,
+            'project_id' => 1, 'activity_id' => 1, 'disbursed' => 500,
+        ]);
+        $this->pdo->exec("UPDATE activities SET project_id = 2 WHERE id = 1");
+        $this->seedSnapshot($this->pdo, [
+            'organization_id' => 1, 'fiscal_year' => 2570, 'snapshot_scope' => 'activity_item',
+            'snapshot_date' => '2026-09-30', 'fiscal_month' => 9,
+            'project_id' => 2, 'activity_id' => 1, 'disbursed' => 800,
+        ]);
+
+        $report = $this->service()->report(2570, null);
+
+        $this->assertSame(800.0, $report['stats']['disbursed']);
+        $this->assertCount(1, $report['projects']);
+    }
 }

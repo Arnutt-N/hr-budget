@@ -159,6 +159,47 @@ class AnalyticsServiceTest extends RbacSqliteTestCase
     // ---------------------------------------------------------------------
 
     /** @test */
+    public function source_tracking_forces_the_tracking_path_on_a_snapshot_year(): void
+    {
+        $this->seedSnapshotYear($this->pdo);
+        $this->seedTracking(2568, 10, 1, 500.0, 50.0, 55.0);
+
+        $comparison = $this->service->comparison($this->makeAdmin(), 2568, 'year', 'tracking');
+        $this->assertSame('tracking', $comparison['data_source']);
+        $byYear = [];
+        foreach ($comparison['rows'] as $row) {
+            $byYear[$row['fiscal_year']] = $row;
+        }
+        $this->assertSame('tracking', $byYear[2568]['data_source']);
+        $this->assertSame(550.0, $byYear[2568]['budget']);
+
+        $forecast = $this->service->forecast($this->makeAdmin(), 2568, 'tracking');
+        $this->assertSame('tracking', $forecast['data_source']);
+        $this->assertSame(500.0, $forecast['total_allocated']);
+    }
+
+    /** @test */
+    public function legacy_null_org_rows_do_not_flip_a_tracking_year(): void
+    {
+        // A 069-era allocation row (organization_id NULL) must not make the
+        // reader believe the year has usable snapshots and read zeros.
+        $this->seedSnapshot($this->pdo, [
+            'organization_id' => null, 'fiscal_year' => 2566,
+            'snapshot_date' => '2023-09-30', 'allocated_received' => 777,
+        ]);
+        $this->seedTracking(2566, 10, 1, 1000.0, 0.0, 200.0);
+
+        $comparison = $this->service->comparison($this->makeAdmin(), 2566, 'year');
+
+        $this->assertSame('tracking', $comparison['data_source']);
+        $byYear = [];
+        foreach ($comparison['rows'] as $row) {
+            $byYear[$row['fiscal_year']] = $row;
+        }
+        $this->assertSame(200.0, $byYear[2566]['disbursed']);
+    }
+
+    /** @test */
     public function comparison_year_uses_the_latest_snapshot_not_the_month_sum(): void
     {
         $this->seedSnapshotYear($this->pdo);

@@ -224,4 +224,46 @@ class DashboardServiceTest extends TestCase
         $this->assertNull($chart['as_of_date']);
         $this->assertSame(55.0, array_sum($chart['data']) + $chart['unclassified_amount']);
     }
+
+    /** @test */
+    public function monthly_series_carries_a_lagging_org_forward(): void
+    {
+        // Org 1 reports through September (120); org 2's last row is August
+        // (999). September's stock must still include org 2, or the headline
+        // (1119) disagrees with the chart (120) and September's delta swings
+        // to -989 against a base that lost org 2.
+        $this->seedSnapshotYear($this->pdo);
+        $this->seedSnapshot($this->pdo, [
+            'organization_id' => 2, 'fiscal_year' => 2568,
+            'snapshot_date' => '2025-08-31', 'fiscal_month' => 8,
+            'allocated_received' => 1000, 'disbursed' => 999,
+        ]);
+
+        $service = new DashboardService();
+        $summary = $service->summary(2568);
+        $chart = $service->monthlyExpenditure(2568);
+
+        $this->assertSame(1119.0, $summary['disbursed']);
+        $this->assertSame($summary['disbursed'], $chart['cumulative_data'][11]);
+        $this->assertSame($summary['disbursed'], array_sum($chart['data']));
+        $this->assertFalse($chart['has_negative_adjustment']);
+    }
+
+    /** @test */
+    public function legacy_rows_without_an_org_do_not_hide_a_tracking_year(): void
+    {
+        // Migration 069 kept allocation-level rows with organization_id NULL;
+        // 103 labels them org_total. They are invisible to every reader, so a
+        // year holding only those must keep the tracking path, not read zeros.
+        $this->seedSnapshot($this->pdo, [
+            'organization_id' => null, 'fiscal_year' => 2566,
+            'snapshot_date' => '2023-09-30', 'allocated_received' => 777,
+        ]);
+        $this->seedTracking(2566, 1000.0, 0.0, 200.0, 0.0, 0.0);
+
+        $summary = (new DashboardService())->summary(2566);
+
+        $this->assertSame('tracking', $summary['data_source']);
+        $this->assertSame(200.0, $summary['disbursed']);
+    }
 }
