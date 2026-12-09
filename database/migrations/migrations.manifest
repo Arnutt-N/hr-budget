@@ -90,3 +90,5 @@
 101_vault_permissions.sql
 102_add_disbursement_record_revision.sql
 103_extend_budget_monthly_snapshots.sql
+104_extend_kpi_for_action_plan.sql
+105_kpi_permissions_and_silo_bridge_indexes.sql
