@@ -65,10 +65,16 @@ function normalizeErrors(value: unknown): ImportError[] {
       .filter((item): item is ImportError => item !== null)
   }
   if (value !== null && typeof value === 'object') {
-    return Object.entries(value as Record<string, unknown>).map(([field, message]) => ({
-      field,
-      message: String(message),
-    }))
+    return Object.entries(value as Record<string, unknown>).map(([field, message]) => {
+      // DTO errors are keyed "rows.{index}.{field}"; pull the row out so the
+      // valid/invalid counts are right and the message names the row.
+      const match = /^rows\.(\d+)\.(.+)$/.exec(field)
+      return {
+        index: match ? Number(match[1]) : undefined,
+        field: match ? match[2] : field,
+        message: String(message),
+      }
+    })
   }
   return []
 }

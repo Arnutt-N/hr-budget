@@ -124,6 +124,24 @@ describe('BudgetSnapshotImportDialog', () => {
     expect(confirmButton(wrapper)?.attributes('disabled')).toBeDefined()
   })
 
+  test('maps keyed DTO errors (rows.N.field) to a row number and a valid count', async () => {
+    // The PHP DTO answers 422 with details keyed "rows.0.fiscal_year"; the
+    // dialog must count the other row as valid and name the failing row.
+    importMock.mockResolvedValueOnce({
+      success: false,
+      error: 'Validation failed',
+      details: { 'rows.0.fiscal_year': 'ปีงบประมาณไม่ถูกต้อง' },
+    })
+    const wrapper = mountDialog()
+
+    await pickFile(wrapper, 'rows.csv', CSV)
+
+    expect(wrapper.text()).toContain('ปีงบประมาณไม่ถูกต้อง')
+    expect(wrapper.text()).toContain('แถวที่ 1')
+    expect(wrapper.text()).toContain('ถูกต้อง 1')
+    expect(confirmButton(wrapper)?.attributes('disabled')).toBeDefined()
+  })
+
   test('accepts a JSON array file', async () => {
     importMock.mockResolvedValueOnce({
       success: true,

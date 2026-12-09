@@ -267,7 +267,11 @@ def aggregate(results):
 def write_sql(agg):
     """Migration-103-compliant UPSERT; grain_key has no default, so it is built
     here from the SELECTed organization id. ON DUPLICATE KEY UPDATE only touches
-    amounts + source, never the grain."""
+    amounts + source, never the grain.
+
+    net_budget is a parse-time invariant, not a column: the shipped schema
+    (database/hr_budget_only.sql, migration 019's table) has no net_budget
+    column, so writing it would fail on every dump-based database."""
     with open(OUT_SQL, "w", encoding="utf-8") as fh:
         fh.write("SET NAMES utf8mb4;\n")
         for (code, fy, snap_date), t in sorted(agg.items()):
@@ -280,18 +284,18 @@ def write_sql(agg):
                 "INSERT INTO budget_monthly_snapshots\n"
                 "  (organization_id, fiscal_year, snapshot_scope, snapshot_date, fiscal_month,\n"
                 "   allocated_pba, allocated_received, transfer, disbursed, pending, po_commitment,\n"
-                "   remaining, net_budget, source, grain_key)\n"
+                "   remaining, source, grain_key)\n"
                 f"SELECT id, {fy}, 'org_total', '{snap_date}', {month},\n"
                 f"       {t['allocated_pba']:.2f}, {t['allocated_received']:.2f}, {t['transfer']:.2f},\n"
                 f"       {t['disbursed']:.2f}, {t['pending']:.2f}, {t['po_commitment']:.2f},\n"
-                f"       {t['remaining']:.2f}, {t['net_budget']:.2f}, 'pdf_import',\n"
+                f"       {t['remaining']:.2f}, 'pdf_import',\n"
                 f"       {grain}\n"
                 f"FROM organizations WHERE code='{code}'\n"
                 "ON DUPLICATE KEY UPDATE allocated_pba=VALUES(allocated_pba), "
                 "allocated_received=VALUES(allocated_received), transfer=VALUES(transfer), "
                 "disbursed=VALUES(disbursed), pending=VALUES(pending), "
                 "po_commitment=VALUES(po_commitment), remaining=VALUES(remaining), "
-                "net_budget=VALUES(net_budget), source='pdf_import';\n"
+                "source='pdf_import';\n"
             )
 
 
