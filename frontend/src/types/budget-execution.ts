@@ -1,6 +1,10 @@
+import type { BudgetDataSource } from './budget-snapshot'
+
 /** Money + quarter figures shared by execution projects and activities. */
 export interface ExecutionMoney {
   allocated: number
+  /** งบตาม พ.ร.บ. — null on tracking activity rows. */
+  allocated_pba: number | null
   transfer: number
   disbursed: number
   po: number
@@ -21,6 +25,8 @@ export interface ExecutionActivity extends ExecutionMoney {
   /** The organization that recorded this activity's money. */
   organization_id: number
   org_name: string
+  /** Close-of-period date for snapshot rows; null on tracking rows. */
+  as_of_date: string | null
 }
 
 export interface ExecutionProject extends ExecutionMoney {
@@ -36,6 +42,7 @@ export interface ExecutionProject extends ExecutionMoney {
 /** Grand-total KPI figures for the fiscal year (Σ of all project rows). */
 export interface ExecutionStats {
   allocated: number
+  allocated_pba: number
   transfer: number
   total_budget: number
   disbursed: number
@@ -55,6 +62,8 @@ export interface RankedChart {
 export interface ExecutionReport {
   fiscal_year: number
   organization_id: number | null
+  data_source: BudgetDataSource
+  as_of_date: string | null
   stats: ExecutionStats
   projects: ExecutionProject[]
   category_chart: RankedChart

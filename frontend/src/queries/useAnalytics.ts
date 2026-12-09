@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/vue-query'
 import { computed, type Ref } from 'vue'
 import { fetchComparison, fetchForecast, fetchRequestVsApproved } from '@/api/analytics'
 import type { ComparisonDimension } from '@/types/analytics'
+import type { BudgetDataSource } from '@/types/budget-snapshot'
 import { requireData } from '@/composables/useApi'
 
 const QUERY_KEY = ['analytics'] as const
@@ -14,22 +15,33 @@ export function useComparison(
   year: Ref<number | undefined>,
   dimension: Ref<ComparisonDimension>,
   active: Ref<boolean>,
+  source?: Ref<BudgetDataSource | undefined>,
 ) {
   return useQuery({
-    queryKey: computed(() => [...QUERY_KEY, 'comparison', year.value, dimension.value]),
+    queryKey: computed(() => [
+      ...QUERY_KEY,
+      'comparison',
+      year.value,
+      dimension.value,
+      source?.value ?? null,
+    ]),
     queryFn: async () => {
-      const res = await fetchComparison(year.value as number, dimension.value)
+      const res = await fetchComparison(year.value as number, dimension.value, source?.value)
       return requireData(res, 'โหลดข้อมูลเปรียบเทียบไม่สำเร็จ')
     },
     enabled: computed(() => active.value && !!year.value),
   })
 }
 
-export function useForecast(year: Ref<number | undefined>, active: Ref<boolean>) {
+export function useForecast(
+  year: Ref<number | undefined>,
+  active: Ref<boolean>,
+  source?: Ref<BudgetDataSource | undefined>,
+) {
   return useQuery({
-    queryKey: computed(() => [...QUERY_KEY, 'forecast', year.value]),
+    queryKey: computed(() => [...QUERY_KEY, 'forecast', year.value, source?.value ?? null]),
     queryFn: async () => {
-      const res = await fetchForecast(year.value as number)
+      const res = await fetchForecast(year.value as number, source?.value)
       return requireData(res, 'โหลดข้อมูล Forecast ไม่สำเร็จ')
     },
     enabled: computed(() => active.value && !!year.value),

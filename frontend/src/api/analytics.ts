@@ -1,5 +1,6 @@
 import { apiFetch } from '@/composables/useApi'
 import type { ApiResponse } from '@/types/api'
+import type { BudgetDataSource } from '@/types/budget-snapshot'
 import type {
   ComparisonDimension,
   ComparisonReport,
@@ -10,13 +11,19 @@ import type {
 export async function fetchComparison(
   fiscalYear: number,
   dimension: ComparisonDimension,
+  source?: BudgetDataSource,
 ): Promise<ApiResponse<ComparisonReport>> {
   const params = new URLSearchParams({ fiscal_year: String(fiscalYear), dimension })
+  if (source) params.set('source', source)
   return apiFetch<ComparisonReport>(`/analytics/comparison?${params.toString()}`)
 }
 
-export async function fetchForecast(fiscalYear: number): Promise<ApiResponse<ForecastReport>> {
+export async function fetchForecast(
+  fiscalYear: number,
+  source?: BudgetDataSource,
+): Promise<ApiResponse<ForecastReport>> {
   const params = new URLSearchParams({ fiscal_year: String(fiscalYear) })
+  if (source) params.set('source', source)
   return apiFetch<ForecastReport>(`/analytics/forecast?${params.toString()}`)
 }
 
