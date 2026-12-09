@@ -362,8 +362,13 @@ supported surface.
   `multi_year_commitment_schedules` (soft delete via `deleted_at`), `budget_quarterly_plans`
   (q1..q4 must equal `total_amount` within 0.05 baht), and `non_budgetary_fund_plans`;
   `expense_types` / `budget_line_items` gained `expenditure_nature`, and
-  `budget_line_items` gained `budget_source`. Migration 111 (12 MOJ department seed) stays
-  decision-gated.
+  `budget_line_items` gained `budget_source`.
+- **MOJ department scope is decision-gated (migration 111).** The active decision is PRD §6
+  option A (OPS-only): `organizations` carries `MOJ-OPS` and its divisions only.
+  `111_seed_moj_12_departments.sql` (+ rollback) is prepared but deliberately absent from
+  `migrations.manifest`; enabling option B is a one-line manifest append plus a runner run,
+  no code change. `AccessScopeResolver` already handles both via subtree expansion: a grant
+  on `MOJ-OPS` sees only สป.ยธ., a grant on `MOJ` sees all 12 departments.
 - **KPI ownership is many-to-many.** `kpi_target_organizations` (migration 104) is the source
   of truth for which organizations own a KPI target, with a `lead`/`co_owner` role and an
   optional per-org sub-target. `kpi_targets.organization_id` stays as the legacy single
