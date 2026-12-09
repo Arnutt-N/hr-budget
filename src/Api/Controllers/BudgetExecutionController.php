@@ -26,9 +26,15 @@ final class BudgetExecutionController
         private readonly BudgetExecutionService $service = new BudgetExecutionService(),
     ) {}
 
-    public function report(): void
+    public function report(bool $exit = true): void
     {
         $user = AuthMiddleware::require();
+
+        [$asOfDate, $asOfDateError] = $this->resolveAsOfDate();
+        if ($asOfDateError !== null) {
+            ApiResponse::validationFailed(['as_of_date' => $asOfDateError], 'Validation failed', $exit);
+            return;
+        }
 
         try {
             $result = $this->service->report(
@@ -36,15 +42,16 @@ final class BudgetExecutionController
                 $this->resolveOrg(),
                 $user,
                 $this->resolveSource(),
+                $asOfDate,
             );
             if ($result === null) {
-                ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงข้อมูลหน่วยงานนี้');
+                ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงข้อมูลหน่วยงานนี้', $exit);
                 return;
             }
-            ApiResponse::ok($result);
+            ApiResponse::ok($result, [], $exit);
         } catch (\Throwable $e) {
             error_log("[BudgetExecutionController::report] {$e->getMessage()}");
-            ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);
+            ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500, null, $exit);
         }
     }
 
@@ -60,21 +67,33 @@ final class BudgetExecutionController
         }
     }
 
-    public function export(): void
+    public function export(bool $exit = true): void
     {
         $user = AuthMiddleware::require();
 
+        [$asOfDate, $asOfDateError] = $this->resolveAsOfDate();
+        if ($asOfDateError !== null) {
+            ApiResponse::validationFailed(['as_of_date' => $asOfDateError], 'Validation failed', $exit);
+            return;
+        }
+
         try {
             $fiscalYear = $this->resolveFiscalYear();
-            $rows = $this->service->exportRows($fiscalYear, $this->resolveOrg(), $user, $this->resolveSource());
+            $rows = $this->service->exportRows(
+                $fiscalYear,
+                $this->resolveOrg(),
+                $user,
+                $this->resolveSource(),
+                $asOfDate,
+            );
             if ($rows === null) {
-                ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงข้อมูลหน่วยงานนี้');
+                ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงข้อมูลหน่วยงานนี้', $exit);
                 return;
             }
             $this->streamXlsx($rows, $fiscalYear);
         } catch (\Throwable $e) {
             error_log("[BudgetExecutionController::export] {$e->getMessage()}");
-            ApiResponse::error('สร้างไฟล์ส่งออกไม่สำเร็จ', 500);
+            ApiResponse::error('สร้างไฟล์ส่งออกไม่สำเร็จ', 500, null, $exit);
         }
     }
 
@@ -198,5 +217,36 @@ final class BudgetExecutionController
     private function resolveSource(): ?string
     {
         return is_string($_GET['source'] ?? null) ? $_GET['source'] : null;
+    }
+
+    /**
+     * Optional close-of-period date (?as_of_date=YYYY-MM-DD). A malformed date
+     * is a 422, never a silent fallback to the latest snapshot.
+     *
+     * @return array{0:?string,1:?string} [date, Thai error message]
+     */
+    private function resolveAsOfDate(): array
+    {
+        $param = $_GET['as_of_date'] ?? null;
+        if ($param === null) {
+            return [null, null];
+        }
+        if (!is_string($param)) {
+            return [null, 'รูปแบบวันที่ต้องเป็น YYYY-MM-DD'];
+        }
+
+        $date = trim($param);
+        if ($date === '') {
+            return [null, null];
+        }
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) !== 1) {
+            return [null, 'รูปแบบวันที่ต้องเป็น YYYY-MM-DD'];
+        }
+        [$year, $month, $day] = array_map('intval', explode('-', $date));
+        if (!checkdate($month, $day, $year)) {
+            return [null, 'รูปแบบวันที่ต้องเป็น YYYY-MM-DD'];
+        }
+
+        return [$date, null];
     }
 }
