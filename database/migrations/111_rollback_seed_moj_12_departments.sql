@@ -9,9 +9,6 @@
 -- superseded), so divisions added under a seeded department would be left
 -- with parent_id NULL rather than removed: re-parent or delete them first,
 -- or take a backup.
--- touched. The parent foreign key cascades to children, so any divisions
--- added under a seeded department would be removed with it; run this only
--- while that is acceptable, or take a backup first.
 --
 -- Recovery contract: re-running is safe from any interrupted state. The
 -- ledger is recreated empty when missing by a statement that runs BEFORE the
