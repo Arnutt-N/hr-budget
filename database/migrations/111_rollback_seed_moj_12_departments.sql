@@ -4,17 +4,12 @@
 -- Deletes only organizations recorded in the migration_111_moj_seed ownership
 -- ledger whose code is one of the 11 seeded departments. MOJ, MOJ-OPS and
 -- MOJ-EXT-LAW come from 068 and are never in the ledger, so they are never
-<<<<<<< HEAD
 -- touched. The live parent foreign key is ON DELETE SET NULL (see
 -- database/hr_budget_only.sql; migration 014's original CASCADE was
 -- superseded), so divisions added under a seeded department would be left
 -- with parent_id NULL rather than removed: re-parent or delete them first,
 -- or take a backup.
 =======
--- touched. The parent foreign key cascades to children, so any divisions
--- added under a seeded department would be removed with it; run this only
--- while that is acceptable, or take a backup first.
->>>>>>> adbaff7 (feat(db): prepare gated MOJ 12-department seed (migration 111))
 --
 -- Recovery contract: re-running is safe from any interrupted state. The
 -- ledger is recreated empty when missing by a statement that runs BEFORE the
