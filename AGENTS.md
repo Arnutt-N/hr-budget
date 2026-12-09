@@ -369,6 +369,8 @@ supported surface.
   `migrations.manifest`; enabling option B is a one-line manifest append plus a runner run,
   no code change. `AccessScopeResolver` already handles both via subtree expansion: a grant
   on `MOJ-OPS` sees only สป.ยธ., a grant on `MOJ` sees all 12 departments.
+  `budget_line_items` gained `budget_source`. Migration 111 (12 MOJ department seed) stays
+  decision-gated.
 - **KPI ownership is many-to-many.** `kpi_target_organizations` (migration 104) is the source
   of truth for which organizations own a KPI target, with a `lead`/`co_owner` role and an
   optional per-org sub-target. `kpi_targets.organization_id` stays as the legacy single
