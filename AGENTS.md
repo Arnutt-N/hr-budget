@@ -360,7 +360,10 @@ supported surface.
   flows are deltas of successive YTD rows. Reads and imports go through
   `BudgetSnapshotRepository` / `BudgetSnapshotService`; the API is
   `GET /api/v1/budget-snapshots/dates`, `GET /api/v1/budget-snapshots/latest` and
-  `POST /api/v1/budget-snapshots/import`.
+  `POST /api/v1/budget-snapshots/import`. The SPA shows a `ข้อมูลสะสม ณ วันที่ ...`
+  badge wherever a payload reports `data_source=snapshot`; Budget Execution also accepts
+  `?as_of_date=YYYY-MM-DD`, and its import dialog posts to `/budget-snapshots/import`
+  with a dry run before the real write.
 - **Dashboard, Analytics and Budget Execution resolve the source per fiscal year.** Dashboard
   and Analytics read `org_total` snapshots when the year has any within the caller's scope;
   Budget Execution reads `activity_item` snapshots only when those rows exist (an
