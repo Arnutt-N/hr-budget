@@ -36,24 +36,6 @@ final class QuarterlyPlanServiceTest extends RbacSqliteTestCase
         return new QuarterlyPlanService();
     }
 
-    /** @return array{id:int,role:string} */
-    private function editorFor(int $organizationId): array
-    {
-        $user = $this->makeUser('budget_editor');
-        $this->grant($user['id'], 'budget_editor', 'organization', $organizationId);
-
-        return $user;
-    }
-
-    /** @return array{id:int,role:string} */
-    private function viewerFor(int $organizationId): array
-    {
-        $user = $this->makeUser('viewer');
-        $this->grant($user['id'], 'viewer', 'organization', $organizationId);
-
-        return $user;
-    }
-
     private function dto(int $organizationId, array $overrides = []): CreateQuarterlyPlanDto
     {
         return new CreateQuarterlyPlanDto(
