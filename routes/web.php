@@ -38,6 +38,7 @@ use App\Api\Controllers\TargetTypeController as ApiTargetTypeController;
 use App\Api\Controllers\BudgetTargetController as ApiBudgetTargetController;
 use App\Api\Controllers\DashboardController as ApiDashboardController;
 use App\Api\Controllers\BudgetExecutionController as ApiBudgetExecutionController;
+use App\Api\Controllers\PlanVsActualController as ApiPlanVsActualController;
 use App\Api\Controllers\BudgetSnapshotController as ApiBudgetSnapshotController;
 use App\Api\Controllers\FiscalCodeReportController as ApiFiscalCodeReportController;
 use App\Api\Controllers\AnalyticsController as ApiAnalyticsController;
@@ -229,6 +230,11 @@ Router::get('/api/v1/dashboard/chart-data', [ApiDashboardController::class, 'cha
 Router::get('/api/v1/budget-execution/years', [ApiBudgetExecutionController::class, 'years']);
 Router::get('/api/v1/budget-execution/export', [ApiBudgetExecutionController::class, 'export']);
 Router::get('/api/v1/budget-execution', [ApiBudgetExecutionController::class, 'report']);
+
+// Plan vs Actual reporting (read-only, org-scoped per the caller's RBAC grants)
+Router::get('/api/v1/plan-vs-actual/summary', [ApiPlanVsActualController::class, 'summary']);
+Router::get('/api/v1/plan-vs-actual/hierarchy', [ApiPlanVsActualController::class, 'hierarchy']);
+Router::get('/api/v1/plan-vs-actual/export', [ApiPlanVsActualController::class, 'export']);
 
 // Cumulative (YTD) budget snapshots (reads org-scoped; import needs disbursement.record)
 Router::get('/api/v1/budget-snapshots/dates', [ApiBudgetSnapshotController::class, 'dates']);

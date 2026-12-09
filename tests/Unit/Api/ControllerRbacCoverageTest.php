@@ -33,6 +33,7 @@ final class ControllerRbacCoverageTest extends TestCase
         'AnalyticsController' => ['comparison', 'forecast', 'requestVsApproved'],
         'ApprovalChainController' => ['approve', 'reject'],
         'BudgetExecutionController' => ['report', 'years', 'export'],
+        'PlanVsActualController' => ['summary', 'hierarchy', 'export'],
         'BudgetSnapshotController' => ['dates', 'latest'],
         'BudgetRequestController' => ['list', 'create', 'show', 'update', 'delete', 'submit', 'approve', 'reject'],
         'DashboardController' => ['summary', 'chartData'],
