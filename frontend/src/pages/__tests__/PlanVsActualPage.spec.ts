@@ -1,0 +1,101 @@
+// @vitest-environment happy-dom
+import { describe, expect, test, vi } from 'vitest'
+import { ref } from 'vue'
+import { mount } from '@vue/test-utils'
+
+const summaryData = ref({
+  fiscal_year: 2569,
+  organization_id: null,
+  scope: 'all',
+  data_source: 'snapshot',
+  granularity: 'org_only',
+  as_of_date: '2026-09-30',
+  summary: {
+    plan_allocated_pba: 1000,
+    plan_computed_pba: 400,
+    plan_manual_pba: 600,
+    allocated_received: 900,
+    transfer: -100,
+    disbursed: 500,
+    po_commitment: 100,
+    pending: 0,
+    remaining: 300,
+    actual_total_used: 600,
+    plan_vs_received_diff: -100,
+    plan_execution_pct: 50,
+    net_execution_pct: 75,
+    unmatched_plan_count: 1,
+    unmatched_actual_count: 0,
+    row_count: 1,
+  },
+  rows: [],
+})
+
+vi.mock('@/queries/useFiscalYears', () => ({
+  useSelectedFiscalYear: () => ({ current: ref(2569), selected: ref(2569) }),
+  useFiscalYearOptions: () => ref([{ label: '2569', value: 2569 }]),
+}))
+vi.mock('@/queries/useOrganizations', () => ({
+  useOrganizationList: () => ({ data: ref([]), isLoading: ref(false) }),
+}))
+vi.mock('@/queries/useBudgetSnapshots', () => ({
+  useSnapshotDates: () => ({ data: ref([]), isLoading: ref(false) }),
+}))
+vi.mock('@/queries/usePlanVsActual', () => ({
+  usePlanVsActualSummary: () => ({
+    data: summaryData,
+    isLoading: ref(false),
+    isError: ref(false),
+    error: ref(null),
+    refetch: vi.fn(),
+  }),
+  usePlanVsActualHierarchy: () => ({
+    data: ref(null),
+    isLoading: ref(false),
+    isError: ref(false),
+    error: ref(null),
+  }),
+}))
+
+import PlanVsActualPage from '../PlanVsActualPage.vue'
+
+function mountPage() {
+  return mount(PlanVsActualPage, {
+    global: {
+      stubs: {
+        StatCard: {
+          props: ['label', 'value', 'sub'],
+          template: '<div>{{ label }}:{{ value }}<span v-if="sub">{{ sub }}</span></div>',
+        },
+        TreeTable: true,
+        DataTable: true,
+        Select: true,
+        Column: true,
+        Tag: true,
+      },
+    },
+  })
+}
+
+describe('PlanVsActualPage', () => {
+  test('shows the snapshot badge and the org_only granularity note', () => {
+    const wrapper = mountPage()
+    expect(wrapper.text()).toContain('ข้อมูลสะสม ณ วันที่ 2026-09-30 (รายงานสะสม)')
+    expect(wrapper.text()).toContain('ผลเบิกจ่ายจึงเป็นยอดระดับหน่วยงาน')
+    expect(wrapper.text()).toContain('ตารางแสดงเฉพาะฝั่งแผน')
+  })
+
+  test('computes the four summary cards from the summary payload', () => {
+    const wrapper = mountPage()
+    const text = wrapper.text()
+    expect(text).toContain('งบตาม พ.ร.บ.')
+    expect(text).toContain('งบสุทธิที่ได้รับ')
+    expect(text).toContain('เบิกจ่าย + PO')
+    // Σ disbursed 500 + PO 100
+    expect(text).toContain('600.00')
+    // Σ allocated_received 900 + transfer -100
+    expect(text).toContain('800.00')
+    // Σ disbursed 500 / Σ plan_allocated_pba 1000
+    expect(text).toContain('50.0%')
+  })
+})

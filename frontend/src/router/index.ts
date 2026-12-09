@@ -104,6 +104,13 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/pages/DocumentVaultPage.vue'),
         meta: { title: 'คลังเอกสาร' },
       },
+      // Plan-vs-actual bridge report (report.view — RBAC org scope server-side)
+      {
+        path: 'plan-vs-actual',
+        name: 'plan-vs-actual',
+        component: () => import('@/pages/PlanVsActualPage.vue'),
+        meta: { title: 'แผนงบประมาณเทียบผลเบิกจ่าย', permission: 'report.view' },
+      },
       // Admin pages
       {
         path: 'fiscal-years',

@@ -28,6 +28,7 @@ import {
   FolderArchive,
   BarChart3,
   LineChart,
+  GitCompareArrows,
   LogOut,
   Menu,
   AlertTriangle,
@@ -64,6 +65,9 @@ const canManageUsers = computed(
 )
 const canManageRoles = computed(
   () => isSuperAdmin.value || (myPermissions.value?.permissions.includes('role.manage') ?? false),
+)
+const canViewReports = computed(
+  () => isSuperAdmin.value || (myPermissions.value?.permissions.includes('report.view') ?? false),
 )
 
 // User hydration happens in the router guard (auth.bootstrap), so auth.user
@@ -176,6 +180,11 @@ async function onLogout(): Promise<void> {
         <RouterLink to="/analytics" class="nav-link" :aria-current="isCurrent('/analytics') ? 'page' : undefined" @click="sidebarOpen = false">
           <LineChart aria-hidden="true" class="h-5 w-5" />
           <span class="ml-3">รายงานวิเคราะห์</span>
+        </RouterLink>
+
+        <RouterLink v-if="canViewReports" to="/plan-vs-actual" class="nav-link" :aria-current="isCurrent('/plan-vs-actual') ? 'page' : undefined" @click="sidebarOpen = false">
+          <GitCompareArrows aria-hidden="true" class="h-5 w-5" />
+          <span class="ml-3">แผนเทียบผลเบิกจ่าย</span>
         </RouterLink>
 
         <RouterLink to="/notifications" class="nav-link" :aria-current="isCurrent('/notifications') ? 'page' : undefined" @click="sidebarOpen = false">
