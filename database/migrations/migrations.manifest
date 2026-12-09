@@ -92,3 +92,8 @@
 103_extend_budget_monthly_snapshots.sql
 104_extend_kpi_for_action_plan.sql
 105_kpi_permissions_and_silo_bridge_indexes.sql
+106_create_strategic_linkage_tables.sql
+107_add_budget_source_and_expenditure_nature.sql
+108_create_mtef_projections.sql
+109_create_multi_year_commitments.sql
+110_create_budget_quarterly_plans.sql
