@@ -169,14 +169,16 @@ graphify-out/
 .claude/skill-collections/
 # pstack review worktrees and audit trails (per-session scratch, never commit)
 /.audit/
-tokens/
-design-systems/
-components/
-accessibility/
-frameworks/
-taste/
-content/
-workflows/
+# Anchor these to the repo root: the pack installs them there, and an
+# unanchored `components/` silently swallowed new SPA components.
+/tokens/
+/design-systems/
+/components/
+/accessibility/
+/frameworks/
+/taste/
+/content/
+/workflows/
 scripts/accuracy_report.mjs
 scripts/axe_audit.mjs
 scripts/build_tokens.mjs

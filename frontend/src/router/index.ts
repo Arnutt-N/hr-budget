@@ -111,6 +111,13 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/pages/PlanVsActualPage.vue'),
         meta: { title: 'แผนงบประมาณเทียบผลเบิกจ่าย', permission: 'report.view' },
       },
+      // KPI dashboard (kpi.view — multi-owner org scope enforced by KpiService)
+      {
+        path: 'kpi',
+        name: 'kpi',
+        component: () => import('@/pages/KpiDashboardPage.vue'),
+        meta: { title: 'ตัวชี้วัดและผลสัมฤทธิ์ (KPI)', permission: 'kpi.view' },
+      },
       // Admin pages
       {
         path: 'fiscal-years',
