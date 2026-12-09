@@ -116,6 +116,24 @@ trait BudgetDocumentFixture
         return (int) $this->pdo->lastInsertId();
     }
 
+    /** @return array{id:int,role:string} */
+    private function editorFor(int $organizationId): array
+    {
+        $user = $this->makeUser('budget_editor');
+        $this->grant($user['id'], 'budget_editor', 'organization', $organizationId);
+
+        return $user;
+    }
+
+    /** @return array{id:int,role:string} */
+    private function viewerFor(int $organizationId): array
+    {
+        $user = $this->makeUser('viewer');
+        $this->grant($user['id'], 'viewer', 'organization', $organizationId);
+
+        return $user;
+    }
+
     /** @param array<string,mixed> $overrides */
     private function makePlan(array $overrides = []): int
     {
