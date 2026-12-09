@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Landmark, Banknote, Wallet, Percent, Inbox, Download } from '@lucide/vue'
+import { Landmark, Banknote, Wallet, Percent, Inbox, Download, Upload } from '@lucide/vue'
 import Button from 'primevue/button'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import Select from 'primevue/select'
@@ -8,7 +8,10 @@ import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import StatCard from '@/components/StatCard.vue'
 import HorizontalBarChart from '@/components/HorizontalBarChart.vue'
+import BudgetSnapshotImportDialog from '@/components/BudgetSnapshotImportDialog.vue'
 import { useExecutionReport, useExecutionYears } from '@/queries/useBudgetExecution'
+import { useSnapshotDates } from '@/queries/useBudgetSnapshots'
+import { useMyPermissions } from '@/queries/usePermissions'
 import { executionExportUrl } from '@/api/budgetExecution'
 import { useOrganizationList } from '@/queries/useOrganizations'
 import { useSelectedFiscalYear } from '@/queries/useFiscalYears'
@@ -17,10 +20,14 @@ import { numberFormats } from '@/lib/chart'
 
 const { current: currentFiscalYear, selected: selectedYear } = useSelectedFiscalYear()
 const selectedOrg = ref<number | null>(null)
+const selectedAsOfDate = ref<string | null>(null)
+const importDialogVisible = ref(false)
 
 const yearsQuery = useExecutionYears()
 const orgQuery = useOrganizationList()
-const reportQuery = useExecutionReport(selectedYear, selectedOrg)
+const snapshotDatesQuery = useSnapshotDates(selectedYear)
+const permissionsQuery = useMyPermissions()
+const reportQuery = useExecutionReport(selectedYear, selectedOrg, selectedAsOfDate)
 
 // Year options: data years ∪ current year, deduped, newest first — so the
 // current year is always selectable even before any disbursement is recorded.
@@ -34,6 +41,15 @@ const orgOptions = computed(() => [
   { label: 'ทุกหน่วยงาน', value: null },
   ...(orgQuery.data.value ?? []).map((o) => ({ label: o.name_th, value: o.id })),
 ])
+
+// null = the latest close-of-period date (server default).
+const asOfOptions = computed(() => [
+  { label: 'ล่าสุด', value: null },
+  ...(snapshotDatesQuery.data.value ?? []).map((date) => ({ label: date, value: date })),
+])
+const asOfDisabled = computed(
+  () => snapshotDatesQuery.isLoading.value || (snapshotDatesQuery.data.value ?? []).length === 0,
+)
 
 const { baht, bahtPlain: num } = numberFormats
 
@@ -61,13 +77,39 @@ const cards = computed(() => {
 const categoryChart = computed(() => reportQuery.data.value?.category_chart ?? { labels: [], values: [] })
 const orgChart = computed(() => reportQuery.data.value?.org_chart ?? { labels: [], values: [] })
 
-const exportUrl = computed(() => executionExportUrl(selectedYear.value, selectedOrg.value))
+const exportUrl = computed(() =>
+  executionExportUrl(selectedYear.value, selectedOrg.value, selectedAsOfDate.value),
+)
+
+const source = computed(() => reportQuery.data.value?.data_source)
+const asOfDate = computed(() => reportQuery.data.value?.as_of_date ?? null)
+const isSnapshot = computed(() => source.value === 'snapshot')
+
+// งบตาม พ.ร.บ. exists only on the snapshot path; tracking rows keep '-'.
+function formatPba(value: number | null): string {
+  return isSnapshot.value && value != null ? num.format(value) : '-'
+}
+
+const canImport = computed(() => {
+  const permissions = permissionsQuery.data.value
+  return !!permissions
+    && (permissions.is_super_admin || permissions.permissions.includes('disbursement.record'))
+})
+
+function onImported(): void {
+  reportQuery.refetch()
+  snapshotDatesQuery.refetch()
+}
 
 // Row expansion state — expand a project to reveal its activity rows.
 const expandedRows = ref<Record<number, boolean>>({})
 // Collapse expansions whenever the underlying report changes.
-watch([selectedYear, selectedOrg], () => {
+watch([selectedYear, selectedOrg, selectedAsOfDate], () => {
   expandedRows.value = {}
+})
+// The close-of-period list belongs to one fiscal year; reset with the year.
+watch(selectedYear, () => {
+  selectedAsOfDate.value = null
 })
 </script>
 
@@ -91,6 +133,17 @@ watch([selectedYear, selectedOrg], () => {
           class="w-40"
         />
         <Select
+          v-model="selectedAsOfDate"
+          :options="asOfOptions"
+          option-label="label"
+          option-value="value"
+          aria-label="เลือกวันที่ปิดงวด"
+          placeholder="ล่าสุด"
+          class="w-44"
+          :disabled="asOfDisabled"
+          :loading="snapshotDatesQuery.isLoading.value"
+        />
+        <Select
           v-model="selectedOrg"
           :options="orgOptions"
           option-label="label"
@@ -100,6 +153,14 @@ watch([selectedYear, selectedOrg], () => {
           class="w-56"
           :loading="orgQuery.isLoading.value"
         />
+        <Button
+          v-if="canImport"
+          label="นำเข้าผลเบิกจ่ายสะสม"
+          severity="secondary"
+          @click="importDialogVisible = true"
+        >
+          <template #icon><Upload aria-hidden="true" class="h-4 w-4" /></template>
+        </Button>
         <Button
           as="a"
           :href="hasData ? exportUrl : undefined"
@@ -114,6 +175,19 @@ watch([selectedYear, selectedOrg], () => {
         </Button>
       </div>
     </header>
+
+    <!-- Data source badge (rendered only once the report has loaded) -->
+    <div v-if="source" class="flex flex-wrap items-center gap-2 text-sm">
+      <span
+        v-if="isSnapshot && asOfDate"
+        class="rounded-full border border-sky-800 bg-sky-950/50 px-3 py-1 text-xs font-medium text-sky-300"
+      >
+        ข้อมูลสะสม ณ วันที่ {{ asOfDate }}
+      </span>
+      <span class="text-dark-muted">
+        {{ isSnapshot ? 'รายงานสะสม' : 'บันทึกเบิกจ่ายรายเดือน' }}
+      </span>
+    </div>
 
     <QueryErrorState v-if="reportQuery.isError.value" :error="reportQuery.error.value" :retry="() => reportQuery.refetch()" />
 
@@ -173,8 +247,14 @@ watch([selectedYear, selectedOrg], () => {
               <div class="text-xs text-dark-muted">{{ data.org_name }}</div>
             </template>
           </Column>
+          <Column header="งบตาม พ.ร.บ." class="text-right">
+            <template #body="{ data }">{{ formatPba(data.allocated_pba) }}</template>
+          </Column>
           <Column header="งบสุทธิ" class="text-right">
             <template #body="{ data }">{{ num.format(data.net_budget) }}</template>
+          </Column>
+          <Column header="ขออนุมัติวงเงิน" class="text-right">
+            <template #body="{ data }">{{ num.format(data.pending) }}</template>
           </Column>
           <Column header="ใช้ไป" class="text-right">
             <template #body="{ data }">{{ num.format(data.total_used) }}</template>
@@ -203,6 +283,9 @@ watch([selectedYear, selectedOrg], () => {
               <DataTable :value="data.activities" class="text-xs" data-key="activity_id">
                 <Column field="activity_name" header="กิจกรรม" />
                 <Column field="org_name" header="หน่วยงาน" />
+                <Column header="งบตาม พ.ร.บ." class="text-right">
+                  <template #body="{ data: a }">{{ formatPba(a.allocated_pba) }}</template>
+                </Column>
                 <Column header="งบสุทธิ" class="text-right">
                   <template #body="{ data: a }">{{ num.format(a.net_budget) }}</template>
                 </Column>
@@ -229,5 +312,7 @@ watch([selectedYear, selectedOrg], () => {
         </div>
       </section>
     </template>
+
+    <BudgetSnapshotImportDialog v-model:visible="importDialogVisible" @imported="onImported" />
   </div>
 </template>
