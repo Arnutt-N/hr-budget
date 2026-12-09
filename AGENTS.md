@@ -355,7 +355,6 @@ supported surface.
 
 - **No migration framework.** Files in `database/migrations/` are hand-written SQL applied via
   the runners in that directory (`run_migrations.bat` / `run_migrations.sh`, shell out to
-<<<<<<< HEAD
   `mysql` CLI). Range currently `001`–`110`.
 - **ขาว-แดง/แผนปฏิบัติการฯ schema (PR 3A, migrations 106–110).** `strategic_nodes` +
   `plan_strategic_links` (strategy tree and plan links), `mtef_projections` (deduped by
@@ -370,19 +369,10 @@ supported surface.
   `migrations.manifest`; enabling option B is a one-line manifest append plus a runner run,
   no code change. `AccessScopeResolver` already handles both via subtree expansion: a grant
   on `MOJ-OPS` sees only สป.ยธ., a grant on `MOJ` sees all 12 departments.
-=======
-  `mysql` CLI). Range currently `001`–`105`.
->>>>>>> edc0ad8 (docs: freeze legacy budget tables and document KPI multi-owner schema)
 - **KPI ownership is many-to-many.** `kpi_target_organizations` (migration 104) is the source
   of truth for which organizations own a KPI target, with a `lead`/`co_owner` role and an
   optional per-org sub-target. `kpi_targets.organization_id` stays as the legacy single
   owner only; reads should use the bridge table.
-<<<<<<< HEAD
-=======
-- **Frozen legacy tables.** `budgets`, `budget_allocations` and `budget_records` are a
-  read-only archive. Do not add new write queries against them; new budget facts go to
-  `budget_line_items` and `budget_monthly_snapshots`.
->>>>>>> edc0ad8 (docs: freeze legacy budget tables and document KPI multi-owner schema)
 - **`budget_monthly_snapshots` holds cumulative YTD figures at a close-of-period date,
   while `budget_trackings` holds monthly flows.** Read snapshots as `MAX(snapshot_date)` per
   grain (each organization's latest row, or `<= as_of_date`), then sum across organizations —
