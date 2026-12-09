@@ -76,6 +76,41 @@ const hasForecast = computed(() => (forecast.value?.labels ?? []).length > 0)
 
 const requestReport = computed(() => requestQuery.data.value)
 
+interface SourceInfo {
+  dataSource: 'snapshot' | 'tracking'
+  asOfDate: string | null
+}
+
+const comparisonSource = computed<SourceInfo | null>(() => {
+  const data = comparisonQuery.data.value
+  if (!data) return null
+  const row = data.dimension === 'year'
+    ? data.rows.find((r) => r.data_source != null || r.as_of_date != null)
+    : undefined
+  const dataSource = data.data_source ?? row?.data_source
+  if (!dataSource) return null
+  return { dataSource, asOfDate: data.as_of_date ?? row?.as_of_date ?? null }
+})
+
+const forecastSource = computed<SourceInfo | null>(() => {
+  const data = forecastQuery.data.value
+  if (!data?.data_source) return null
+  return { dataSource: data.data_source, asOfDate: data.as_of_date ?? null }
+})
+
+function sourceLabel(info: SourceInfo | null): string {
+  if (!info) return ''
+  if (info.dataSource === 'snapshot') {
+    return info.asOfDate
+      ? `ข้อมูลสะสม ณ วันที่ ${info.asOfDate} (รายงานสะสม)`
+      : 'ข้อมูลสะสม (รายงานสะสม)'
+  }
+  return 'ข้อมูลจากบันทึกเบิกจ่ายรายเดือน'
+}
+
+const comparisonSourceLabel = computed(() => sourceLabel(comparisonSource.value))
+const forecastSourceLabel = computed(() => sourceLabel(forecastSource.value))
+
 // Any section reporting subtree scope → show the "your-org-only" disclaimer.
 const isScoped = computed<boolean>(() => {
   const scopes: (AnalyticsScope | undefined)[] = [
@@ -142,6 +177,16 @@ const isScoped = computed<boolean>(() => {
               aria-label="เลือกมุมมองการเปรียบเทียบ"
             />
 
+            <p v-if="comparisonSourceLabel" class="text-xs" role="status">
+              <span
+                :class="comparisonSource?.dataSource === 'snapshot'
+                  ? 'rounded-full border border-sky-800 bg-sky-950/50 px-3 py-1 text-sky-300'
+                  : 'text-dark-muted'"
+              >
+                {{ comparisonSourceLabel }}
+              </span>
+            </p>
+
             <QueryErrorState v-if="comparisonQuery.isError.value" :error="comparisonQuery.error.value" :retry="() => comparisonQuery.refetch()" />
 
             <div
@@ -202,6 +247,15 @@ const isScoped = computed<boolean>(() => {
             v-else-if="forecast"
             class="rounded-xl border border-dark-border bg-dark-card p-5 shadow-sm"
           >
+            <p v-if="forecastSourceLabel" class="mb-4 text-xs" role="status">
+              <span
+                :class="forecastSource?.dataSource === 'snapshot'
+                  ? 'rounded-full border border-sky-800 bg-sky-950/50 px-3 py-1 text-sky-300'
+                  : 'text-dark-muted'"
+              >
+                {{ forecastSourceLabel }}
+              </span>
+            </p>
             <ForecastChart
               :labels="forecast.labels"
               :forecast-monthly="forecast.forecast_monthly"

@@ -1,0 +1,296 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import Dialog from 'primevue/dialog'
+import Button from 'primevue/button'
+import Message from 'primevue/message'
+import { importSnapshots } from '@/api/budgetSnapshots'
+import type { ImportError, ImportResult, ImportRow } from '@/types/budget-snapshot'
+
+const visible = defineModel<boolean>('visible', { default: false })
+const emit = defineEmits<{ imported: [] }>()
+
+const rows = ref<ImportRow[]>([])
+const fileName = ref('')
+const parseError = ref('')
+const requestError = ref('')
+const errors = ref<ImportError[]>([])
+const dryRun = ref<ImportResult | null>(null)
+const saved = ref<ImportResult | null>(null)
+const busy = ref(false)
+
+const validCount = computed(() => {
+  if (dryRun.value && dryRun.value.errors.length === 0) return dryRun.value.valid_count
+  const invalid = new Set<number>()
+  for (const error of errors.value) {
+    if (typeof error.index === 'number') invalid.add(error.index)
+  }
+  return Math.max(0, rows.value.length - invalid.size)
+})
+const invalidCount = computed(() => rows.value.length - validCount.value)
+const canConfirm = computed(
+  () => rows.value.length > 0 && errors.value.length === 0 && dryRun.value !== null && saved.value === null && !busy.value,
+)
+
+function resetState(): void {
+  rows.value = []
+  fileName.value = ''
+  parseError.value = ''
+  requestError.value = ''
+  errors.value = []
+  dryRun.value = null
+  saved.value = null
+  busy.value = false
+}
+
+watch(visible, (open) => {
+  if (!open) resetState()
+})
+
+/** Error payloads arrive either as [{index,field,message}] or {field: message}. */
+function normalizeErrors(value: unknown): ImportError[] {
+  if (Array.isArray(value)) {
+    return value
+      .map((item): ImportError | null => {
+        if (typeof item === 'string') return { message: item }
+        if (item !== null && typeof item === 'object') {
+          const record = item as Record<string, unknown>
+          return {
+            index: typeof record.index === 'number' ? record.index : undefined,
+            field: typeof record.field === 'string' ? record.field : undefined,
+            message: String(record.message ?? 'ข้อมูลไม่ถูกต้อง'),
+          }
+        }
+        return null
+      })
+      .filter((item): item is ImportError => item !== null)
+  }
+  if (value !== null && typeof value === 'object') {
+    return Object.entries(value as Record<string, unknown>).map(([field, message]) => {
+      // DTO errors are keyed "rows.{index}.{field}"; pull the row out so the
+      // valid/invalid counts are right and the message names the row.
+      const match = /^rows\.(\d+)\.(.+)$/.exec(field)
+      return {
+        index: match ? Number(match[1]) : undefined,
+        field: match ? match[2] : field,
+        message: String(message),
+      }
+    })
+  }
+  return []
+}
+
+function parseJsonRows(text: string): ImportRow[] {
+  const parsed: unknown = JSON.parse(text)
+  let list: unknown
+  if (Array.isArray(parsed)) {
+    list = parsed
+  } else if (parsed !== null && typeof parsed === 'object' && Array.isArray((parsed as { rows?: unknown }).rows)) {
+    list = (parsed as { rows: unknown[] }).rows
+  } else {
+    throw new Error('ไฟล์ JSON ต้องเป็นอาร์เรย์ของรายการ หรือ {"rows": [...]}')
+  }
+  if (!Array.isArray(list) || !list.every((row) => row !== null && typeof row === 'object' && !Array.isArray(row))) {
+    throw new Error('แต่ละรายการในไฟล์ JSON ต้องเป็นออบเจกต์')
+  }
+  return list as ImportRow[]
+}
+
+/** Minimal RFC 4180 reader: quoted cells, escaped quotes, CRLF. */
+function parseCsvTable(text: string): string[][] {
+  const table: string[][] = []
+  let row: string[] = []
+  let cell = ''
+  let quoted = false
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (quoted) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          cell += '"'
+          i++
+        } else {
+          quoted = false
+        }
+      } else {
+        cell += ch
+      }
+      continue
+    }
+    if (ch === '"') {
+      quoted = true
+    } else if (ch === ',') {
+      row.push(cell)
+      cell = ''
+    } else if (ch === '\n') {
+      row.push(cell)
+      table.push(row)
+      row = []
+      cell = ''
+    } else if (ch !== '\r') {
+      cell += ch
+    }
+  }
+  if (cell !== '' || row.length > 0) {
+    row.push(cell)
+    table.push(row)
+  }
+  return table
+}
+
+function parseCsvRows(text: string): ImportRow[] {
+  const table = parseCsvTable(text)
+  if (table.length < 2) {
+    throw new Error('ไฟล์ CSV ต้องมีหัวตารางและอย่างน้อย 1 รายการ')
+  }
+  const header = table[0].map((name) => name.replace(/^﻿/, '').trim())
+  if (header.every((name) => name === '')) {
+    throw new Error('ไม่พบชื่อคอลัมน์ในหัวตาราง CSV')
+  }
+
+  return table
+    .slice(1)
+    .filter((cells) => cells.some((value) => value.trim() !== ''))
+    .map((cells) => {
+      const record: ImportRow = {}
+      header.forEach((key, index) => {
+        if (key === '') return
+        const value = (cells[index] ?? '').trim()
+        // Empty cells are omitted so the server fills its own defaults.
+        if (value !== '') record[key] = value
+      })
+      return record
+    })
+}
+
+async function onFile(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+
+  resetState()
+  fileName.value = file.name
+
+  try {
+    const text = await file.text()
+    rows.value = file.name.toLowerCase().endsWith('.json')
+      ? parseJsonRows(text)
+      : parseCsvRows(text)
+    if (rows.value.length === 0) {
+      throw new Error('ไม่พบรายการข้อมูลในไฟล์')
+    }
+    await runDryRun()
+  } catch (e) {
+    rows.value = []
+    parseError.value = e instanceof Error ? e.message : 'อ่านไฟล์ไม่สำเร็จ'
+  }
+}
+
+async function runDryRun(): Promise<void> {
+  busy.value = true
+  requestError.value = ''
+  try {
+    const res = await importSnapshots({ rows: rows.value, dry_run: true })
+    if (res.success && res.data) {
+      dryRun.value = res.data
+      errors.value = normalizeErrors(res.data.errors)
+    } else {
+      errors.value = normalizeErrors(res.details)
+      dryRun.value = {
+        valid_count: validCount.value,
+        errors: errors.value,
+        inserted: 0,
+        updated: 0,
+        dry_run: true,
+      }
+      requestError.value = res.error ?? 'ตรวจสอบข้อมูลไม่สำเร็จ'
+    }
+  } catch (e) {
+    dryRun.value = null
+    requestError.value = e instanceof Error ? e.message : 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ'
+  } finally {
+    busy.value = false
+  }
+}
+
+async function confirmImport(): Promise<void> {
+  if (!canConfirm.value) return
+  busy.value = true
+  requestError.value = ''
+  try {
+    const res = await importSnapshots({ rows: rows.value, dry_run: false })
+    if (!res.success || !res.data) {
+      const details = normalizeErrors(res.details)
+      if (details.length > 0) errors.value = details
+      requestError.value = res.error ?? 'บันทึกข้อมูลไม่สำเร็จ'
+      return
+    }
+    saved.value = res.data
+    dryRun.value = null
+    emit('imported')
+  } catch (e) {
+    requestError.value = e instanceof Error ? e.message : 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ'
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <Dialog v-model:visible="visible" header="นำเข้าผลเบิกจ่ายสะสม" modal class="w-full max-w-3xl">
+    <div class="space-y-4">
+      <p class="text-sm text-dark-muted">
+        เลือกไฟล์ JSON (อาร์เรย์ของรายการ หรือ {"rows": [...]}) หรือ CSV
+        ที่มีหัวตารางตรงกับชื่อฟิลด์ของรายการนำเข้า ระบบจะตรวจสอบข้อมูลก่อนบันทึกจริง
+      </p>
+
+      <div>
+        <input
+          type="file"
+          accept=".json,.csv"
+          aria-label="เลือกไฟล์ JSON หรือ CSV"
+          :disabled="busy"
+          class="block w-full cursor-pointer rounded-lg border border-dark-border bg-dark-bg px-3 py-2 text-sm text-dark-muted file:mr-3 file:rounded-md file:border-0 file:bg-sky-600 file:px-3 file:py-1.5 file:text-sm file:text-white"
+          @change="onFile"
+        />
+        <p v-if="fileName" class="mt-1 text-xs text-dark-muted">ไฟล์: {{ fileName }}</p>
+      </div>
+
+      <Message v-if="parseError" severity="error" :closable="false">{{ parseError }}</Message>
+      <Message v-if="requestError" severity="error" :closable="false">{{ requestError }}</Message>
+
+      <div v-if="dryRun || saved" class="rounded-lg border border-dark-border bg-dark-bg px-4 py-3 text-sm">
+        <p class="font-medium text-white">ตรวจพบ {{ validCount }} รายการถูกต้อง</p>
+        <p class="text-dark-muted">
+          ทั้งหมด {{ rows.length }} รายการ · ถูกต้อง {{ validCount }} · ไม่ถูกต้อง {{ invalidCount }}
+        </p>
+        <p v-if="saved" class="mt-1 text-emerald-400">
+          บันทึกสำเร็จ: เพิ่ม {{ saved.inserted }} รายการ, อัปเดต {{ saved.updated }} รายการ
+        </p>
+      </div>
+
+      <div v-if="errors.length > 0" class="rounded-lg border border-red-900 bg-red-950/40 px-4 py-3">
+        <p class="mb-2 text-sm font-medium text-red-300">รายการที่ไม่ผ่านการตรวจสอบ</p>
+        <ul class="max-h-56 space-y-1 overflow-y-auto text-sm text-red-200">
+          <li v-for="(error, i) in errors" :key="`${error.index}-${error.field}-${i}`">
+            <span v-if="typeof error.index === 'number'">แถวที่ {{ error.index + 1 }} · </span>
+            <span v-if="error.field">{{ error.field }} — </span>{{ error.message }}
+          </li>
+        </ul>
+      </div>
+    </div>
+
+    <template #footer>
+      <div class="flex justify-end gap-2">
+        <Button label="ปิด" severity="secondary" text @click="visible = false" />
+        <Button
+          label="ยืนยันบันทึก"
+          :disabled="!canConfirm"
+          :loading="busy"
+          @click="confirmImport"
+        />
+      </div>
+    </template>
+  </Dialog>
+</template>

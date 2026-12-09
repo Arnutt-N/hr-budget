@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { Landmark, Banknote, Wallet, Percent, Inbox } from '@lucide/vue'
+import SelectButton from 'primevue/selectbutton'
 import StatCard from '@/components/StatCard.vue'
 import MonthlyExpenditureChart from '@/components/MonthlyExpenditureChart.vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -19,11 +20,22 @@ const pageSubtitle = computed(() =>
 
 const { baht } = numberFormats
 
+const source = computed(() => summaryQuery.data.value?.data_source)
+const asOfDate = computed(() => summaryQuery.data.value?.as_of_date ?? null)
+
 const cards = computed(() => {
   const s = summaryQuery.data.value
   if (!s) return []
   return [
-    { label: 'งบประมาณทั้งหมด', value: baht.format(s.total_budget), accent: 'sky' as const, icon: Landmark },
+    {
+      label: 'งบประมาณทั้งหมด',
+      value: baht.format(s.total_budget),
+      accent: 'sky' as const,
+      icon: Landmark,
+      sub: s.allocated_pba != null
+        ? `งบตาม พ.ร.บ. ${baht.format(s.allocated_pba)} · จัดสรร ${baht.format(s.allocated_received)} · โอน ${baht.format(s.transfer)}`
+        : undefined,
+    },
     {
       label: 'เบิกจ่ายแล้ว',
       value: baht.format(s.total_used),
@@ -36,13 +48,44 @@ const cards = computed(() => {
   ]
 })
 
+const chartMode = ref<'monthly' | 'cumulative'>('monthly')
+const chartModeOptions = [
+  { label: 'รายเดือน (ส่วนต่าง)', value: 'monthly' as const },
+  { label: 'สะสมตั้งแต่ต้นปี (YTD)', value: 'cumulative' as const },
+]
+
 const hasChartData = computed(() => (chartQuery.data.value?.data ?? []).some((n) => n > 0))
+const showChartToggle = computed(() => (chartQuery.data.value?.cumulative_data ?? []).length > 0)
+const chartLabels = computed(() => chartQuery.data.value?.labels ?? [])
+const chartValues = computed(() => {
+  const c = chartQuery.data.value
+  if (!c) return []
+  return chartMode.value === 'cumulative' ? c.cumulative_data : c.data
+})
+const chartCaption = computed(() =>
+  chartMode.value === 'cumulative'
+    ? 'เบิกจ่ายสะสมตั้งแต่ต้นปี (บาท)'
+    : 'เบิกจ่ายรายเดือน (บาท)',
+)
 </script>
 
 <template>
   <div class="space-y-6">
     <!-- The ONE page heading (name contains "Dashboard" for the e2e assertion) -->
     <PageHeader title="ภาพรวมงบประมาณ (Dashboard)" :subtitle="pageSubtitle" />
+
+    <!-- Data source badge (rendered only once the summary has loaded) -->
+    <div v-if="source" class="flex flex-wrap items-center gap-2 text-sm">
+      <span
+        v-if="source === 'snapshot' && asOfDate"
+        class="rounded-full border border-sky-800 bg-sky-950/50 px-3 py-1 text-xs font-medium text-sky-300"
+      >
+        ข้อมูลสะสม ณ วันที่ {{ asOfDate }}
+      </span>
+      <span class="text-dark-muted">
+        {{ source === 'snapshot' ? 'รายงานสะสม' : 'บันทึกเบิกจ่ายรายเดือน' }}
+      </span>
+    </div>
 
     <!-- Summary error -->
     <QueryErrorState v-if="summaryQuery.isError.value" :error="summaryQuery.error.value" :retry="() => summaryQuery.refetch()" />
@@ -61,9 +104,20 @@ const hasChartData = computed(() => (chartQuery.data.value?.data ?? []).some((n)
 
     <!-- Monthly expenditure chart -->
     <section class="rounded-xl border border-dark-border bg-dark-card p-5 shadow-sm">
-      <div class="mb-4 flex items-center justify-between">
+      <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h2 class="text-base font-semibold text-white">เบิกจ่ายรายเดือน</h2>
-        <span class="text-xs text-dark-muted">หน่วย: บาท</span>
+        <div class="flex flex-wrap items-center gap-3">
+          <SelectButton
+            v-if="showChartToggle"
+            v-model="chartMode"
+            :options="chartModeOptions"
+            option-label="label"
+            option-value="value"
+            :allow-empty="false"
+            aria-label="เลือกมุมมองกราฟ"
+          />
+          <span class="text-xs text-dark-muted">หน่วย: บาท</span>
+        </div>
       </div>
 
       <div v-if="chartQuery.isLoading.value" class="h-72 animate-pulse rounded-lg bg-dark-bg" />
@@ -77,20 +131,23 @@ const hasChartData = computed(() => (chartQuery.data.value?.data ?? []).some((n)
       </div>
       <template v-else>
       <MonthlyExpenditureChart
-        :labels="chartQuery.data.value!.labels"
-        :data="chartQuery.data.value!.data"
+        :labels="chartLabels"
+        :data="chartValues"
       />
       <table class="sr-only">
-        <caption>เบิกจ่ายรายเดือน (บาท)</caption>
-        <thead><tr><th scope="col">เดือน</th><th scope="col">เบิกจ่าย (บาท)</th></tr></thead>
+        <caption>{{ chartCaption }}</caption>
+        <thead><tr><th scope="col">เดือน</th><th scope="col">{{ chartCaption }}</th></tr></thead>
         <tbody>
-          <tr v-for="(m, i) in chartQuery.data.value!.labels" :key="m">
+          <tr v-for="(m, i) in chartLabels" :key="m">
             <th scope="row">{{ m }}</th>
-            <td>{{ chartQuery.data.value!.data[i] }}</td>
+            <td>{{ chartValues[i] }}</td>
           </tr>
         </tbody>
       </table>
       </template>
+      <p v-if="chartQuery.data.value?.has_negative_adjustment" class="mt-4 text-sm text-amber-300" role="status">
+        มียอดปรับลด (ค่าติดลบ) ในบางเดือน
+      </p>
       <p v-if="(chartQuery.data.value?.unclassified_count ?? 0) > 0 && (chartQuery.data.value?.unclassified_amount ?? 0) > 0" class="mt-4 text-sm text-amber-300" role="status">
         มี {{ chartQuery.data.value!.unclassified_count }} รายการที่ไม่ระบุเดือนหรือระบุเดือนไม่ถูกต้อง
         รวม {{ baht.format(chartQuery.data.value!.unclassified_amount) }} บาท จึงไม่แสดงในกราฟ

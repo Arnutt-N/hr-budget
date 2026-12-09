@@ -4,6 +4,8 @@
  * See PRP 2026-06-19 §4 + the Phase-1 backend response contracts.
  */
 
+import type { BudgetDataSource } from './budget-snapshot'
+
 /** Org-scope marker the backend stamps so the UI can show a "scoped" disclaimer. */
 export type AnalyticsScope = 'all' | 'subtree'
 
@@ -18,12 +20,17 @@ export interface ComparisonRow {
   label?: string
   budget: number
   disbursed: number
+  /** Per-year source on the year dimension. */
+  data_source?: BudgetDataSource
+  as_of_date?: string | null
 }
 
 export interface ComparisonReport {
   dimension: ComparisonDimension
   scope: AnalyticsScope
   rows: ComparisonRow[]
+  data_source: BudgetDataSource
+  as_of_date: string | null
 }
 
 /** Forecast vs actual — 12-month aligned arrays (Oct → Sep). */
@@ -35,6 +42,8 @@ export interface ForecastReport {
   actual_monthly: number[]
   forecast_cumulative: number[]
   actual_cumulative: number[]
+  data_source: BudgetDataSource
+  as_of_date: string | null
 }
 
 /** Per-organization requested-vs-approved breakdown row. */
