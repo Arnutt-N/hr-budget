@@ -73,6 +73,9 @@ const canViewReports = computed(
 const canViewKpi = computed(
   () => isSuperAdmin.value || (myPermissions.value?.permissions.includes('kpi.view') ?? false),
 )
+const canManageKpi = computed(
+  () => isSuperAdmin.value || (myPermissions.value?.permissions.includes('kpi.manage') ?? false),
+)
 
 // User hydration happens in the router guard (auth.bootstrap), so auth.user
 // is already resolved by the time this layout renders.
@@ -194,6 +197,11 @@ async function onLogout(): Promise<void> {
         <RouterLink v-if="canViewKpi" to="/kpi" class="nav-link" :aria-current="isCurrent('/kpi') ? 'page' : undefined" @click="sidebarOpen = false">
           <Gauge aria-hidden="true" class="h-5 w-5" />
           <span class="ml-3">ตัวชี้วัด (KPI)</span>
+        </RouterLink>
+
+        <RouterLink v-if="canManageKpi" to="/kpi/manage" class="nav-link" :aria-current="isCurrent('/kpi/manage') ? 'page' : undefined" @click="sidebarOpen = false">
+          <Gauge aria-hidden="true" class="h-5 w-5" />
+          <span class="ml-3">จัดการตัวชี้วัด (KPI)</span>
         </RouterLink>
 
         <RouterLink to="/notifications" class="nav-link" :aria-current="isCurrent('/notifications') ? 'page' : undefined" @click="sidebarOpen = false">
