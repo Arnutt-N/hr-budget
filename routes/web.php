@@ -39,6 +39,7 @@ use App\Api\Controllers\BudgetTargetController as ApiBudgetTargetController;
 use App\Api\Controllers\DashboardController as ApiDashboardController;
 use App\Api\Controllers\BudgetExecutionController as ApiBudgetExecutionController;
 use App\Api\Controllers\PlanVsActualController as ApiPlanVsActualController;
+use App\Api\Controllers\KpiController as ApiKpiController;
 use App\Api\Controllers\BudgetSnapshotController as ApiBudgetSnapshotController;
 use App\Api\Controllers\FiscalCodeReportController as ApiFiscalCodeReportController;
 use App\Api\Controllers\AnalyticsController as ApiAnalyticsController;
@@ -235,6 +236,23 @@ Router::get('/api/v1/budget-execution', [ApiBudgetExecutionController::class, 'r
 Router::get('/api/v1/plan-vs-actual/summary', [ApiPlanVsActualController::class, 'summary']);
 Router::get('/api/v1/plan-vs-actual/hierarchy', [ApiPlanVsActualController::class, 'hierarchy']);
 Router::get('/api/v1/plan-vs-actual/export', [ApiPlanVsActualController::class, 'export']);
+
+// KPI module (kpi.view / kpi.manage / kpi.record_actual, multi-owner org scope)
+Router::get('/api/v1/kpi/sources', [ApiKpiController::class, 'sources']);
+Router::get('/api/v1/kpi/definitions', [ApiKpiController::class, 'listDefinitions']);
+Router::post('/api/v1/kpi/definitions', [ApiKpiController::class, 'createDefinition']);
+Router::get('/api/v1/kpi/definitions/{id}', [ApiKpiController::class, 'showDefinition']);
+Router::put('/api/v1/kpi/definitions/{id}', [ApiKpiController::class, 'updateDefinition']);
+Router::delete('/api/v1/kpi/definitions/{id}', [ApiKpiController::class, 'deleteDefinition']);
+Router::get('/api/v1/kpi/targets', [ApiKpiController::class, 'listTargets']);
+Router::post('/api/v1/kpi/targets', [ApiKpiController::class, 'createTarget']);
+Router::get('/api/v1/kpi/targets/{id}', [ApiKpiController::class, 'showTarget']);
+Router::put('/api/v1/kpi/targets/{id}', [ApiKpiController::class, 'updateTarget']);
+Router::delete('/api/v1/kpi/targets/{id}', [ApiKpiController::class, 'deleteTarget']);
+Router::get('/api/v1/kpi/actuals', [ApiKpiController::class, 'listActuals']);
+Router::post('/api/v1/kpi/actuals', [ApiKpiController::class, 'createActual']);
+Router::put('/api/v1/kpi/actuals/{id}/verify', [ApiKpiController::class, 'verifyActual']);
+Router::get('/api/v1/kpi/dashboard', [ApiKpiController::class, 'dashboard']);
 
 // Cumulative (YTD) budget snapshots (reads org-scoped; import needs disbursement.record)
 Router::get('/api/v1/budget-snapshots/dates', [ApiBudgetSnapshotController::class, 'dates']);

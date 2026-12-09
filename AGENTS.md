@@ -194,6 +194,9 @@ Separate from the web MVC side, API routes are registered at the top of `routes/
 - **CORS**: handled by `src/Api/Middleware/CorsMiddleware.php`
 - Resources: fiscal-years, organizations, categories (+items), users, budget-requests
   (submit/approve/reject + notifications), files (upload), notifications
+- KPI module (`/api/v1/kpi/*`): sources, definitions, multi-owner targets
+  (`kpi_target_organizations`), actuals + verify, and the plan-linked dashboard;
+  guarded by `kpi.view` / `kpi.manage` / `kpi.record_actual` (migration 105).
 
 ### Fiscal year conventions
 
