@@ -29,7 +29,25 @@ const BASELINE_LINEAGE = 'hr_budget_only.sql@fiscal-p2';
 // Immutable load: an exported variable always beats the file.
 $envFile = getenv('ENV_FILE') ?: $root . '/.env';
 if (is_file($envFile)) {
-    Dotenv\Dotenv::createImmutable(dirname($envFile), basename($envFile))->safeLoad();
+    if (class_exists('Dotenv\\Dotenv')) {
+        Dotenv\Dotenv::createImmutable(dirname($envFile), basename($envFile))->safeLoad();
+    } else {
+        // ponytail: vendor/ absent (before composer install) means no Dotenv.
+        // Fallback parses plain KEY=value lines only (no interpolation,
+        // multiline, or inline comments); run composer install for full .env.
+        foreach (file($envFile, FILE_IGNORE_NEW_LINES) ?: [] as $line) {
+            $line = trim($line);
+            if ($line === '' || str_starts_with($line, '#') || !str_contains($line, '=')) {
+                continue;
+            }
+            [$key, $value] = explode('=', $line, 2);
+            $key = trim($key);
+            $value = trim(trim($value), "\"'");
+            if ($key !== '' && getenv($key) === false && !isset($_ENV[$key])) {
+                $_ENV[$key] = $value;
+            }
+        }
+    }
 }
 /** Exported value first, then the loaded .env (F1). */
 function envValue(string $name): ?string
@@ -265,7 +283,7 @@ $bootstrap = 'CREATE TABLE IF NOT EXISTS schema_migrations ('
     . 'filename VARCHAR(255) NOT NULL PRIMARY KEY, '
     . 'applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, '
     . 'checksum CHAR(64) NULL) '
-    . 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;'
+    . 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;'
     . "SET @has_checksum = (SELECT COUNT(*) FROM information_schema.COLUMNS "
     . "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'schema_migrations' AND COLUMN_NAME = 'checksum');"
     . "SET @ddl = IF(@has_checksum = 0, 'ALTER TABLE schema_migrations ADD COLUMN checksum CHAR(64) NULL', 'DO 0');"
