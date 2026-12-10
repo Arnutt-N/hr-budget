@@ -220,7 +220,12 @@ final class KpiController
                 $filters['org_id'] = $orgId;
             }
 
-            ApiResponse::ok($this->service->targets($user, $filters), [], $exit);
+            $targets = $this->service->targets($user, $filters);
+            if ($targets === null) {
+                ApiResponse::forbidden(self::VIEW_DENIED, $exit);
+                return;
+            }
+            ApiResponse::ok($targets, [], $exit);
         } catch (\Throwable $e) {
             error_log("[KpiController::listTargets] {$e->getMessage()}");
             ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500, null, $exit);
@@ -452,6 +457,9 @@ final class KpiController
                 return;
             case 'definition_not_found':
                 ApiResponse::error('ไม่พบนิยาม KPI', 422, null, $exit);
+                return;
+            case 'reference_not_found':
+                ApiResponse::error('ไม่พบรายการอ้างอิงที่ระบุในระบบ', 422, null, $exit);
                 return;
             default:
                 ApiResponse::error('ดำเนินการไม่สำเร็จ', 500, null, $exit);
