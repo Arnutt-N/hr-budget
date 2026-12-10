@@ -20,6 +20,8 @@ use App\Core\Database;
  */
 final class KpiRepository
 {
+    use ReferencesExistence;
+
     /** @return array<int,array<string,mixed>> */
     public function sources(): array
     {
@@ -174,7 +176,12 @@ final class KpiRepository
             $params[] = $filters['period_value'];
         }
         if (isset($filters['org_id'])) {
-            $sql .= ' AND ' . $this->ownerMatchSql('kt', [$filters['org_id']]);
+            // M1: an explicit org filter matches OWNED targets only. The
+            // visibility clause below already ORs in global targets for
+            // unfiltered lists; applying ownerMatchSql here would leak
+            // owner-less globals into a specific-org listing.
+            $sql .= ' AND EXISTS (SELECT 1 FROM kpi_target_organizations ktof'
+                . ' WHERE ktof.kpi_target_id = kt.id AND ktof.organization_id = ?)';
             $params[] = $filters['org_id'];
         }
 
@@ -206,7 +213,8 @@ final class KpiRepository
                     kd.color_bad
                FROM kpi_targets kt
                JOIN kpi_definitions kd ON kd.id = kt.kpi_definition_id
-              WHERE kt.id = ?",
+              WHERE kt.id = ?
+                AND kd.deleted_at IS NULL",
             [$id]
         );
     }
@@ -357,7 +365,9 @@ final class KpiRepository
             'SELECT ka.*, kt.kpi_definition_id, kt.fiscal_year
                FROM kpi_actuals ka
                JOIN kpi_targets kt ON kt.id = ka.kpi_target_id
-              WHERE ka.id = ?',
+               JOIN kpi_definitions kd ON kd.id = kt.kpi_definition_id
+              WHERE ka.id = ?
+                AND kd.deleted_at IS NULL',
             [$id]
         );
     }
@@ -366,20 +376,6 @@ final class KpiRepository
     public function createActual(array $data): int
     {
         return Database::insert('kpi_actuals', $data);
-    }
-
-    /**
-     * Pin the PHP-derived columns. The BEFORE INSERT/UPDATE triggers from 051
-     * recalculate with their own rule and only when actual_value changes, so
-     * writing the same actual_value back leaves these values in place.
-     */
-    public function syncActualDerived(int $id, float $achievementRate, float $variance, string $status): void
-    {
-        Database::update('kpi_actuals', [
-            'achievement_rate' => $achievementRate,
-            'variance' => $variance,
-            'status' => $status,
-        ], 'id = ?', [$id]);
     }
 
     /** @param array<string,mixed> $data */

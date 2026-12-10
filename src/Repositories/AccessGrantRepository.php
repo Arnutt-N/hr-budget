@@ -90,6 +90,21 @@ class AccessGrantRepository
         return array_map(static fn ($r) => $r['code'], $rows);
     }
 
+    /** True if the user holds $permission through the active role $roleId. */
+    public function userHasActiveRoleWithPermission(int $userId, string $permission, int $roleId): bool
+    {
+        $row = Database::queryOne(
+            "SELECT 1 FROM user_access_grants g
+             JOIN roles r ON r.id = g.role_id AND r.is_active = 1
+             JOIN role_permissions rp ON rp.role_id = r.id
+             JOIN permissions p ON p.id = rp.permission_id AND p.code = ?
+             WHERE g.user_id = ? AND g.is_active = 1 AND g.role_id = ?
+             LIMIT 1",
+            [$permission, $userId, $roleId]
+        );
+        return $row !== null;
+    }
+
     /** True if the user has an active grant of an active role with the given code. */
     public function userHasActiveRole(int $userId, string $roleCode): bool
     {

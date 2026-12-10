@@ -191,6 +191,8 @@ class Router
         if (str_contains($uri, '/api/') || str_ends_with(rtrim($uri, '/'), '/api')) {
             http_response_code(404);
             header('Content-Type: application/json');
+            header('X-Content-Type-Options: nosniff');
+            header('Cache-Control: no-store');
             echo json_encode(['success' => false, 'error' => 'Not found']);
             return;
         }

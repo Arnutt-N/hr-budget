@@ -26,6 +26,12 @@ final class AllowanceRateService
         return $this->repo->findByType($allowanceTypeId);
     }
 
+    /** @return array<string,mixed>|null */
+    public function findById(int $id): ?array
+    {
+        return $this->repo->findById($id);
+    }
+
     /**
      * บันทึกอัตราใหม่ — จุดบังคับ "กันวงวน derives_from" (R1)
      * DB กันไม่ได้ (MySQL ห้าม CHECK บนคอลัมน์ FK · repo ไม่ใช้ trigger)
