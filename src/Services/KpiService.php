@@ -222,8 +222,18 @@ final class KpiService
         if ($this->repo->findTarget($id) === null) {
             return ['ok' => false, 'error' => 'not_found'];
         }
-        if (!$this->repo->isTargetVisible($id, $this->visibleOrgIds($user, 'kpi.manage'))) {
-            return ['ok' => false, 'error' => 'forbidden'];
+        $visibleOrgIds = $this->visibleOrgIds($user, 'kpi.manage');
+        if ($visibleOrgIds !== null) {
+            if (!$this->repo->isTargetVisible($id, $visibleOrgIds)) {
+                return ['ok' => false, 'error' => 'forbidden'];
+            }
+            // Same rule updateTarget enforces: a global (owner-less) target is
+            // readable by every kpi.view holder, so visibility alone cannot
+            // authorize mutations. Only a full-scope caller may delete one;
+            // otherwise any scoped manager could delete every global indicator.
+            if (!$this->repo->targetHasOwnerRows($id)) {
+                return ['ok' => false, 'error' => 'forbidden'];
+            }
         }
 
         Database::beginTransaction();

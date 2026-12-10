@@ -206,6 +206,25 @@ final class KpiServiceTest extends RbacSqliteTestCase
     }
 
     /** @test */
+    public function scoped_manager_cannot_delete_a_global_target(): void
+    {
+        // Interrogate finding: a global (owner-less) target is visible to every
+        // kpi.view holder, so visibility alone cannot authorize deletion.
+        // updateTarget already forbids this; deleteTarget must match.
+        $source = $this->seedSource();
+        $definition = $this->seedDefinition($source);
+        $global = $this->seedTarget($definition);
+        $manager = $this->grantedUser('org_admin', $this->makeOrg(null, 1));
+
+        $denied = $this->service()->deleteTarget($manager, $global);
+        $this->assertFalse($denied['ok']);
+        $this->assertSame('forbidden', $denied['error']);
+
+        $allowed = $this->service()->deleteTarget(self::ADMIN, $global);
+        $this->assertTrue($allowed['ok']);
+    }
+
+    /** @test */
     public function status_matrix_follows_the_documented_rule(): void
     {
         $source = $this->seedSource();
