@@ -1,16 +1,40 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Landmark, Banknote, Wallet, Percent, Inbox } from '@lucide/vue'
+import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import StatCard from '@/components/StatCard.vue'
 import MonthlyExpenditureChart from '@/components/MonthlyExpenditureChart.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import { useDashboardSummary, useMonthlyChart } from '@/queries/useDashboard'
+import { useExpenditureNature, useQuarterlyVsActual } from '@/queries/useBudgetDocuments'
+import { useSelectedFiscalYear } from '@/queries/useFiscalYears'
+import { useOrganizationList } from '@/queries/useOrganizations'
+import { useMyPermissions } from '@/queries/usePermissions'
 import { numberFormats } from '@/lib/chart'
 
 const summaryQuery = useDashboardSummary()
 const chartQuery = useMonthlyChart()
+
+// New org-scoped reports read the DB current fiscal year (the same year the
+// app badge shows); the existing summary/chart endpoints have no org param.
+const { selected: selectedYear } = useSelectedFiscalYear()
+const { data: permissions } = useMyPermissions()
+const { data: organizations } = useOrganizationList()
+const selectedOrg = ref<number | null>(null)
+
+const canPickOrg = computed(
+  () =>
+    permissions.value?.is_super_admin === true || permissions.value?.has_all_orgs === true,
+)
+const orgOptions = computed(() => [
+  { label: 'ทุกหน่วยงาน', value: null },
+  ...(organizations.value ?? []).map((o) => ({ label: o.name_th, value: o.id })),
+])
+
+const natureQuery = useExpenditureNature(selectedYear, selectedOrg)
+const vsQuery = useQuarterlyVsActual(selectedYear, selectedOrg)
 
 const pageSubtitle = computed(() =>
   summaryQuery.data.value
@@ -23,9 +47,23 @@ const { baht } = numberFormats
 const source = computed(() => summaryQuery.data.value?.data_source)
 const asOfDate = computed(() => summaryQuery.data.value?.as_of_date ?? null)
 
+const natureAmounts = computed(() => {
+  let recurring = 0
+  let capital = 0
+  for (const row of natureQuery.data.value?.rows ?? []) {
+    if (row.expenditure_nature === 'capital') capital += row.total_allocated
+    else recurring += row.total_allocated
+  }
+  const total = recurring + capital
+  const pct = (value: number) => (total > 0 ? Math.round((value / total) * 1000) / 10 : 0)
+  return { recurring, capital, recurringPct: pct(recurring), capitalPct: pct(capital) }
+})
+
 const cards = computed(() => {
   const s = summaryQuery.data.value
   if (!s) return []
+  const nature = natureQuery.data.value
+  const n = natureAmounts.value
   return [
     {
       label: 'งบประมาณทั้งหมด',
@@ -45,6 +83,17 @@ const cards = computed(() => {
     },
     { label: 'คงเหลือ', value: baht.format(s.remaining), accent: 'amber' as const, icon: Wallet },
     { label: 'อัตราการใช้จ่าย', value: `${s.used_percent}%`, accent: 'violet' as const, icon: Percent },
+    ...(nature
+      ? [
+          {
+            label: 'รายจ่ายประจำ vs รายจ่ายลงทุน',
+            value: `${baht.format(n.recurring)} (${n.recurringPct}%)`,
+            accent: 'rose' as const,
+            icon: Percent,
+            sub: `รายจ่ายประจำ · รายจ่ายลงทุน ${baht.format(n.capital)} (${n.capitalPct}%)`,
+          },
+        ]
+      : []),
   ]
 })
 
@@ -54,7 +103,35 @@ const chartModeOptions = [
   { label: 'สะสมตั้งแต่ต้นปี (YTD)', value: 'cumulative' as const },
 ]
 
-const hasChartData = computed(() => (chartQuery.data.value?.data ?? []).some((n) => n > 0))
+// Split each quarter's plan across its three fiscal months (Q1 = Oct–Dec …).
+const QUARTER_MONTHS: Record<number, number[]> = {
+  1: [0, 1, 2],
+  2: [3, 4, 5],
+  3: [6, 7, 8],
+  4: [9, 10, 11],
+}
+const planMonthly = computed(() => {
+  const out = Array.from({ length: 12 }, () => 0)
+  for (const quarter of vsQuery.data.value?.quarters ?? []) {
+    const perMonth = quarter.plan_amount / 3
+    for (const month of QUARTER_MONTHS[quarter.quarter] ?? []) {
+      out[month] = perMonth
+    }
+  }
+  return out
+})
+const hasPlanOverlay = computed(() => planMonthly.value.some((value) => value > 0))
+const planSeries = computed<number[] | undefined>(() => {
+  if (!hasPlanOverlay.value) return undefined
+  if (chartMode.value === 'monthly') return planMonthly.value
+  let sum = 0
+  return planMonthly.value.map((value) => (sum += value))
+})
+
+const hasChartData = computed(
+  () =>
+    (chartQuery.data.value?.data ?? []).some((n) => n > 0) || hasPlanOverlay.value,
+)
 const showChartToggle = computed(() => (chartQuery.data.value?.cumulative_data ?? []).length > 0)
 const chartLabels = computed(() => chartQuery.data.value?.labels ?? [])
 const chartValues = computed(() => {
@@ -72,7 +149,20 @@ const chartCaption = computed(() =>
 <template>
   <div class="space-y-6">
     <!-- The ONE page heading (name contains "Dashboard" for the e2e assertion) -->
-    <PageHeader title="ภาพรวมงบประมาณ (Dashboard)" :subtitle="pageSubtitle" />
+    <PageHeader title="ภาพรวมงบประมาณ (Dashboard)" :subtitle="pageSubtitle">
+      <div v-if="canPickOrg" class="flex items-center gap-2">
+        <span class="text-xs text-dark-muted">หน่วยงาน</span>
+        <Select
+          v-model="selectedOrg"
+          :options="orgOptions"
+          option-label="label"
+          option-value="value"
+          aria-label="เลือกหน่วยงาน"
+          placeholder="ทุกหน่วยงาน"
+          class="w-56"
+        />
+      </div>
+    </PageHeader>
 
     <!-- Data source badge (rendered only once the summary has loaded) -->
     <div v-if="source" class="flex flex-wrap items-center gap-2 text-sm">
@@ -91,10 +181,10 @@ const chartCaption = computed(() =>
     <QueryErrorState v-if="summaryQuery.isError.value" :error="summaryQuery.error.value" :retry="() => summaryQuery.refetch()" />
 
     <!-- Stat cards -->
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
       <template v-if="summaryQuery.isLoading.value">
         <div
-          v-for="n in 4"
+          v-for="n in 5"
           :key="n"
           class="h-28 animate-pulse rounded-xl border border-dark-border bg-dark-card"
         />
@@ -133,6 +223,7 @@ const chartCaption = computed(() =>
       <MonthlyExpenditureChart
         :labels="chartLabels"
         :data="chartValues"
+        :plan="planSeries"
       />
       <table class="sr-only">
         <caption>{{ chartCaption }}</caption>

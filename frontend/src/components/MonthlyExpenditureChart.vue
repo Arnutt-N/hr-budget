@@ -8,18 +8,20 @@ import { baht, compact } from '@/lib/chart'
 interface Props {
   labels: string[]
   data: number[]
+  /** Optional quarterly-plan series overlaid as a dashed line. */
+  plan?: number[]
   title?: string
 }
 const props = withDefaults(defineProps<Props>(), {
   title: 'เบิกจ่ายรายเดือน',
+  plan: undefined,
 })
 
 
 const reduced = usePrefersReducedMotion()
 
-const chartData = computed<ChartData<'bar'>>(() => ({
-  labels: props.labels,
-  datasets: [
+const chartData = computed<ChartData<'bar'>>(() => {
+  const datasets: ChartData<'bar'>['datasets'] = [
     {
       label: 'เบิกจ่าย',
       data: props.data,
@@ -28,15 +30,33 @@ const chartData = computed<ChartData<'bar'>>(() => ({
       borderRadius: 6,
       maxBarThickness: 38,
     },
-  ],
-}))
+  ]
+  if (props.plan && props.plan.length > 0) {
+    datasets.push({
+      type: 'line',
+      label: 'แผนรายไตรมาส',
+      data: props.plan,
+      borderColor: '#14b8a6',
+      backgroundColor: 'rgba(20, 184, 166, 0.12)',
+      borderDash: [6, 4],
+      pointBackgroundColor: '#14b8a6',
+      pointRadius: 2,
+      tension: 0.3,
+      fill: false,
+    } as unknown as ChartData<'bar'>['datasets'][number])
+  }
+  return { labels: props.labels, datasets }
+})
 
 const options = computed<ChartOptions<'bar'>>(() => ({
   responsive: true,
   maintainAspectRatio: false,
   animation: reduced.value ? false : undefined,
   plugins: {
-    legend: { display: false },
+    legend: {
+      display: Boolean(props.plan && props.plan.length > 0),
+      labels: { color: '#cbd5e1', usePointStyle: true, boxWidth: 8 },
+    },
     tooltip: {
       backgroundColor: '#1e293b',
       borderColor: '#334155',
