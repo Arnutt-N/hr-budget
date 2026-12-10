@@ -8,7 +8,6 @@ use App\Api\Middleware\AuthMiddleware;
 use App\Api\Responses\ApiResponse;
 use App\Dtos\CreateQuarterlyPlanDto;
 use App\Dtos\FiscalOrgQueryDto;
-use App\Dtos\UpdateQuarterlyPlanDto;
 use App\Services\AccessScopeResolver;
 use App\Services\QuarterlyPlanService;
 
@@ -95,7 +94,7 @@ final class QuarterlyPlanController
             return;
         }
         try {
-            $dto = UpdateQuarterlyPlanDto::fromRequest();
+            $dto = CreateQuarterlyPlanDto::fromRequest();
             $errors = $dto->validate();
             if ($errors !== []) {
                 ApiResponse::validationFailed($errors, 'ข้อมูลไม่ถูกต้อง', $exit);

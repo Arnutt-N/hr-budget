@@ -9,7 +9,6 @@
 -- superseded), so divisions added under a seeded department would be left
 -- with parent_id NULL rather than removed: re-parent or delete them first,
 -- or take a backup.
-=======
 --
 -- Recovery contract: re-running is safe from any interrupted state. The
 -- ledger is recreated empty when missing by a statement that runs BEFORE the

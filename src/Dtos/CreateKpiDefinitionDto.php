@@ -8,8 +8,8 @@ use App\Dtos\Concerns\RequestHelpers;
 
 /**
  * Create/update payload for a KPI definition (kpi_definitions, migrations
- * 050 + 104). UpdateKpiDefinitionDto extends this class: PUT replaces the
- * full definition, so both carry the same required set.
+ * 050 + 104). PUT replaces the full definition, so create and update
+ * share this DTO.
  *
  * Optional keys default to the schema defaults from 050/104. Validation
  * returns a field => Thai-message map, empty = valid.
@@ -32,7 +32,7 @@ class CreateKpiDefinitionDto
     private const FY_MIN = 2500;
     private const FY_MAX = 2600;
 
-    final public function __construct(
+    public function __construct(
         public readonly int $kpiSourceId,
         public readonly string $code,
         public readonly string $nameTh,
@@ -111,7 +111,7 @@ class CreateKpiDefinitionDto
     {
         $raw = self::jsonBody();
 
-        return new static(
+        return new self(
             kpiSourceId: (int) ($raw['kpi_source_id'] ?? 0),
             code: trim((string) ($raw['code'] ?? '')),
             nameTh: trim((string) ($raw['name_th'] ?? '')),

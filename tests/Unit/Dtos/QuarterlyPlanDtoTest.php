@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Tests\Unit\Dtos;
 
 use App\Dtos\CreateQuarterlyPlanDto;
-use App\Dtos\UpdateQuarterlyPlanDto;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -71,7 +70,7 @@ final class QuarterlyPlanDtoTest extends TestCase
 
     public function testUpdateDtoSharesTheCreateValidation(): void
     {
-        $dto = new UpdateQuarterlyPlanDto(
+        $dto = new CreateQuarterlyPlanDto(
             fiscalYear: 2569,
             organizationId: 3,
             planId: 4,

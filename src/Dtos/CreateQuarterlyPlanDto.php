@@ -15,11 +15,8 @@ use App\Dtos\Concerns\RequestHelpers;
  *   when total_amount is supplied it must equal q1+q2+q3+q4 within 0.05 baht,
  *   otherwise the total is computed from the quarters.
  *
- * UpdateQuarterlyPlanDto extends this class: PUT is a full replacement of the
- * same shape, so the validation lives in one place.
- *
- * @phpstan-consistent-constructor UpdateQuarterlyPlanDto inherits the same
- * constructor, which is what makes fromRequest()'s late static binding safe.
+ * PUT is a full replacement of the same shape, so create and update
+ * share this DTO.
  */
 class CreateQuarterlyPlanDto
 {
@@ -46,11 +43,11 @@ class CreateQuarterlyPlanDto
         public readonly ?string $sourceDocRef = null,
     ) {}
 
-    public static function fromRequest(): static
+    public static function fromRequest(): self
     {
         $raw = self::jsonBody();
 
-        return new static(
+        return new self(
             fiscalYear: (int) ($raw['fiscal_year'] ?? 0),
             organizationId: (int) ($raw['organization_id'] ?? 0),
             planId: (int) ($raw['plan_id'] ?? 0),

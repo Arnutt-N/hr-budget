@@ -56,7 +56,6 @@ const canManage = computed(
 const activeTab = ref<'definitions' | 'targets'>('definitions')
 const num = new Intl.NumberFormat('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-// ---- shared option lists -------------------------------------------------
 const { data: sources } = useKpiSources()
 const { data: organizations } = useOrganizationList()
 const sourceOptions = computed(() =>
@@ -97,7 +96,6 @@ const ownershipOptions: { label: string; value: KpiOwnershipRole }[] = [
   { label: 'หน่วยงานร่วม', value: 'co_owner' },
 ]
 
-// ---- definitions ---------------------------------------------------------
 const definitionLevel = ref<KpiLevel | null>(null)
 const { data: definitions, isLoading: defLoading, error: defErrorValue, refetch: refetchDefs } =
   useKpiDefinitions(selectedYear, definitionLevel)
@@ -208,7 +206,6 @@ function removeDefinition(definition: KpiDefinition): void {
   })
 }
 
-// ---- targets -------------------------------------------------------------
 const targetFilters = computed<KpiTargetFilters>(() => ({
   fiscalYear: selectedYear.value,
 }))

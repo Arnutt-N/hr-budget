@@ -194,6 +194,21 @@ async function onLogout(): Promise<void> {
           <span class="ml-3">แผนเทียบผลเบิกจ่าย</span>
         </RouterLink>
 
+        <RouterLink v-if="canViewReports" to="/quarterly-plans" class="nav-link" :aria-current="isCurrent('/quarterly-plans') ? 'page' : undefined" @click="sidebarOpen = false">
+          <Calendar aria-hidden="true" class="h-5 w-5" />
+          <span class="ml-3">แผนรายไตรมาส</span>
+        </RouterLink>
+
+        <RouterLink v-if="canViewReports" to="/commitments" class="nav-link" :aria-current="isCurrent('/commitments') ? 'page' : undefined" @click="sidebarOpen = false">
+          <ClipboardList aria-hidden="true" class="h-5 w-5" />
+          <span class="ml-3">รายการผูกพันข้ามปี</span>
+        </RouterLink>
+
+        <RouterLink v-if="canViewReports" to="/mtef" class="nav-link" :aria-current="isCurrent('/mtef') ? 'page' : undefined" @click="sidebarOpen = false">
+          <LineChart aria-hidden="true" class="h-5 w-5" />
+          <span class="ml-3">ประมาณการล่วงหน้า (MTEF)</span>
+        </RouterLink>
+
         <RouterLink v-if="canViewKpi" to="/kpi" class="nav-link" :aria-current="isCurrent('/kpi') ? 'page' : undefined" @click="sidebarOpen = false">
           <Gauge aria-hidden="true" class="h-5 w-5" />
           <span class="ml-3">ตัวชี้วัด (KPI)</span>

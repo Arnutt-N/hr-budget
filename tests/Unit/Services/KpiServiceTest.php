@@ -206,6 +206,83 @@ final class KpiServiceTest extends RbacSqliteTestCase
     }
 
     /** @test */
+    public function scoped_manager_cannot_delete_a_global_target(): void
+    {
+        // Interrogate finding: a global (owner-less) target is visible to every
+        // kpi.view holder, so visibility alone cannot authorize deletion.
+        // updateTarget already forbids this; deleteTarget must match.
+        $source = $this->seedSource();
+        $definition = $this->seedDefinition($source);
+        $global = $this->seedTarget($definition);
+        $manager = $this->grantedUser('org_admin', $this->makeOrg(null, 1));
+
+        $denied = $this->service()->deleteTarget($manager, $global);
+        $this->assertFalse($denied['ok']);
+        $this->assertSame('forbidden', $denied['error']);
+
+        $allowed = $this->service()->deleteTarget(self::ADMIN, $global);
+        $this->assertTrue($allowed['ok']);
+    }
+
+    /** @test */
+    public function scoped_user_cannot_record_or_verify_a_global_target(): void
+    {
+        // Same root cause as deleteTarget: recordActual/verifyActual used
+        // visibility alone, and a global target is visible to everyone.
+        $source = $this->seedSource();
+        $definition = $this->seedDefinition($source);
+        $global = $this->seedTarget($definition);
+        $manager = $this->grantedUser('org_admin', $this->makeOrg(null, 1));
+
+        $record = $this->service()->recordActual(
+            $manager,
+            new RecordKpiActualDto($global, '50', '2027-01-15'),
+        );
+        $this->assertFalse($record['ok']);
+        $this->assertSame('forbidden', $record['error']);
+
+        $adminActual = $this->service()->recordActual(
+            self::ADMIN,
+            new RecordKpiActualDto($global, '50', '2027-01-15'),
+        );
+        $this->assertTrue($adminActual['ok']);
+
+        $verify = $this->service()->verifyActual(
+            $manager,
+            (int) $adminActual['id'],
+            new VerifyKpiActualDto(verified: true),
+        );
+        $this->assertFalse($verify['ok']);
+        $this->assertSame('forbidden', $verify['error']);
+    }
+
+    /** @test */
+    public function scoped_manager_cannot_mutate_definitions(): void
+    {
+        // Definitions are global catalog objects; a scoped kpi.manage grant
+        // must not create, rewrite or delete them.
+        $source = $this->seedSource();
+        $manager = $this->grantedUser('org_admin', $this->makeOrg(null, 1));
+        $dto = new CreateKpiDefinitionDto(
+            kpiSourceId: $source,
+            code: 'HACKED',
+            nameTh: 'ถูกแฮก',
+            fiscalYear: 2570,
+        );
+
+        $created = $this->service()->createDefinition($manager, $dto);
+        $this->assertFalse($created['ok']);
+        $this->assertSame('forbidden', $created['error']);
+
+        $definition = $this->seedDefinition($source);
+        $updated = $this->service()->updateDefinition($manager, $definition, $dto);
+        $this->assertFalse($updated['ok']);
+
+        $deleted = $this->service()->deleteDefinition($manager, $definition);
+        $this->assertFalse($deleted['ok']);
+    }
+
+    /** @test */
     public function status_matrix_follows_the_documented_rule(): void
     {
         $source = $this->seedSource();

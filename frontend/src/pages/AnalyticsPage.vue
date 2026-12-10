@@ -13,6 +13,7 @@ import ComparisonChart from '@/components/ComparisonChart.vue'
 import ForecastChart from '@/components/ForecastChart.vue'
 import RequestApprovalChart from '@/components/RequestApprovalChart.vue'
 import { useComparison, useForecast, useRequestVsApproved } from '@/queries/useAnalytics'
+import { useQuarterlyVsActual } from '@/queries/useBudgetDocuments'
 import { useExecutionYears } from '@/queries/useBudgetExecution'
 import { useSelectedFiscalYear } from '@/queries/useFiscalYears'
 import type { AnalyticsScope, ComparisonDimension } from '@/types/analytics'
@@ -55,6 +56,40 @@ const comparisonQuery = useComparison(selectedYear, dimension, comparisonActive)
 const forecastQuery = useForecast(selectedYear, forecastActive)
 const requestQuery = useRequestVsApproved(selectedYear, requestActive)
 
+// Forecast baseline: equal monthly average (backend) or the quarterly plan
+// split across its three fiscal months. Linear stays the default.
+const baseline = ref<'linear' | 'quarterly'>('linear')
+const baselineOptions = [
+  { label: 'ค่าเฉลี่ยเท่ากัน 12 เดือน (Linear)', value: 'linear' as const },
+  { label: 'แผนรายไตรมาส', value: 'quarterly' as const },
+]
+const planBaselineActive = computed(
+  () => forecastActive.value && baseline.value === 'quarterly',
+)
+const allOrgs = ref<number | null>(null)
+const planQuery = useQuarterlyVsActual(selectedYear, allOrgs, planBaselineActive)
+
+const QUARTER_MONTHS: Record<number, number[]> = {
+  1: [0, 1, 2],
+  2: [3, 4, 5],
+  3: [6, 7, 8],
+  4: [9, 10, 11],
+}
+const planMonthly = computed(() => {
+  const out = Array.from({ length: 12 }, () => 0)
+  for (const quarter of planQuery.data.value?.quarters ?? []) {
+    const perMonth = quarter.plan_amount / 3
+    for (const month of QUARTER_MONTHS[quarter.quarter] ?? []) {
+      out[month] = perMonth
+    }
+  }
+  return out
+})
+const planCumulative = computed(() => {
+  let sum = 0
+  return planMonthly.value.map((value) => (sum += value))
+})
+
 // Comparison chart inputs. Year rows label by BE year; quarter/month carry a
 // Thai `label`. Empty state checks rows.length (NOT some(n>0)) so a
 // low-disbursement year still renders — the whole point of the comparison.
@@ -73,6 +108,22 @@ const hasComparison = computed(() => (comparisonQuery.data.value?.rows ?? []).le
 
 const forecast = computed(() => forecastQuery.data.value)
 const hasForecast = computed(() => (forecast.value?.labels ?? []).length > 0)
+
+const forecastMonthlyFeed = computed(() =>
+  baseline.value === 'quarterly'
+    ? planMonthly.value
+    : (forecast.value?.forecast_monthly ?? []),
+)
+const forecastCumulativeFeed = computed(() =>
+  baseline.value === 'quarterly'
+    ? planCumulative.value
+    : (forecast.value?.forecast_cumulative ?? []),
+)
+const baselineLabel = computed(() =>
+  baseline.value === 'quarterly'
+    ? 'แผนรายไตรมาสจากแผนปฏิบัติการฯ'
+    : 'ค่าเฉลี่ยเท่ากัน 12 เดือน (Linear)',
+)
 
 const requestReport = computed(() => requestQuery.data.value)
 
@@ -231,8 +282,14 @@ const isScoped = computed<boolean>(() => {
           <QueryErrorState v-if="forecastQuery.isError.value" :error="forecastQuery.error.value" :retry="() => forecastQuery.refetch()" />
 
           <div
-            v-else-if="forecastQuery.isLoading.value"
+            v-else-if="forecastQuery.isLoading.value || (baseline === 'quarterly' && planQuery.isLoading.value)"
             class="h-72 animate-pulse rounded-xl border border-dark-border bg-dark-card"
+          />
+
+          <QueryErrorState
+            v-else-if="baseline === 'quarterly' && planQuery.isError.value"
+            :error="planQuery.error.value"
+            :retry="() => planQuery.refetch()"
           />
 
           <div
@@ -256,11 +313,24 @@ const isScoped = computed<boolean>(() => {
                 {{ forecastSourceLabel }}
               </span>
             </p>
+            <div class="mb-4 flex flex-wrap items-center gap-3">
+              <SelectButton
+                v-model="baseline"
+                :options="baselineOptions"
+                option-label="label"
+                option-value="value"
+                :allow-empty="false"
+                aria-label="เลือกเกณฑ์เปรียบเทียบ"
+              />
+              <span class="text-xs text-dark-muted">
+                เกณฑ์เปรียบเทียบ: {{ baselineLabel }}
+              </span>
+            </div>
             <ForecastChart
               :labels="forecast.labels"
-              :forecast-monthly="forecast.forecast_monthly"
+              :forecast-monthly="forecastMonthlyFeed"
               :actual-monthly="forecast.actual_monthly"
-              :forecast-cumulative="forecast.forecast_cumulative"
+              :forecast-cumulative="forecastCumulativeFeed"
               :actual-cumulative="forecast.actual_cumulative"
             />
               <table class="sr-only">
@@ -270,9 +340,9 @@ const isScoped = computed<boolean>(() => {
                   <tr v-for="(l, i) in forecast.labels" :key="l">
                     <th scope="row">{{ l }}</th>
                     <td>{{ forecast.actual_monthly[i] }}</td>
-                    <td>{{ forecast.forecast_monthly[i] }}</td>
+                    <td>{{ forecastMonthlyFeed[i] }}</td>
                     <td>{{ forecast.actual_cumulative[i] }}</td>
-                    <td>{{ forecast.forecast_cumulative[i] }}</td>
+                    <td>{{ forecastCumulativeFeed[i] }}</td>
                   </tr>
                 </tbody>
               </table>

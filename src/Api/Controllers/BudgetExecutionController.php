@@ -156,9 +156,10 @@ final class BudgetExecutionController
 
         $rowNum = 2;
         foreach ($rows as $r) {
-            // Text columns are written as explicit strings so a leading
-            // '=', '+', '-', '@', tab or CR cannot be evaluated as a formula
-            // when the workbook is opened (CSV/Excel formula injection).
+            // Text cells are explicit strings to block spreadsheet formula
+            // injection (cells starting with =, +, -, @, tab or CR are
+            // evaluated as formulas on open). Ref: OWASP Cheat Sheet
+            // Series, CSV Injection.
             $sheet->setCellValueExplicit('A' . $rowNum, (string) $r['org_name'], DataType::TYPE_STRING);
             // '' for a tracking year: no งบตาม พ.ร.บ. / close-of-period date.
             $sheet->setCellValue('B' . $rowNum, $r['allocated_pba']);
