@@ -268,6 +268,52 @@ final class AccessScopeResolver
     }
 
     /**
+     * Reach of a user for one permission as a simple list: null = unrestricted
+     * (super admin or a scope=all grant carrying that permission), otherwise
+     * the organization ids the permission is granted over. Write paths use this
+     * to re-check a row's owner (BOLA) without duplicating the resolver logic.
+     *
+     * @param array<string,mixed> $user
+     * @return list<int>|null
+     */
+    public function orgIdsForPermission(array $user, string $permission): ?array
+    {
+        $scope = $this->resolve($user);
+        if ($scope['isSuperAdmin']) {
+            return null;
+        }
+        $permissionScope = $this->resolveForPermission((int) ($user['id'] ?? 0), $permission);
+        if ($permissionScope['hasAll']) {
+            return null;
+        }
+
+        return array_map('intval', $permissionScope['orgIds']);
+    }
+
+    /**
+     * SQL fragment for a known org id list: null = no filter, [] = deny all,
+     * otherwise "<column> IN (?, ...)" with the ids as params. Shared by the
+     * PR 3A services so the null/empty semantics live in one place.
+     *
+     * @param list<int>|null $orgIds
+     * @return array{sql:string,params:list<int>}|null
+     */
+    public static function idsFilter(?array $orgIds, string $column = 'organization_id'): ?array
+    {
+        if ($orgIds === null) {
+            return null;
+        }
+        if ($orgIds === []) {
+            return ['sql' => '1=0', 'params' => []];
+        }
+
+        return [
+            'sql' => $column . ' IN (' . implode(',', array_fill(0, count($orgIds), '?')) . ')',
+            'params' => array_map('intval', $orgIds),
+        ];
+    }
+
+    /**
      * Org ids equivalent to an orgScopeFilter() fragment, for readers that
      * take a list instead of SQL: '1=1' = unrestricted (null), '1=0' =
      * deny-all ([]), otherwise the fragment's org ids.

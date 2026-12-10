@@ -40,6 +40,10 @@ use App\Api\Controllers\DashboardController as ApiDashboardController;
 use App\Api\Controllers\BudgetExecutionController as ApiBudgetExecutionController;
 use App\Api\Controllers\PlanVsActualController as ApiPlanVsActualController;
 use App\Api\Controllers\KpiController as ApiKpiController;
+use App\Api\Controllers\QuarterlyPlanController as ApiQuarterlyPlanController;
+use App\Api\Controllers\CommitmentController as ApiCommitmentController;
+use App\Api\Controllers\MtefController as ApiMtefController;
+use App\Api\Controllers\StrategicController as ApiStrategicController;
 use App\Api\Controllers\BudgetSnapshotController as ApiBudgetSnapshotController;
 use App\Api\Controllers\FiscalCodeReportController as ApiFiscalCodeReportController;
 use App\Api\Controllers\AnalyticsController as ApiAnalyticsController;
@@ -253,6 +257,30 @@ Router::get('/api/v1/kpi/actuals', [ApiKpiController::class, 'listActuals']);
 Router::post('/api/v1/kpi/actuals', [ApiKpiController::class, 'createActual']);
 Router::put('/api/v1/kpi/actuals/{id}/verify', [ApiKpiController::class, 'verifyActual']);
 Router::get('/api/v1/kpi/dashboard', [ApiKpiController::class, 'dashboard']);
+
+// Quarterly spending plans (reads org-scoped; writes need budget.edit)
+Router::get('/api/v1/quarterly-plans/vs-actual', [ApiQuarterlyPlanController::class, 'vsActual']);
+Router::get('/api/v1/quarterly-plans', [ApiQuarterlyPlanController::class, 'list']);
+Router::post('/api/v1/quarterly-plans', [ApiQuarterlyPlanController::class, 'create']);
+Router::put('/api/v1/quarterly-plans/{id}', [ApiQuarterlyPlanController::class, 'update']);
+Router::delete('/api/v1/quarterly-plans/{id}', [ApiQuarterlyPlanController::class, 'delete']);
+
+// Multi-year commitments (reads org-scoped; writes need budget.edit)
+Router::get('/api/v1/commitments/summary', [ApiCommitmentController::class, 'summary']);
+Router::get('/api/v1/commitments', [ApiCommitmentController::class, 'list']);
+Router::post('/api/v1/commitments', [ApiCommitmentController::class, 'create']);
+Router::get('/api/v1/commitments/{id}', [ApiCommitmentController::class, 'show']);
+Router::put('/api/v1/commitments/{id}', [ApiCommitmentController::class, 'update']);
+Router::delete('/api/v1/commitments/{id}', [ApiCommitmentController::class, 'delete']);
+
+// MTEF projections and outside-budget funds (read-only, org-scoped)
+Router::get('/api/v1/mtef/summary', [ApiMtefController::class, 'summary']);
+Router::get('/api/v1/mtef/by-agency', [ApiMtefController::class, 'byAgency']);
+Router::get('/api/v1/non-budgetary-funds', [ApiMtefController::class, 'nonBudgetaryFunds']);
+
+// Strategic linkage and expenditure nature (read-only, org-scoped)
+Router::get('/api/v1/strategic-links', [ApiStrategicController::class, 'strategicLinks']);
+Router::get('/api/v1/reports/expenditure-nature', [ApiStrategicController::class, 'expenditureNature']);
 
 // Cumulative (YTD) budget snapshots (reads org-scoped; import needs disbursement.record)
 Router::get('/api/v1/budget-snapshots/dates', [ApiBudgetSnapshotController::class, 'dates']);

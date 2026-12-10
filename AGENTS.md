@@ -355,7 +355,15 @@ supported surface.
 
 - **No migration framework.** Files in `database/migrations/` are hand-written SQL applied via
   the runners in that directory (`run_migrations.bat` / `run_migrations.sh`, shell out to
-  `mysql` CLI). Range currently `001`–`105`.
+  `mysql` CLI). Range currently `001`–`110`.
+- **ขาว-แดง/แผนปฏิบัติการฯ schema (PR 3A, migrations 106–110).** `strategic_nodes` +
+  `plan_strategic_links` (strategy tree and plan links), `mtef_projections` (deduped by
+  `grain_key`; `MtefRepository::grainKey()` is the PHP mirror), `multi_year_commitments` +
+  `multi_year_commitment_schedules` (soft delete via `deleted_at`), `budget_quarterly_plans`
+  (q1..q4 must equal `total_amount` within 0.05 baht), and `non_budgetary_fund_plans`;
+  `expense_types` / `budget_line_items` gained `expenditure_nature`, and
+  `budget_line_items` gained `budget_source`. Migration 111 (12 MOJ department seed) stays
+  decision-gated.
 - **KPI ownership is many-to-many.** `kpi_target_organizations` (migration 104) is the source
   of truth for which organizations own a KPI target, with a `lead`/`co_owner` role and an
   optional per-org sub-target. `kpi_targets.organization_id` stays as the legacy single
