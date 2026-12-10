@@ -25,7 +25,6 @@ No database driver, no file writes unless --output-json is given. Stdlib only.
 from __future__ import annotations
 
 import argparse
-import glob
 import json
 import os
 import re
@@ -475,7 +474,9 @@ def parse_kpis(lines: list[str], year: int) -> tuple[list[dict], list[dict], lis
                         "organization_code": None,
                         "organization_name": org_name,
                         "ownership_role": "co_owner",
-                        "sub_target_value": f"{parse_amount(sub.group(1)):.2f}" if sub else None,
+                        "sub_target_value": (
+                            f"{amt:.2f}" if (amt := parse_amount(sub.group(1))) is not None else None
+                        ) if sub else None,
                         "sub_target_note": token if sub else None,
                     }
                 )
@@ -726,8 +727,7 @@ def main(argv: list[str] | None = None) -> int:
     print(BLOCKED_QUARTERLY_NOTE, flush=True)
 
     if args.check and not run_checks(info):
-        if args.output_json:
-            write_json(args.output_json, out)
+        print("Aborting: no output written (--check failed).", flush=True)
         return 1
     if args.check:
         print("\nAll reconciliation checks passed.", flush=True)

@@ -1,6 +1,8 @@
 import os
 
-def load_env(file_path="../.env"):
+def load_env(file_path=None):
+    if file_path is None:
+        file_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".env")
     """Simple .env loader as a fallback for python-dotenv."""
     if not os.path.exists(file_path):
         return {}

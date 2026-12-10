@@ -12,7 +12,7 @@ import glob
 import os
 import re
 
-NUM_RE = r"-?[\d,]+(?:\.\d+)?"
+NUM_RE = r"-?\d[\d,]*(?:\.\d+)?"
 
 
 def strip_md(s: str) -> str:

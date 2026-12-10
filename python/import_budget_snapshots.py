@@ -179,18 +179,30 @@ def parse_total_line(line):
     if transfer is None or net_index is None:
         return None
 
-    disbursed_index = next(
-        (j for j in range(net_index + 1, len(toks)) if _num(toks[j]) is not None),
-        None,
-    )
-    if disbursed_index is None:
+    # Positional from net_index: disbursed, pending, po, then total_used.
+    # "-" / en-dash means 0.0 here; hunting for the first numeric token would
+    # skip a zero-disbursement row straight to `remaining` (H7).
+    if net_index + 4 >= len(toks):
         return None
 
-    disbursed = _num(toks[disbursed_index]) or 0.0
-    pending = _num(toks[disbursed_index + 1]) if disbursed_index + 1 < len(toks) else None
-    po = _num(toks[disbursed_index + 2]) if disbursed_index + 2 < len(toks) else None
-    pending = pending or 0.0
-    po = po or 0.0
+    def _pos(idx):
+        tok = toks[idx].strip()
+        if tok in ("-", "–"):
+            return 0.0
+        return _num(tok)
+
+    disbursed = _pos(net_index + 1)
+    pending = _pos(net_index + 2)
+    po = _pos(net_index + 3)
+    total_used_tok = _num(toks[net_index + 4])
+    if disbursed is None or pending is None or po is None or total_used_tok is None:
+        return None
+    if abs((disbursed + pending + po) - total_used_tok) > CHECK_TOLERANCE:
+        raise ValueError(
+            "total_used mismatch: "
+            f"disbursed+pending+po={disbursed + pending + po:.2f} "
+            f"!= toks[net_index+4]={total_used_tok:.2f} in: {line[:120]}"
+        )
 
     net_budget = round(received + transfer, 2)
     total_used = round(disbursed + pending + po, 2)
@@ -208,11 +220,16 @@ def parse_total_line(line):
 
 
 def process_file(path):
-    """Worker: -> (rows, unmatched_names, basename). rows = (code, fy, date, total)."""
+    """Worker: -> (rows, unmatched_names, basename, error).
+
+    ``error`` is None on success; a corrupt PDF or a total_used mismatch
+    returns the exception text so main() can exit non-zero (M10) instead of
+    silently dropping the file and exiting 0.
+    """
     base = os.path.basename(path)
     dt = parse_date(base)
     if not dt:
-        return [], [], base
+        return [], [], base, f"unparsable snapshot date in filename: {base}"
     snap_date, fy = dt
     rows, unmatched = [], []
     try:
@@ -227,8 +244,13 @@ def process_file(path):
                     break
             if not unit:
                 continue
-            total = next((parse_total_line(l) for l in lines if TOTAL_RE.match(l)), None)
-            if total is None:
+            for l in lines:
+                if TOTAL_RE.match(l):
+                    total = parse_total_line(l)
+                    if total is None:
+                        raise ValueError(f"unparsable total line: {l[:120]}")
+                    break
+            else:
                 continue
             code = UNIT_CODE.get(unit)
             if not code:
@@ -237,8 +259,9 @@ def process_file(path):
             rows.append((code, fy, snap_date, total))
     except Exception as e:  # noqa: BLE001
         print(f"ERROR {base}: {e}", flush=True)
+        return [], [], base, f"{base}: {e}"
     print(f"  done {base}: {len(rows)} rows", flush=True)
-    return rows, unmatched, base
+    return rows, unmatched, base, None
 
 
 def pdf_files():
@@ -252,7 +275,7 @@ def aggregate(results):
     """Sum page rows per (code, fiscal_year, date) -> {key: {field: float}}."""
     agg = {}
     unmatched = {}
-    for rows, um, _ in results:
+    for rows, um, _base, _err in results:
         for u in um:
             unmatched[u] = unmatched.get(u, 0) + 1
         for code, fy, snap_date, total in rows:
@@ -273,11 +296,12 @@ def write_sql(agg):
     (database/hr_budget_only.sql, migration 019's table) has no net_budget
     column, so writing it would fail on every dump-based database."""
     with open(OUT_SQL, "w", encoding="utf-8") as fh:
-        fh.write("SET NAMES utf8mb4;\n")
+        fh.write("SET NAMES utf8mb4;\nSTART TRANSACTION;\n")
         for (code, fy, snap_date), t in sorted(agg.items()):
             month = int(snap_date[5:7])
             grain = (
-                f"CONCAT_WS('|', {fy}, 'org_total', id, '{snap_date}', "
+                f"CONCAT_WS('|', {fy}, 'org_total', "
+                f"(SELECT id FROM organizations WHERE code='{code}'), '{snap_date}', "
                 "-1, -1, -1, -1, -1, -1)"
             )
             fh.write(
@@ -297,6 +321,7 @@ def write_sql(agg):
                 "po_commitment=VALUES(po_commitment), remaining=VALUES(remaining), "
                 "source='pdf_import';\n"
             )
+        fh.write("COMMIT;\n")
 
 
 def load_org_ids(path):
@@ -409,16 +434,24 @@ def main(argv=None):
     with Pool(processes=min(8, cpu_count())) as pool:
         results = pool.map(process_file, pdfs)
 
-    agg, unmatched = aggregate(results)
-    write_sql(agg)
+    errors = [err for *_r, err in results if err]
+    if errors:
+        for err in errors:
+            print(f"ERROR {err}", flush=True)
+        print("Aborting: no output written (PDF parse errors above).", flush=True)
+        return 2
 
+    agg, unmatched = aggregate(results)
+
+    if args.check and not run_check(agg):
+        print("Aborting: no output written (--check failed).", flush=True)
+        return 1
+
+    write_sql(agg)
     print(
         f"\nPDFs: {len(pdfs)} | org-date snapshots: {len(agg)} | SQL -> {OUT_SQL}",
         flush=True,
     )
-
-    if args.check and not run_check(agg):
-        return 1
 
     if args.output_json:
         try:
