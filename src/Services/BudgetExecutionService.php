@@ -42,6 +42,7 @@ final class BudgetExecutionService
         private readonly AccessScopeResolver $scopeResolver = new AccessScopeResolver(),
         private readonly BudgetSnapshotService $snapshots = new BudgetSnapshotService(),
         private readonly BudgetSnapshotRepository $snapshotRepo = new BudgetSnapshotRepository(),
+        private readonly BudgetExecutionSnapshotBuilder $snapshotBuilder = new BudgetExecutionSnapshotBuilder(),
     ) {}
 
     /**
@@ -84,7 +85,7 @@ final class BudgetExecutionService
         $useSnapshots = $this->snapshots->shouldUseSnapshots($fiscalYear, $orgIds, $source, 'activity_item');
 
         $rows = $useSnapshots
-            ? $this->snapshotBreakdownRows($fiscalYear, $orgId, AccessScopeResolver::idsFilter($orgIds), $asOfDate)
+            ? $this->snapshotBuilder->breakdownRows($fiscalYear, $orgId, AccessScopeResolver::idsFilter($orgIds), $asOfDate)
             : $this->repo->breakdownRows($fiscalYear, $orgId, $filter);
 
         $grouped = [];
@@ -138,7 +139,7 @@ final class BudgetExecutionService
             'category_chart' => $this->categoryChart($projects),
             // Derived from the same rows as the table for a snapshot year, so
             // the chart can never disagree with (or empty out ahead of) it.
-            'org_chart' => $useSnapshots ? $this->snapshotOrgChart($rows) : $this->orgChart($fiscalYear, $orgId, $filter),
+            'org_chart' => $useSnapshots ? $this->snapshotBuilder->orgChart($rows) : $this->orgChart($fiscalYear, $orgId, $filter),
         ];
     }
 
@@ -333,224 +334,6 @@ final class BudgetExecutionService
         }
 
         return ['labels' => array_values($labels), 'values' => array_values($values)];
-    }
-
-    /**
-     * Activity-grained report rows for a snapshot year, shaped exactly like
-     * BudgetExecutionRepository::breakdownRows(): one row per
-     * (project, activity, organization).
-     *
-     * Latest YTD totals come from the per-expense-grain latest rows; quarter
-     * splits come from the year's history, summed the same way one level down
-     * and then run through BudgetSnapshotService's quarter-end rule.
-     *
-     * @param array{sql:string,params:array<int,mixed>}|null $filter
-     * @return array<int,array<string,mixed>>
-     */
-    private function snapshotBreakdownRows(int $fiscalYear, ?int $orgId, ?array $filter, ?string $asOfDate): array
-    {
-        $latest = $this->snapshotRepo->latestActivityBreakdown($fiscalYear, $orgId, $filter, $asOfDate);
-        if ($latest === []) {
-            return [];
-        }
-
-        $names = $this->repo->snapshotDisplayNames(
-            array_map(static fn (array $r): int => (int) ($r['organization_id'] ?? 0), $latest),
-            array_map(static fn (array $r): int => (int) ($r['activity_id'] ?? 0), $latest),
-        );
-
-        $aggregated = [];
-        foreach ($latest as $row) {
-            [$grain, $projectId, $activityId] = $this->reportGrain($row, $names);
-            if (!isset($aggregated[$grain])) {
-                $aggregated[$grain] = [
-                    'organization_id' => (int) ($row['organization_id'] ?? 0),
-                    'project_id' => $projectId,
-                    'activity_id' => $activityId,
-                    'allocated_pba' => 0.0,
-                    'allocated' => 0.0,
-                    'transfer' => 0.0,
-                    'disbursed' => 0.0,
-                    'po' => 0.0,
-                    'pending' => 0.0,
-                    'as_of_date' => (string) $row['as_of_date'],
-                ];
-            }
-            $aggregated[$grain]['allocated_pba'] += (float) $row['allocated_pba'];
-            $aggregated[$grain]['allocated'] += (float) $row['allocated_received'];
-            $aggregated[$grain]['transfer'] += (float) $row['transfer'];
-            $aggregated[$grain]['disbursed'] += (float) $row['disbursed'];
-            $aggregated[$grain]['po'] += (float) $row['po_commitment'];
-            $aggregated[$grain]['pending'] += (float) $row['pending'];
-            if ((string) $row['as_of_date'] > $aggregated[$grain]['as_of_date']) {
-                $aggregated[$grain]['as_of_date'] = (string) $row['as_of_date'];
-            }
-        }
-
-        $quarters = $this->snapshotQuarterSplits(
-            $this->snapshotRepo->activityRows($fiscalYear, $orgId, $filter, $asOfDate),
-            $names,
-        );
-
-        $rows = [];
-        foreach ($aggregated as $grain => $amounts) {
-            $split = $quarters[$grain] ?? [0.0, 0.0, 0.0, 0.0];
-            $rows[] = [
-                'project_id' => $amounts['project_id'],
-                'project_name' => $amounts['project_id'] === null
-                    ? null
-                    : ($names['projects'][$amounts['project_id']] ?? null),
-                'activity_id' => $amounts['activity_id'],
-                'activity_name' => $names['activities'][$amounts['activity_id']]['name'] ?? self::UNNAMED_LABEL,
-                'organization_id' => $amounts['organization_id'],
-                'org_name' => $names['organizations'][$amounts['organization_id']] ?? self::UNNAMED_LABEL,
-                'allocated' => $amounts['allocated'],
-                'transfer' => $amounts['transfer'],
-                'disbursed' => $amounts['disbursed'],
-                'po' => $amounts['po'],
-                'pending' => $amounts['pending'],
-                'q1' => $split[0],
-                'q2' => $split[1],
-                'q3' => $split[2],
-                'q4' => $split[3],
-                'allocated_pba' => $amounts['allocated_pba'],
-                'as_of_date' => $amounts['as_of_date'],
-            ];
-        }
-
-        return $rows;
-    }
-
-    /**
-     * Report grain (organization|project|activity) for one snapshot row. The
-     * project follows the activity's catalog link, mirroring the tracking
-     * path's LEFT JOIN projects ON activities.project_id.
-     *
-     * @param array<string,mixed> $row
-     * @param array{organizations:array<int,string>,activities:array<int,array{name:string,project_id:?int}>,projects:array<int,string>} $names
-     * @return array{0:string,1:?int,2:int}
-     */
-    private function reportGrain(array $row, array $names): array
-    {
-        $organizationId = (int) ($row['organization_id'] ?? 0);
-        $activityId = (int) ($row['activity_id'] ?? 0);
-        $projectId = $names['activities'][$activityId]['project_id'] ?? null;
-        if ($projectId === null && $row['project_id'] !== null) {
-            $projectId = (int) $row['project_id'];
-        }
-
-        return [$organizationId . '|' . ($projectId ?? -1) . '|' . $activityId, $projectId, $activityId];
-    }
-
-    /**
-     * Quarter-end disbursed deltas per report grain. Each lower
-     * (plan/expense) grain contributes its latest YTD row carried forward —
-     * the same rule BudgetSnapshotRepository::monthlyOrgSeries() applies one
-     * level up — and the deltas come from BudgetSnapshotService's quarter-end
-     * rule. Without the carry-forward a lower grain with no row in a month
-     * drops out of that month's stock and makes the next quarter's delta go
-     * negative (or shrink), breaking q1..q4 == disbursed.
-     *
-     * @param array<int,array<string,mixed>> $history
-     * @param array{organizations:array<int,string>,activities:array<int,array{name:string,project_id:?int}>,projects:array<int,string>} $names
-     * @return array<string,list<float>> grain => [q1..q4]
-     */
-    private function snapshotQuarterSplits(array $history, array $names): array
-    {
-        // per report grain: per lower grain: month => latest row for the month
-        $perGrain = [];
-        foreach ($history as $row) {
-            $month = $this->monthOf((string) $row['snapshot_date']);
-            if ($month === null) {
-                continue;
-            }
-            [$grain] = $this->reportGrain($row, $names);
-            $lowerGrain = implode('|', [
-                $row['plan_id'] ?? -1,
-                $row['expense_type_id'] ?? -1,
-                $row['expense_item_id'] ?? -1,
-            ]);
-            $current = $perGrain[$grain][$lowerGrain][$month] ?? null;
-            if ($current === null || (string) $row['snapshot_date'] > (string) $current['snapshot_date']) {
-                $perGrain[$grain][$lowerGrain][$month] = $row;
-            }
-        }
-
-        $splits = [];
-        foreach ($perGrain as $grain => $lowerGrains) {
-            // Fiscal months present anywhere in this grain, in Oct..Sep order.
-            $months = [];
-            foreach ($lowerGrains as $byMonth) {
-                foreach (array_keys($byMonth) as $month) {
-                    $months[$month] = ($month - 10 + 12) % 12;
-                }
-            }
-            asort($months);
-
-            $ytdByMonth = [];
-            foreach ($months as $month => $index) {
-                $ytd = 0.0;
-                foreach ($lowerGrains as $byMonth) {
-                    $latest = null;
-                    $latestIndex = -1;
-                    foreach ($byMonth as $lowerMonth => $row) {
-                        $lowerIndex = ($lowerMonth - 10 + 12) % 12;
-                        if ($lowerIndex <= $index && $lowerIndex > $latestIndex) {
-                            $latest = $row;
-                            $latestIndex = $lowerIndex;
-                        }
-                    }
-                    if ($latest !== null) {
-                        $ytd += (float) $latest['disbursed'];
-                    }
-                }
-                $ytdByMonth[(int) $month] = $ytd;
-            }
-
-            $ends = $this->snapshots->quarterEndValues($ytdByMonth);
-            $splits[$grain] = [];
-            $previous = 0.0;
-            foreach ($ends as $end) {
-                $splits[$grain][] = round($end - $previous, 2);
-                $previous = $end;
-            }
-        }
-
-        return $splits;
-    }
-
-    /**
-     * Org chart for a snapshot year, derived from the report rows so the
-     * chart always agrees with the table (tracking years use orgTotals()).
-     *
-     * @param array<int,array<string,mixed>> $rows
-     * @return array{labels:list<string>,values:list<float>}
-     */
-    private function snapshotOrgChart(array $rows): array
-    {
-        $totals = [];
-        foreach ($rows as $row) {
-            $key = (int) $row['organization_id'];
-            $totals[$key]['name'] = (string) $row['org_name'];
-            $totals[$key]['allocated'] = ($totals[$key]['allocated'] ?? 0.0) + (float) $row['allocated'];
-        }
-        uasort($totals, static fn (array $a, array $b): int => $b['allocated'] <=> $a['allocated']);
-        $top = array_slice($totals, 0, self::ORG_CHART_LIMIT);
-
-        return [
-            'labels' => array_values(array_map(static fn (array $r): string => $r['name'], $top)),
-            'values' => array_values(array_map(static fn (array $r): float => (float) $r['allocated'], $top)),
-        ];
-    }
-
-    /** Integer calendar month of a YYYY-MM-DD string, or null. */
-    private function monthOf(string $date): ?int
-    {
-        if (preg_match('/^\d{4}-(\d{2})-\d{2}$/', $date, $m) !== 1) {
-            return null;
-        }
-
-        return (int) $m[1];
     }
 
     /** @return array{labels:list<string>,values:list<float>} */
