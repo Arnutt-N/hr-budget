@@ -115,7 +115,7 @@ final class KpiMigrationRollbackTest extends TestCase
 
     public function testManifestApplies104And105InOrder(): void
     {
-        $manifest = (string) file_get_contents(self::MIGRATIONS . 'migrations.manifest');
+        $manifest = str_replace("\r\n", "\n", (string) file_get_contents(self::MIGRATIONS . 'migrations.manifest'));
         $pos104 = strpos($manifest, "104_extend_kpi_for_action_plan.sql\n");
         $pos105 = strpos($manifest, "105_kpi_permissions_and_silo_bridge_indexes.sql\n");
 
