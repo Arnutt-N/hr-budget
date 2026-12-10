@@ -9,7 +9,6 @@ use App\Api\Responses\ApiResponse;
 use App\Dtos\CreateKpiDefinitionDto;
 use App\Dtos\KpiDashboardQueryDto;
 use App\Dtos\RecordKpiActualDto;
-use App\Dtos\UpdateKpiDefinitionDto;
 use App\Dtos\UpsertKpiTargetDto;
 use App\Dtos\VerifyKpiActualDto;
 use App\Services\AccessScopeResolver;
@@ -147,7 +146,7 @@ final class KpiController
             return;
         }
         try {
-            $dto = UpdateKpiDefinitionDto::fromRequest();
+            $dto = CreateKpiDefinitionDto::fromRequest();
             $errors = $dto->validate();
             if ($errors !== []) {
                 ApiResponse::validationFailed($errors, 'ข้อมูลไม่ถูกต้อง', $exit);
