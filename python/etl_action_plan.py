@@ -32,6 +32,9 @@ import re
 import sys
 from typing import Any
 
+from etl_common import NUM_RE, fmt, parse_amount, read_lines, strip_md
+from etl_common import find_documents as _find_documents
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS_DIR = os.path.join(ROOT, "secrets", "docs")
 YEARS = (2569, 2570)
@@ -48,7 +51,6 @@ STATED_TOTAL_RE = re.compile(
 CORRECTION_RE = re.compile(
     r"ในตารางรายละเอียด[^)]*?ระบุ\s+([\d,]+(?:\.\d+)?)\s*บาท"
 )
-NUM_RE = r"-?[\d,]+(?:\.\d+)?"
 ITEM_MARK_RE = re.compile(r"^(?:\d+(?:\.\d+)?\)|-)")
 
 BLOCKED_MULTIYEAR = (
@@ -65,29 +67,6 @@ BLOCKED_QUARTERLY_NOTE = (
 )
 
 
-def strip_md(s: str) -> str:
-    return s.replace("**", "").replace("*", "").strip()
-
-
-def parse_amount(tok: str, dash_zero: bool = False) -> float | None:
-    """Thai-formatted amount -> float; '-' is None unless dash_zero=True."""
-    tok = strip_md(tok)
-    if tok in ("-", "–", ""):
-        return 0.0 if dash_zero else None
-    m = re.search(NUM_RE, tok)
-    if not m:
-        return None
-    value = m.group(0)
-    try:
-        return float(value.replace(",", ""))
-    except ValueError:
-        return None
-
-
-def fmt(value: float | None) -> str:
-    return "-" if value is None else f"{value:,.2f}"
-
-
 def clean_name(s: str) -> str:
     s = strip_md(s)
     s = re.sub(r"\s*\(หน้า.*$", "", s)
@@ -102,17 +81,7 @@ def split_prefixed(s: str, prefix_re: str) -> str:
 
 
 def find_documents() -> dict[int, str]:
-    docs: dict[int, str] = {}
-    for year in YEARS:
-        matches = sorted(glob.glob(os.path.join(DOCS_DIR, f"*แผนปฏิบัติการ*{year}*.md")))
-        if matches:
-            docs[year] = matches[0]
-    return docs
-
-
-def read_lines(path: str) -> list[str]:
-    with open(path, encoding="utf-8") as fh:
-        return fh.read().splitlines()
+    return _find_documents(DOCS_DIR, YEARS, "*แผนปฏิบัติการ*{year}*.md")
 
 
 def parse_plan_totals(lines: list[str], year: int) -> tuple[list[dict[str, Any]], float | None]:
@@ -735,7 +704,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output-json", metavar="PATH", help="write staging JSON")
     args = parser.parse_args(argv)
 
-    docs = find_documents()
+    docs = find_documents(DOCS_DIR, YEARS, "*แผนปฏิบัติการ*{year}*.md")
     missing = [y for y in YEARS if y not in docs]
     if missing:
         print(
