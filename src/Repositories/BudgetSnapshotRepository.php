@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Repositories;
 
 use App\Core\Database;
+use App\Services\AccessScopeResolver;
 
 /**
  * Read/write access for budget_monthly_snapshots — cumulative (YTD) figures at
@@ -59,7 +60,7 @@ class BudgetSnapshotRepository
 
     public function hasSnapshots(int $fiscalYear, ?array $orgIds, string $scope = 'org_total'): bool
     {
-        [$scopeSql, $scopeParams] = $this->scopeFilter($orgIds);
+        [$scopeSql, $scopeParams] = AccessScopeResolver::appendFilter($orgIds);
 
         return Database::queryOne(
             "SELECT 1 AS found FROM budget_monthly_snapshots
@@ -92,7 +93,7 @@ class BudgetSnapshotRepository
         ?string $asOfDate = null,
         string $scope = 'org_total',
     ): ?string {
-        [$scopeSql, $scopeParams] = $this->scopeFilter($orgIds);
+        [$scopeSql, $scopeParams] = AccessScopeResolver::appendFilter($orgIds);
         $row = Database::queryOne(
             "SELECT MAX(snapshot_date) AS as_of_date FROM budget_monthly_snapshots
              WHERE fiscal_year = ? AND snapshot_scope = ?" . $this->readableGrainSql($scope)
@@ -112,7 +113,7 @@ class BudgetSnapshotRepository
      */
     public function availableFiscalYears(?array $orgIds, string $scope = 'org_total'): array
     {
-        [$scopeSql, $scopeParams] = $this->scopeFilter($orgIds);
+        [$scopeSql, $scopeParams] = AccessScopeResolver::appendFilter($orgIds);
         $rows = Database::query(
             "SELECT DISTINCT fiscal_year FROM budget_monthly_snapshots
              WHERE snapshot_scope = ?" . $this->readableGrainSql($scope) . "{$scopeSql}
@@ -126,7 +127,7 @@ class BudgetSnapshotRepository
     /** @return list<string> */
     public function availableDates(int $fiscalYear, ?array $orgIds, string $scope = 'org_total'): array
     {
-        [$scopeSql, $scopeParams] = $this->scopeFilter($orgIds);
+        [$scopeSql, $scopeParams] = AccessScopeResolver::appendFilter($orgIds);
         $rows = Database::query(
             "SELECT DISTINCT snapshot_date FROM budget_monthly_snapshots
              WHERE fiscal_year = ? AND snapshot_scope = ?{$scopeSql}
@@ -148,10 +149,10 @@ class BudgetSnapshotRepository
      */
     public function latestOrgSummary(int $fiscalYear, ?array $orgIds, ?string $asOfDate = null): array
     {
-        [$scopeSql, $scopeParams] = $this->scopeFilter($orgIds);
+        [$scopeSql, $scopeParams] = AccessScopeResolver::appendFilter($orgIds);
         // The joined subquery also carries organization_id, so the outer
         // fragment must be qualified or the column is ambiguous.
-        [$outerScopeSql, $outerScopeParams] = $this->scopeFilter($orgIds, 's.organization_id');
+        [$outerScopeSql, $outerScopeParams] = AccessScopeResolver::appendFilter($orgIds, 's.organization_id');
         $bounded = "fiscal_year = ? AND snapshot_scope = 'org_total'
                     AND (? IS NULL OR snapshot_date <= ?)";
         // An org_total row must carry no dimension ids. Without this predicate
@@ -221,7 +222,7 @@ class BudgetSnapshotRepository
      */
     public function monthlyOrgSeries(int $fiscalYear, ?array $orgIds, ?string $asOfDate = null): array
     {
-        [$scopeSql, $scopeParams] = $this->scopeFilter($orgIds);
+        [$scopeSql, $scopeParams] = AccessScopeResolver::appendFilter($orgIds);
         $rows = Database::query(
             "SELECT organization_id, snapshot_date" . $this->amountSelect()
             . " FROM budget_monthly_snapshots
@@ -505,25 +506,4 @@ class BudgetSnapshotRepository
         return $month >= 1 && $month <= 12 ? $month : null;
     }
 
-    /**
-     * Mirrors DashboardService::scopeFilter: null = no filter, [] = deny all.
-     * The column is qualified where a joined subquery shares the name.
-     *
-     * @param list<int>|null $orgIds
-     * @return array{string, list<int>}
-     */
-    private function scopeFilter(?array $orgIds, string $column = 'organization_id'): array
-    {
-        if ($orgIds === null) {
-            return ['', []];
-        }
-        if ($orgIds === []) {
-            return [' AND 1=0', []];
-        }
-
-        return [
-            ' AND ' . $column . ' IN (' . implode(',', array_fill(0, count($orgIds), '?')) . ')',
-            array_map('intval', $orgIds),
-        ];
-    }
 }

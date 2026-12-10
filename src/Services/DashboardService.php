@@ -42,7 +42,7 @@ final class DashboardService
             return $this->snapshots->summary($fiscalYear, $orgIds);
         }
 
-        [$scopeSql, $scopeParams] = $this->scopeFilter($orgIds);
+        [$scopeSql, $scopeParams] = AccessScopeResolver::appendFilter($orgIds);
         $params = array_merge([$fiscalYear], $scopeParams);
         $row = Database::queryOne(
             "SELECT
@@ -120,7 +120,7 @@ final class DashboardService
             ];
         }
 
-        [$scopeSql, $scopeParams] = $this->scopeFilter($orgIds);
+        [$scopeSql, $scopeParams] = AccessScopeResolver::appendFilter($orgIds);
         $rows = Database::query(
             "SELECT record_month AS month, SUM(disbursed) AS total, COUNT(*) AS row_count
              FROM budget_trackings
@@ -163,22 +163,4 @@ final class DashboardService
             'as_of_date' => null,
         ];
     }
-    /**
-     * @param list<int>|null $orgIds
-     * @return array{string, list<int>}
-     */
-    private function scopeFilter(?array $orgIds): array
-    {
-        if ($orgIds === null) {
-            return ['', []];
-        }
-        if ($orgIds === []) {
-            return [' AND 1=0', []];
-        }
-        return [
-            ' AND organization_id IN (' . implode(',', array_fill(0, count($orgIds), '?')) . ')',
-            array_map('intval', $orgIds),
-        ];
-    }
-
 }

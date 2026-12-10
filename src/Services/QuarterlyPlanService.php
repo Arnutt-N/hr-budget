@@ -41,8 +41,8 @@ final class QuarterlyPlanService
         ?int $organizationId = null,
         ?int $planId = null,
     ): ?array {
-        $orgIds = $this->readOrgIds($user);
-        if (!$this->allowsOrg($orgIds, $organizationId)) {
+        $orgIds = $this->resolver->readOrgIds($user);
+        if (!AccessScopeResolver::allowsOrg($orgIds, $organizationId)) {
             return null;
         }
 
@@ -129,8 +129,8 @@ final class QuarterlyPlanService
      */
     public function vsActual(array $user, int $fiscalYear, ?int $organizationId = null): ?array
     {
-        $orgIds = $this->readOrgIds($user);
-        if (!$this->allowsOrg($orgIds, $organizationId)) {
+        $orgIds = $this->resolver->readOrgIds($user);
+        if (!AccessScopeResolver::allowsOrg($orgIds, $organizationId)) {
             return null;
         }
 
@@ -186,21 +186,6 @@ final class QuarterlyPlanService
                 'status' => $this->status($planTotal, $actualTotal),
             ],
         ];
-    }
-
-    /**
-     * @param array<string,mixed> $user
-     * @return list<int>|null null = unrestricted
-     */
-    private function readOrgIds(array $user): ?array
-    {
-        return AccessScopeResolver::orgIdsFromFilter($this->resolver->orgScopeFilter($user));
-    }
-
-    /** @param list<int>|null $orgIds */
-    private function allowsOrg(?array $orgIds, ?int $organizationId): bool
-    {
-        return $organizationId === null || $orgIds === null || in_array($organizationId, $orgIds, true);
     }
 
     /**

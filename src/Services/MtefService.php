@@ -25,8 +25,8 @@ final class MtefService
      */
     public function summary(array $user, int $baseFiscalYear, ?int $organizationId = null): ?array
     {
-        $orgIds = $this->readOrgIds($user);
-        if (!$this->allowsOrg($orgIds, $organizationId)) {
+        $orgIds = $this->resolver->readOrgIds($user);
+        if (!AccessScopeResolver::allowsOrg($orgIds, $organizationId)) {
             return null;
         }
 
@@ -47,7 +47,7 @@ final class MtefService
      */
     public function byAgency(array $user, int $baseFiscalYear): array
     {
-        $orgIds = $this->readOrgIds($user);
+        $orgIds = $this->resolver->readOrgIds($user);
 
         return [
             'base_fiscal_year' => $baseFiscalYear,
@@ -61,8 +61,8 @@ final class MtefService
      */
     public function nonBudgetaryFunds(array $user, int $baseFiscalYear, ?int $organizationId = null): ?array
     {
-        $orgIds = $this->readOrgIds($user);
-        if (!$this->allowsOrg($orgIds, $organizationId)) {
+        $orgIds = $this->resolver->readOrgIds($user);
+        if (!AccessScopeResolver::allowsOrg($orgIds, $organizationId)) {
             return null;
         }
 
@@ -77,18 +77,4 @@ final class MtefService
         ];
     }
 
-    /**
-     * @param array<string,mixed> $user
-     * @return list<int>|null null = unrestricted
-     */
-    private function readOrgIds(array $user): ?array
-    {
-        return AccessScopeResolver::orgIdsFromFilter($this->resolver->orgScopeFilter($user));
-    }
-
-    /** @param list<int>|null $orgIds */
-    private function allowsOrg(?array $orgIds, ?int $organizationId): bool
-    {
-        return $organizationId === null || $orgIds === null || in_array($organizationId, $orgIds, true);
-    }
 }

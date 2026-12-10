@@ -66,13 +66,13 @@ final class BudgetExecutionService
         ?string $source = null,
         ?string $asOfDate = null,
     ): ?array {
-        $scope = $this->scopeFor($user, $orgId);
+        $scope = $this->scopeResolver->resolveReportScope($user, $orgId, 'ds.organization_id');
         if ($scope['denied']) {
             return null;
         }
         $filter = $scope['filter'];
 
-        $orgIds = $filter === null ? null : AccessScopeResolver::orgIdsFromFilter($filter);
+        $orgIds = $scope['orgIds'];
         if ($orgId !== null) {
             // An explicit org narrows the snapshot lookup even for an
             // unrestricted caller.
@@ -84,7 +84,7 @@ final class BudgetExecutionService
         $useSnapshots = $this->snapshots->shouldUseSnapshots($fiscalYear, $orgIds, $source, 'activity_item');
 
         $rows = $useSnapshots
-            ? $this->snapshotBreakdownRows($fiscalYear, $orgId, $this->snapshotScopeFilter($orgIds), $asOfDate)
+            ? $this->snapshotBreakdownRows($fiscalYear, $orgId, AccessScopeResolver::idsFilter($orgIds), $asOfDate)
             : $this->repo->breakdownRows($fiscalYear, $orgId, $filter);
 
         $grouped = [];
@@ -336,31 +336,6 @@ final class BudgetExecutionService
     }
 
     /**
-     * Org-scope fragment for budget_monthly_snapshots.
-     *
-     * scopeFor() builds its fragment with the tracking query's `ds.` alias,
-     * which does not exist on the snapshot table; passing it through would
-     * raise "no such column: ds.organization_id" for every scoped user.
-     *
-     * @param list<int>|null $orgIds
-     * @return array{sql:string,params:array<int,mixed>}|null
-     */
-    private function snapshotScopeFilter(?array $orgIds): ?array
-    {
-        if ($orgIds === null) {
-            return null;
-        }
-        if ($orgIds === []) {
-            return ['sql' => '1=0', 'params' => []];
-        }
-
-        return [
-            'sql' => 'organization_id IN (' . implode(',', array_fill(0, count($orgIds), '?')) . ')',
-            'params' => array_map('intval', $orgIds),
-        ];
-    }
-
-    /**
      * Activity-grained report rows for a snapshot year, shaped exactly like
      * BudgetExecutionRepository::breakdownRows(): one row per
      * (project, activity, organization).
@@ -576,34 +551,6 @@ final class BudgetExecutionService
         }
 
         return (int) $m[1];
-    }
-
-    /**
-     * Resolve the caller's report scope: denied (org outside granted subtree,
-     * or '1=0' no-scope-at-all), unrestricted (admin / 'all' grant → no filter),
-     * or a filter fragment constraining queries to the granted org ids.
-     *
-     * @param array<string,mixed>|null $user
-     * @return array{denied:bool, filter:?array{sql:string,params:array<int,mixed>}}
-     */
-    private function scopeFor(?array $user, ?int $orgId): array
-    {
-        if ($user === null) {
-            return ['denied' => false, 'filter' => null];
-        }
-
-        $filter = $this->scopeResolver->orgScopeFilter($user, 'ds.organization_id');
-        if ($filter['sql'] === '1=0') {
-            return ['denied' => true, 'filter' => null];
-        }
-        if ($filter['sql'] === '1=1') {
-            return ['denied' => false, 'filter' => null];
-        }
-        if ($orgId !== null && !in_array($orgId, array_map(static fn ($v) => (int) $v, $filter['params']), true)) {
-            return ['denied' => true, 'filter' => null];
-        }
-
-        return ['denied' => false, 'filter' => $filter];
     }
 
     /** @return array{labels:list<string>,values:list<float>} */
