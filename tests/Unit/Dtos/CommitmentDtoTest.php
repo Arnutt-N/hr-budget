@@ -32,7 +32,7 @@ final class CommitmentDtoTest extends TestCase
 
     public function testValidPayloadWithSchedulesPasses(): void
     {
-        $dto = $this->valid([], [
+        $dto = $this->valid(['totalCeiling' => '1000.50'], [
             ['schedule_fiscal_year' => 2568, 'schedule_type' => 'current_fy', 'amount' => '400'],
             ['schedule_fiscal_year' => 2569, 'schedule_type' => 'future_committed', 'amount' => '600.50'],
         ]);
@@ -81,6 +81,26 @@ final class CommitmentDtoTest extends TestCase
         ])->validate();
 
         self::assertArrayHasKey('schedules', $errors);
+    }
+
+    public function testScheduleSumAboveCeilingIsRejected(): void
+    {
+        $errors = $this->valid(['totalCeiling' => '1000.00'], [
+            ['schedule_fiscal_year' => 2568, 'schedule_type' => 'current_fy', 'amount' => '700'],
+            ['schedule_fiscal_year' => 2569, 'schedule_type' => 'future_committed', 'amount' => '400'],
+        ])->validate();
+
+        self::assertArrayHasKey('schedules', $errors);
+    }
+
+    public function testScheduleSumWithinCeilingAndZeroCeilingPass(): void
+    {
+        self::assertSame([], $this->valid(['totalCeiling' => '1000.00'], [
+            ['schedule_fiscal_year' => 2568, 'schedule_type' => 'current_fy', 'amount' => '600'],
+        ])->validate());
+        self::assertSame([], $this->valid(['totalCeiling' => '0'], [
+            ['schedule_fiscal_year' => 2568, 'schedule_type' => 'current_fy', 'amount' => '600'],
+        ])->validate());
     }
 
     public function testUnknownScheduleTypeAndBadAmountAreRejected(): void

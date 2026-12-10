@@ -144,7 +144,11 @@ final class UpsertCommitmentDto
         }
 
         $errors += $this->fiscalYearRangeErrors();
-        $errors += $this->scheduleErrors();
+        $scheduleErrors = $this->scheduleErrors();
+        $errors += $scheduleErrors;
+        if ($scheduleErrors === [] && self::isAmount($this->totalCeiling)) {
+            $errors += $this->ceilingErrors();
+        }
 
         return $errors;
     }
@@ -188,6 +192,31 @@ final class UpsertCommitmentDto
         }
 
         return [];
+    }
+
+    /**
+     * The ceiling is the envelope the per-year schedules split: their sum
+     * may not exceed it (F2). A ceiling of 0 means "not yet split" and any
+     * schedule sum is accepted, matching how the ETL aggregate rows carry
+     * no ceiling of their own.
+     *
+     * @return array<string,string>
+     */
+    private function ceilingErrors(): array
+    {
+        $ceiling = bccomp(self::scale($this->totalCeiling), '0', 2);
+        if ($ceiling <= 0) {
+            return [];
+        }
+
+        $sum = '0.00';
+        foreach ($this->schedules as $schedule) {
+            $sum = bcadd($sum, self::scale((string) $schedule['amount']), 2);
+        }
+
+        return bccomp($sum, self::scale($this->totalCeiling), 2) > 0
+            ? ['schedules' => 'ผลรวมงวดผูกพันเกินวงเงินทั้งสิ้น']
+            : [];
     }
 
     /** @return array<string,mixed> */

@@ -26,6 +26,10 @@ final class QuarterlyPlanServiceTest extends RbacSqliteTestCase
         parent::setUp();
         $this->createBudgetDocumentSchema($this->pdo);
         $this->createBudgetMonthlySnapshotsTable($this->pdo);
+        $this->pdo->exec('CREATE TABLE budget_trackings (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, fiscal_year INTEGER, organization_id INTEGER,
+            record_month INTEGER, disbursed REAL DEFAULT 0, allocated REAL DEFAULT 0, transfer REAL DEFAULT 0
+        )');
         $this->orgA = $this->makeOrg(null, 0);
         $this->orgB = $this->makeOrg(null, 0);
         $this->planId = $this->makePlan(['fiscal_year' => 2568]);
@@ -132,6 +136,45 @@ final class QuarterlyPlanServiceTest extends RbacSqliteTestCase
         self::assertSame(['on_track', 'warning', 'behind', 'on_track'], array_map(static fn (array $q): string => $q['status'], $report['quarters']));
         self::assertSame(100.0, $report['quarters'][0]['execution_pct']);
         self::assertSame('snapshot', $report['data_source']);
+    }
+
+    public function testCreateRejectsUnknownReferencesWith422Code(): void
+    {
+        $dto = new CreateQuarterlyPlanDto(
+            fiscalYear: 2568,
+            organizationId: $this->orgA,
+            planId: $this->planId,
+            projectId: 9999,
+            q1Amount: '10',
+        );
+
+        $result = $this->service()->create($this->editorFor($this->orgA), $dto);
+
+        self::assertFalse($result['ok']);
+        self::assertSame('reference_not_found', $result['error']);
+    }
+
+    public function testVsActualFallsBackToTrackingsWithoutSnapshots(): void
+    {
+        $this->insertQuarterlyPlan([
+            'organization_id' => $this->orgA,
+            'plan_id' => $this->planId,
+            'q1_amount' => 100,
+            'q2_amount' => 100,
+            'q3_amount' => 100,
+            'q4_amount' => 100,
+            'total_amount' => 400,
+        ]);
+        // No snapshots seeded: monthly tracking flows must surface, not zeros.
+        $this->pdo->exec("INSERT INTO budget_trackings (fiscal_year, organization_id, record_month, disbursed, allocated, transfer) VALUES
+            (2568, {$this->orgA}, 11, 80, 100, 0),
+            (2568, {$this->orgA}, 2, 60, 100, 0)");
+
+        $report = $this->service()->vsActual($this->makeAdmin(), 2568, $this->orgA);
+
+        self::assertNotNull($report);
+        self::assertSame('tracking', $report['data_source']);
+        self::assertSame([80.0, 60.0, 0.0, 0.0], array_map(static fn (array $q): float => $q['actual_disbursed'], $report['quarters']));
     }
 
     public function testVsActualDeniesAnExplicitForeignOrganization(): void

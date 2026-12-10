@@ -80,6 +80,9 @@ final class CommitmentService
         if (!$this->repo->organizationExists($dto->organizationId)) {
             return ['ok' => false, 'error' => 'organization_not_found'];
         }
+        if (!$this->repo->referencesExist($dto->planId, $dto->projectId, $dto->activityId, $dto->expenseTypeId)) {
+            return ['ok' => false, 'error' => 'reference_not_found'];
+        }
 
         Database::beginTransaction();
         try {
@@ -113,6 +116,9 @@ final class CommitmentService
         }
         if (!$this->repo->organizationExists($dto->organizationId)) {
             return ['ok' => false, 'error' => 'organization_not_found'];
+        }
+        if (!$this->repo->referencesExist($dto->planId, $dto->projectId, $dto->activityId, $dto->expenseTypeId)) {
+            return ['ok' => false, 'error' => 'reference_not_found'];
         }
 
         Database::beginTransaction();
