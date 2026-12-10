@@ -10,9 +10,13 @@ interface Props {
   budget: number[]
   disbursed: number[]
   title?: string
+  budgetLabel?: string
+  disbursedLabel?: string
 }
 const props = withDefaults(defineProps<Props>(), {
   title: 'เปรียบเทียบงบจัดสรรกับเบิกจ่าย',
+  budgetLabel: 'งบ/จัดสรร',
+  disbursedLabel: 'เบิกจ่าย',
 })
 
 
@@ -22,7 +26,7 @@ const chartData = computed<ChartData<'bar'>>(() => ({
   labels: props.labels,
   datasets: [
     {
-      label: 'งบ/จัดสรร',
+      label: props.budgetLabel,
       data: props.budget,
       backgroundColor: '#0ea5e9',
       hoverBackgroundColor: '#38bdf8',
@@ -30,7 +34,7 @@ const chartData = computed<ChartData<'bar'>>(() => ({
       maxBarThickness: 38,
     },
     {
-      label: 'เบิกจ่าย',
+      label: props.disbursedLabel,
       data: props.disbursed,
       backgroundColor: '#10b981',
       hoverBackgroundColor: '#34d399',

@@ -111,6 +111,25 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/pages/PlanVsActualPage.vue'),
         meta: { title: 'แผนงบประมาณเทียบผลเบิกจ่าย', permission: 'report.view' },
       },
+      // PR 3D budget-document pages (report.view — RBAC org scope server-side)
+      {
+        path: 'quarterly-plans',
+        name: 'quarterly-plans',
+        component: () => import('@/pages/QuarterlyPlanPage.vue'),
+        meta: { title: 'แผนการใช้จ่ายรายไตรมาส', permission: 'report.view' },
+      },
+      {
+        path: 'commitments',
+        name: 'commitments',
+        component: () => import('@/pages/CommitmentsPage.vue'),
+        meta: { title: 'รายการผูกพันข้ามปี', permission: 'report.view' },
+      },
+      {
+        path: 'mtef',
+        name: 'mtef',
+        component: () => import('@/pages/MtefOverviewPage.vue'),
+        meta: { title: 'ประมาณการรายจ่ายล่วงหน้า (MTEF)', permission: 'report.view' },
+      },
       // KPI dashboard (kpi.view — multi-owner org scope enforced by KpiService)
       {
         path: 'kpi',
