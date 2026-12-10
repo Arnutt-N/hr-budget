@@ -169,9 +169,10 @@ final class PlanVsActualController
 
         $rowNum = 2;
         foreach ($rows as $r) {
-            // Text columns are written as explicit strings so a leading
-            // '=', '+', '-', '@', tab or CR cannot be evaluated as a formula
-            // when the workbook is opened (CSV/Excel formula injection).
+            // Text cells are explicit strings to block spreadsheet formula
+            // injection (cells starting with =, +, -, @, tab or CR are
+            // evaluated as formulas on open). Ref: OWASP Cheat Sheet
+            // Series, CSV Injection.
             $sheet->setCellValueExplicit('A' . $rowNum, (string) $r['org_name'], DataType::TYPE_STRING);
             $sheet->setCellValueExplicit('B' . $rowNum, (string) $r['plan_name'], DataType::TYPE_STRING);
             $sheet->setCellValueExplicit('C' . $rowNum, (string) $r['plan_activity_code'], DataType::TYPE_STRING);

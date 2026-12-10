@@ -82,7 +82,6 @@ const hasChart = computed(() => quarterRows.value.some((q) => q.plan_amount > 0 
 
 const planRows = computed(() => plansQuery.data.value ?? [])
 
-// ---- dialog ---------------------------------------------------------------
 
 interface PlanForm {
   fiscal_year: number

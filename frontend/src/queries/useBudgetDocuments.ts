@@ -32,7 +32,6 @@ function invalidateAll(qc: ReturnType<typeof useQueryClient>): void {
   void qc.invalidateQueries({ queryKey: QUERY_KEY })
 }
 
-// ---- quarterly plans ------------------------------------------------------
 
 export function useQuarterlyPlans(
   fiscalYear: Ref<number>,
@@ -118,7 +117,6 @@ export function useDeleteQuarterlyPlan() {
   })
 }
 
-// ---- commitments ----------------------------------------------------------
 
 export function useCommitments(filters: Ref<CommitmentFilters>) {
   return useQuery({
@@ -203,7 +201,6 @@ export function useDeleteCommitment() {
   })
 }
 
-// ---- MTEF + outside-budget funds -----------------------------------------
 
 export function useMtefSummary(baseFiscalYear: Ref<number>, orgId: Ref<number | null>) {
   return useQuery({
@@ -246,7 +243,6 @@ export function useNonBudgetaryFunds(
   })
 }
 
-// ---- strategic linkage + expenditure nature ------------------------------
 
 export function useStrategicLinks(
   fiscalYear: Ref<number>,

@@ -21,7 +21,6 @@ export type FundMetric =
   | 'co_funding'
 export type StrategicNodeType = 'national_strategy' | 'master_plan' | 'allocation_strategy'
 
-// ---- quarterly plans ------------------------------------------------------
 
 export interface QuarterlyPlan {
   id: number
@@ -88,7 +87,6 @@ export interface QuarterlyVsActual {
   totals: QuarterlyVsActualTotals
 }
 
-// ---- commitments ----------------------------------------------------------
 
 export interface CommitmentSchedule {
   id: number
@@ -175,7 +173,6 @@ export interface CommitmentSummary {
   rows: CommitmentSummaryRow[]
 }
 
-// ---- MTEF + outside-budget funds -----------------------------------------
 
 export interface MtefRow {
   target_fiscal_year: number
@@ -221,7 +218,6 @@ export interface FundPlanList {
   rows: FundPlan[]
 }
 
-// ---- strategic linkage ----------------------------------------------------
 
 export interface StrategicNode {
   id: number
@@ -259,7 +255,6 @@ export interface StrategicLinks {
   links: StrategicLink[]
 }
 
-// ---- expenditure nature ---------------------------------------------------
 
 export interface ExpenditureNatureRow {
   expenditure_nature: 'recurring' | 'capital'

@@ -334,7 +334,6 @@ function fiscalOrgQuery(params: FiscalOrgParams, yearKey = 'fiscal_year'): URLSe
   return search
 }
 
-// ---- quarterly plans ------------------------------------------------------
 
 export async function fetchQuarterlyPlans(
   filters: QuarterlyPlanFilters,
@@ -381,7 +380,6 @@ export async function fetchQuarterlyVsActual(
     : (res as unknown as ApiResponse<QuarterlyVsActual>)
 }
 
-// ---- commitments ----------------------------------------------------------
 
 export async function fetchCommitments(
   filters: CommitmentFilters,
@@ -437,7 +435,6 @@ export async function fetchCommitmentSummary(
     : (res as unknown as ApiResponse<CommitmentSummary>)
 }
 
-// ---- MTEF + outside-budget funds -----------------------------------------
 
 export async function fetchMtefSummary(
   baseFiscalYear: number,
@@ -471,7 +468,6 @@ export async function fetchNonBudgetaryFunds(
     : (res as unknown as ApiResponse<FundPlanList>)
 }
 
-// ---- strategic linkage + expenditure nature ------------------------------
 
 export async function fetchStrategicLinks(
   fiscalYear: number,

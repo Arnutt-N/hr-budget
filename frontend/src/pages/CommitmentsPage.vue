@@ -130,7 +130,6 @@ function locationText(row: Commitment): string {
   return parts.join(' · ') || '-'
 }
 
-// ---- dialog ---------------------------------------------------------------
 
 interface CommitmentForm {
   fiscal_year: number
