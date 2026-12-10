@@ -70,6 +70,12 @@ final class KpiService
     /** @param array<string,mixed> $user @return array{ok:bool,id?:int,error?:string} */
     public function createDefinition(array $user, CreateKpiDefinitionDto $dto): array
     {
+        // Definitions are global catalog objects (no owner org). A scoped
+        // kpi.manage grant must not create ministry-wide definitions; only a
+        // full-scope caller (super admin / hasAll) may.
+        if ($this->visibleOrgIds($user, 'kpi.manage') !== null) {
+            return ['ok' => false, 'error' => 'forbidden'];
+        }
         if (!$this->repo->sourceExists($dto->kpiSourceId)) {
             return ['ok' => false, 'error' => 'source_not_found'];
         }
@@ -92,6 +98,9 @@ final class KpiService
         if ($this->repo->findDefinition($id) === null) {
             return ['ok' => false, 'error' => 'not_found'];
         }
+        if ($this->visibleOrgIds($user, 'kpi.manage') !== null) {
+            return ['ok' => false, 'error' => 'forbidden'];
+        }
         if (!$this->repo->sourceExists($dto->kpiSourceId)) {
             return ['ok' => false, 'error' => 'source_not_found'];
         }
@@ -109,6 +118,9 @@ final class KpiService
     {
         if ($this->repo->findDefinition($id) === null) {
             return ['ok' => false, 'error' => 'not_found'];
+        }
+        if ($this->visibleOrgIds($user, 'kpi.manage') !== null) {
+            return ['ok' => false, 'error' => 'forbidden'];
         }
         $this->repo->softDeleteDefinition($id, $this->actorId($user));
 
@@ -280,7 +292,13 @@ final class KpiService
         if ($target === null) {
             return ['ok' => false, 'error' => 'not_found'];
         }
-        if (!$this->repo->isTargetVisible($dto->kpiTargetId, $this->visibleOrgIds($user, 'kpi.record_actual'))) {
+        $recordScope = $this->visibleOrgIds($user, 'kpi.record_actual');
+        if (!$this->repo->isTargetVisible($dto->kpiTargetId, $recordScope)) {
+            return ['ok' => false, 'error' => 'forbidden'];
+        }
+        // Global targets are visible to every kpi.view holder, so visibility
+        // alone cannot authorize mutation (same rule as updateTarget).
+        if ($recordScope !== null && !$this->repo->targetHasOwnerRows($dto->kpiTargetId)) {
             return ['ok' => false, 'error' => 'forbidden'];
         }
 
@@ -334,6 +352,9 @@ final class KpiService
         }
         $visibleOrgIds = $this->visibleOrgIds($user, 'kpi.manage');
         if (!$this->repo->isTargetVisible((int) $actual['kpi_target_id'], $visibleOrgIds)) {
+            return ['ok' => false, 'error' => 'forbidden'];
+        }
+        if ($visibleOrgIds !== null && !$this->repo->targetHasOwnerRows((int) $actual['kpi_target_id'])) {
             return ['ok' => false, 'error' => 'forbidden'];
         }
 
