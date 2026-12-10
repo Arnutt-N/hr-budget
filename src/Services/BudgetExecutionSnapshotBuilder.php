@@ -47,6 +47,7 @@ final class BudgetExecutionSnapshotBuilder
         $names = $this->repo->snapshotDisplayNames(
             array_map(static fn (array $r): int => (int) ($r['organization_id'] ?? 0), $latest),
             array_map(static fn (array $r): int => (int) ($r['activity_id'] ?? 0), $latest),
+            array_map(static fn (array $r): int => (int) ($r['project_id'] ?? 0), $latest),
         );
 
         $aggregated = [];

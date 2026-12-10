@@ -83,6 +83,13 @@ final class BudgetExecutionService
         // a year with just org_total rows keeps the tracking path rather than
         // inventing an org-level report the SPA does not render.
         $useSnapshots = $this->snapshots->shouldUseSnapshots($fiscalYear, $orgIds, $source, 'activity_item');
+        if (!$useSnapshots && $asOfDate !== null && $source !== 'tracking') {
+            // F6: an explicit as_of_date pins the source to snapshots. Before
+            // the first snapshot in scope the builder returns no rows, so the
+            // report stays data_source=snapshot with as_of_date=null instead
+            // of silently falling back to tracking flows the caller excluded.
+            $useSnapshots = $this->snapshotRepo->latestDate($fiscalYear, $orgIds, null, 'activity_item') !== null;
+        }
 
         $rows = $useSnapshots
             ? $this->snapshotBuilder->breakdownRows($fiscalYear, $orgId, AccessScopeResolver::idsFilter($orgIds), $asOfDate)

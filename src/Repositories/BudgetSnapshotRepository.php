@@ -130,7 +130,7 @@ class BudgetSnapshotRepository
         [$scopeSql, $scopeParams] = AccessScopeResolver::appendFilter($orgIds);
         $rows = Database::query(
             "SELECT DISTINCT snapshot_date FROM budget_monthly_snapshots
-             WHERE fiscal_year = ? AND snapshot_scope = ?{$scopeSql}
+             WHERE fiscal_year = ? AND snapshot_scope = ?" . $this->readableGrainSql($scope) . "{$scopeSql}
              ORDER BY snapshot_date",
             array_merge([$fiscalYear, $scope], $scopeParams)
         );

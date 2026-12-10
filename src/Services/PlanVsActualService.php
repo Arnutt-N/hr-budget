@@ -176,7 +176,13 @@ final class PlanVsActualService
 
         $rows = $this->decorateRows(array_values($merged));
 
-        if ($actualRows === []) {
+        if ($actualRows === [] && $planId !== null) {
+            // F7: a plan-filtered hierarchy cannot claim org-wide totals;
+            // its summary is the filtered rows with zero actuals.
+            $asOf = $this->snapshotRepo->latestDate($fiscalYear, $snapshotOrgIds, $asOfDate, 'org_total');
+            $summary = $this->summaryFromRows($rows);
+            $dataSource = $asOf !== null ? 'snapshot' : 'none';
+        } elseif ($actualRows === []) {
             $orgSummary = $this->snapshotRepo->latestOrgSummary($fiscalYear, $snapshotOrgIds, $asOfDate);
             $asOf = $orgSummary['as_of_date'] ?? null;
             $dataSource = $asOf !== null ? 'snapshot' : 'none';

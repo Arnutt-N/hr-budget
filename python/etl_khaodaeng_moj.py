@@ -401,7 +401,9 @@ def build_rows(
                                 "budget_source": source,
                                 "projection_type": ptype,
                                 "amount": f"{amount_million * 1_000_000:.2f}",
-                                "grain_key": f"{year}|{target}|{code}|-1|-1|-1|{source}|{ptype}",
+                                "grain_key": f"{year}|{target}|-1|-1|-1|-1|{source}|{ptype}",  # F12: org segment
+                                # is -1 (unmapped) until the loader resolves organization_code;
+                                # rebuild with MtefRepository::grainKey() at insert time.
                             }
                         )
 
