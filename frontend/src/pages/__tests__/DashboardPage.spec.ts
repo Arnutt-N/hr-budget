@@ -73,6 +73,12 @@ vi.mock('@/queries/useBudgetDocuments', () => ({
 
 vi.mock('@/queries/useFiscalYears', () => ({
   useSelectedFiscalYear: () => ({ current: ref(2568), selected: ref(2568) }),
+  useSelectedFiscalYearReady: () => ({
+    current: ref(2568),
+    selected: ref(2568),
+    ready: ref(true),
+    year: ref(2568),
+  }),
 }))
 vi.mock('@/queries/useOrganizations', () => ({
   useOrganizationList: () => ({ data: ref([]) }),
@@ -110,7 +116,7 @@ describe('DashboardPage', () => {
   it('explains why unclassified expenditure does not appear in the monthly chart', () => {
     const wrapper = mountPage()
     expect(wrapper.text()).toContain('2 รายการที่ไม่ระบุเดือนหรือระบุเดือนไม่ถูกต้อง')
-    expect(wrapper.text()).toContain('30.00 บาท จึงไม่แสดงในกราฟ')
+    expect(wrapper.text()).toContain('30.00 จึงไม่แสดงในกราฟ')
   })
 
   it('shows the snapshot badge and source label', () => {

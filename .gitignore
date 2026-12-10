@@ -207,3 +207,11 @@ scripts/verify_responsive.mjs
 scripts/verify_rtl.mjs
 scripts/verify_states.mjs
 scripts/verify_target_size.mjs
+
+# H6/L8/L9: real MoJ report scans + legacy webroot scripts stay local-only
+examples/references/
+examples/phase3_sync_logic.php
+examples/show_form_example.php
+examples/tracking_form_enhanced.php
+__pycache__/
+*.pyc

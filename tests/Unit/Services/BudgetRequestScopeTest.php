@@ -86,24 +86,10 @@ class BudgetRequestScopeTest extends BudgetRequestScopeTestCase
     }
 
     /** @test */
-    public function create_rejects_org_outside_callers_scope(): void
+    public function create_requires_request_create_permission(): void
     {
-        $allowed = $this->makeOrg(null, 0);
-        $outside = $this->makeOrg(null, 0);
-        $user = $this->makeUser('viewer');
-        $this->grant($user['id'], 'viewer', 'organization', $allowed);
-        $dto = new CreateBudgetRequestDto('Test', 2569, $outside, [
-            new BudgetRequestItemDto('Item', '1', '100'),
-        ]);
-
-        $id = $this->service->create($user['id'], $dto);
-
-        $this->assertNull($id);
-    }
-
-    /** @test */
-    public function create_allows_org_within_callers_scope(): void
-    {
+        // H3: a read-only viewer grant (no request.create) must not create
+        // requests even inside their own org subtree.
         $allowed = $this->makeOrg(null, 0);
         $user = $this->makeUser('viewer');
         $this->grant($user['id'], 'viewer', 'organization', $allowed);
@@ -111,7 +97,36 @@ class BudgetRequestScopeTest extends BudgetRequestScopeTestCase
             new BudgetRequestItemDto('Item', '1', '100'),
         ]);
 
-        $id = $this->service->create($user['id'], $dto);
+        $this->expectException(\App\Services\WriteDeniedException::class);
+        $this->service->create($user['id'], $dto, $user['role']);
+    }
+
+    /** @test */
+    public function create_rejects_org_outside_callers_scope(): void
+    {
+        $allowed = $this->makeOrg(null, 0);
+        $outside = $this->makeOrg(null, 0);
+        $user = $this->makeUser('viewer');
+        $this->grant($user['id'], 'org_admin', 'organization', $allowed);
+        $dto = new CreateBudgetRequestDto('Test', 2569, $outside, [
+            new BudgetRequestItemDto('Item', '1', '100'),
+        ]);
+
+        $this->expectException(\App\Services\WriteDeniedException::class);
+        $this->service->create($user['id'], $dto, $user['role']);
+    }
+
+    /** @test */
+    public function create_allows_org_within_callers_scope(): void
+    {
+        $allowed = $this->makeOrg(null, 0);
+        $user = $this->makeUser('viewer');
+        $this->grant($user['id'], 'org_admin', 'organization', $allowed);
+        $dto = new CreateBudgetRequestDto('Test', 2569, $allowed, [
+            new BudgetRequestItemDto('Item', '1', '100'),
+        ]);
+
+        $id = $this->service->create($user['id'], $dto, $user['role']);
 
         $this->assertNotNull($id);
     }
@@ -122,7 +137,7 @@ class BudgetRequestScopeTest extends BudgetRequestScopeTestCase
         $allowed = $this->makeOrg(null, 0);
         $outside = $this->makeOrg(null, 0);
         $user = $this->makeUser('viewer');
-        $this->grant($user['id'], 'viewer', 'organization', $allowed);
+        $this->grant($user['id'], 'org_admin', 'organization', $allowed);
         $req = $this->makeRequest($allowed, $user['id'], 'draft');
         $dto = new UpdateBudgetRequestDto(orgId: $outside);
 

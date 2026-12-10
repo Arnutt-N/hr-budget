@@ -73,8 +73,8 @@ final class FiscalCodeReportServiceTest extends TestCase
                 (12, 11, 'DIV', 'กองหนึ่ง'), (13, 12, 'SEC', 'ฝ่ายหนึ่ง'),
                 (20, 10, 'DEP2', 'กรมสอง');
              INSERT INTO roles (id, code, name_th, is_active) VALUES (1, 'viewer', 'ผู้ดูแล', 1);
-             INSERT INTO permissions (id, code) VALUES (1, 'fiscal_code_report.view');
-             INSERT INTO role_permissions (role_id, permission_id) VALUES (1, 1);
+             INSERT INTO permissions (id, code) VALUES (1, 'fiscal_code_report.view'), (2, 'budget.view');
+             INSERT INTO role_permissions (role_id, permission_id) VALUES (1, 1), (1, 2);
              INSERT INTO user_access_grants (id, user_id, role_id, scope_type, scope_ref_id, is_active) VALUES
                 (1, 7, 1, 'organization', 11, 1);"
         );

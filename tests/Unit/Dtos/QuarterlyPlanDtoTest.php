@@ -51,6 +51,16 @@ final class QuarterlyPlanDtoTest extends TestCase
         self::assertArrayHasKey('total_amount', $errors);
     }
 
+    public function testOversizedAndScientificAmountsAreRejected(): void
+    {
+        // DECIMAL(15,2): at most 13 integer digits, no scientific notation.
+        $errors = $this->valid(['q1Amount' => str_repeat('9', 14), 'q2Amount' => '1e30'])->validate();
+
+        self::assertArrayHasKey('q1_amount', $errors);
+        self::assertArrayHasKey('q2_amount', $errors);
+        self::assertArrayHasKey('total_amount', $this->valid(['totalAmount' => str_repeat('9', 14)])->validate());
+    }
+
     public function testNegativeAndOverPreciseAmountsAreRejected(): void
     {
         $errors = $this->valid(['q1Amount' => '-5', 'q2Amount' => '1.234'])->validate();

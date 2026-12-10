@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
-import { computed, toValue, type MaybeRef } from 'vue'
+import { computed, toValue, type MaybeRef, type Ref } from 'vue'
 import type { CreateOrganization, UpdateOrganization } from '@/types/organization'
 import {
   fetchOrganizations,
@@ -13,11 +13,12 @@ import { fetchAllPages } from '@/lib/fetchAllPages'
 const QUERY_KEY = ['organizations'] as const
 const ORGANIZATION_PAGE_SIZE = 100
 
-export function useOrganizationList() {
+export function useOrganizationList(enabled?: Ref<boolean>) {
   return useQuery({
     queryKey: QUERY_KEY,
     queryFn: async () => fetchAllPages(async (page) => fetchOrganizations(page, ORGANIZATION_PAGE_SIZE)),
     staleTime: 5 * 60 * 1000,
+    ...(enabled ? { enabled } : {}),
   })
 }
 

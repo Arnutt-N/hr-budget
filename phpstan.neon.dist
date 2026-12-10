@@ -2,5 +2,11 @@ parameters:
     level: 3
     paths:
         - src
+        - routes
+        - scripts/apply_migrations.php
+        - scripts/check_migration_contract.php
     # src/Core/Http was previously excluded wholesale; it is now analysed like
     # the rest of src/ (new errors gate pushes instead of hiding).
+    # routes/ + the two live runner scripts joined in the 2026-12-11 audit
+    # remediation; the rest of scripts/ is one-off scratchpad code with
+    # pre-existing errors and stays out until cleaned per-file.

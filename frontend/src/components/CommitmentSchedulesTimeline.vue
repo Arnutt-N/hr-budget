@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, toRef } from 'vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import { useCommitmentDetail } from '@/queries/useBudgetDocuments'
 import { numberFormats } from '@/lib/chart'
@@ -7,7 +7,7 @@ import type { ScheduleType } from '@/types/budget-document'
 
 const props = defineProps<{ commitmentId: number }>()
 
-const { data, isLoading, isError, error } = useCommitmentDetail(props.commitmentId)
+const { data, isLoading, isError, error } = useCommitmentDetail(toRef(props, 'commitmentId'))
 const { bahtPlain: num } = numberFormats
 
 const scheduleLabel: Record<ScheduleType, string> = {

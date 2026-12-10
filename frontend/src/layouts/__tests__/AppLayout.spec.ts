@@ -40,6 +40,10 @@ vi.mock('@/queries/useFiscalYears', () => ({
   useCurrentFiscalYear: () => ref(2570),
 }))
 
+vi.mock('@/queries/useVault', () => ({
+  useVaultCapabilities: () => ({ data: ref({ read: true, write: true }) }),
+}))
+
 describe('AppLayout RBAC sidebar gating', () => {
   beforeEach(() => {
     mockUser = { id: 1, role: 'admin', name: 'Super Admin' }

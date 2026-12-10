@@ -12,6 +12,12 @@ function cumulative(values: number[]): number[] {
 
 vi.mock('@/queries/useFiscalYears', () => ({
   useSelectedFiscalYear: () => ({ current: ref(2569), selected: ref(2569) }),
+  useSelectedFiscalYearReady: () => ({
+    current: ref(2569),
+    selected: ref(2569),
+    ready: ref(true),
+    year: ref(2569),
+  }),
 }))
 vi.mock('@/queries/useBudgetExecution', () => ({
   useExecutionYears: () => ({ data: ref([]) }),

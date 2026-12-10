@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { Plus, ShieldAlert } from '@lucide/vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
@@ -23,7 +23,7 @@ import ListEmptyState from '@/components/ListEmptyState.vue'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
 import { useMyPermissions } from '@/queries/usePermissions'
 import { useOrganizationList } from '@/queries/useOrganizations'
-import { useSelectedFiscalYear } from '@/queries/useFiscalYears'
+import { useSelectedFiscalYear, useFiscalYearOptions } from '@/queries/useFiscalYears'
 import {
   useCreateKpiDefinition,
   useCreateKpiTarget,
@@ -46,11 +46,21 @@ import type {
 } from '@/types/kpi'
 
 const { selected: selectedYear } = useSelectedFiscalYear()
+const yearOptions = useFiscalYearOptions()
 const { data: permissions } = useMyPermissions()
 const canManage = computed(
   () =>
     permissions.value?.is_super_admin === true ||
     (permissions.value?.permissions.includes('kpi.manage') ?? false),
+)
+// Backend rejects definition create/update/delete for org-scoped kpi.manage
+// holders (KpiService requires a full-scope caller), so gate those buttons
+// on full scope only.
+const canManageDefinitions = computed(
+  () =>
+    permissions.value?.is_super_admin === true ||
+    (permissions.value?.has_all_orgs === true &&
+      (permissions.value?.permissions.includes('kpi.manage') ?? false)),
 )
 
 const activeTab = ref<'definitions' | 'targets'>('definitions')
@@ -69,6 +79,20 @@ function orgName(id: number | null): string {
   return organizations.value?.find((o) => o.id === id)?.name_th ?? `#${id}`
 }
 
+/**
+ * List endpoint (KpiService::targets) does not attach owners — only the
+ * detail/dashboard payloads carry `owners`. Fall back to the legacy single
+ * owner when present so multi-owner rows do not render a blank dash.
+ */
+function targetOwnersText(target: KpiTarget): string {
+  if (target.owners && target.owners.length > 0) {
+    return target.owners
+      .map((owner) => owner.org_name || orgName(owner.organization_id))
+      .join(', ')
+  }
+  return orgName(target.organization_id)
+}
+
 const levelOptions: { label: string; value: KpiLevel }[] = [
   { label: 'เป้าหมายกระทรวง', value: 'ministry_goal' },
   { label: 'เป้าหมายหน่วยงาน', value: 'agency_goal' },
@@ -79,10 +103,23 @@ const categoryOptions: { label: string; value: KpiIndicatorCategory }[] = [
   { label: 'เชิงปริมาณ', value: 'quantity' },
   { label: 'เชิงคุณภาพ', value: 'quality' },
 ]
-const metricOptions = [
-  'disbursement_pct', 'approval_count', 'processing_time', 'project_count',
-  'activity_completed', 'percentage', 'amount', 'count', 'days', 'ratio', 'custom',
-].map((value) => ({ label: value, value }))
+const metricLabels: Record<string, string> = {
+  disbursement_pct: 'ร้อยละการเบิกจ่าย',
+  approval_count: 'จำนวนคำขอที่อนุมัติ',
+  processing_time: 'เวลาดำเนินการ',
+  project_count: 'จำนวนผลผลิต/โครงการ',
+  activity_completed: 'จำนวนกิจกรรมที่เสร็จสิ้น',
+  percentage: 'ร้อยละ',
+  amount: 'จำนวนเงิน',
+  count: 'จำนวน',
+  days: 'จำนวนวัน',
+  ratio: 'สัดส่วน',
+  custom: 'กำหนดเอง',
+}
+const metricOptions = Object.keys(metricLabels).map((value) => ({
+  label: metricLabels[value],
+  value,
+}))
 const periodOptions: { label: string; value: KpiPeriodType }[] = [
   { label: 'รายปี', value: 'yearly' },
   { label: 'รายไตรมาส', value: 'quarterly' },
@@ -91,6 +128,7 @@ const periodOptions: { label: string; value: KpiPeriodType }[] = [
 ]
 const quarterOptions = [1, 2, 3, 4].map((value) => ({ label: `ไตรมาส ${value}`, value }))
 const monthOptions = Array.from({ length: 12 }, (_, index) => ({ label: `เดือน ${index + 1}`, value: index + 1 }))
+const weekOptions = Array.from({ length: 52 }, (_, index) => ({ label: `สัปดาห์ ${index + 1}`, value: index + 1 }))
 const ownershipOptions: { label: string; value: KpiOwnershipRole }[] = [
   { label: 'หน่วยงานหลัก', value: 'lead' },
   { label: 'หน่วยงานร่วม', value: 'co_owner' },
@@ -251,8 +289,16 @@ const definitionOptions = computed(() =>
 const periodValueOptions = computed(() => {
   if (targetForm.period_type === 'quarterly') return quarterOptions
   if (targetForm.period_type === 'monthly') return monthOptions
+  if (targetForm.period_type === 'weekly') return weekOptions
   return []
 })
+
+watch(
+  () => targetForm.period_type,
+  () => {
+    targetForm.period_value = null
+  },
+)
 
 function syncOwnerRows(): void {
   const existing = new Map(ownerRows.value.map((row) => [row.organization_id, row]))
@@ -322,12 +368,12 @@ function openTargetEdit(target: KpiTarget): void {
 
 /** List rows omit owners; fetch the detail before opening the edit dialog. */
 async function editTarget(target: KpiTarget): Promise<void> {
-  targetError.value = ''
+  targetListError.value = ''
   try {
     const res = await fetchKpiTarget(target.id)
     openTargetEdit(res.data ?? target)
   } catch (error) {
-    targetError.value = error instanceof Error ? error.message : 'โหลดรายละเอียดเป้าหมายไม่สำเร็จ'
+    targetListError.value = error instanceof Error ? error.message : 'โหลดรายละเอียดเป้าหมายไม่สำเร็จ'
   }
 }
 
@@ -336,6 +382,12 @@ function validateTarget(): string {
   if (targetForm.target_value === null || targetForm.target_value < 0) return 'กรุณาระบุค่าเป้าหมาย'
   if (targetForm.period_type === 'quarterly' && targetForm.period_value === null) return 'กรุณาเลือกไตรมาส'
   if (targetForm.period_type === 'monthly' && targetForm.period_value === null) return 'กรุณาเลือกเดือน'
+  if (
+    targetForm.period_type === 'weekly' &&
+    (targetForm.period_value === null || targetForm.period_value < 1 || targetForm.period_value > 52)
+  ) {
+    return 'กรุณาเลือกสัปดาห์ (1 ถึง 52)'
+  }
   if (targetForm.period_type === 'weekly' && (targetForm.period_start_date === '' || targetForm.period_end_date === '')) {
     return 'กรุณาระบุช่วงวันที่สำหรับเป้าหมายรายสัปดาห์'
   }
@@ -396,7 +448,16 @@ function toastError(error: unknown, fallback: string): void {
 
 <template>
   <div class="space-y-6">
-    <PageHeader title="จัดการตัวชี้วัด (KPI)" subtitle="นิยามตัวชี้วัด เป้าหมาย และหน่วยงานผู้รับผิดชอบ" />
+    <PageHeader title="จัดการตัวชี้วัด (KPI)" subtitle="นิยามตัวชี้วัด เป้าหมาย และหน่วยงานผู้รับผิดชอบ">
+      <Select
+        v-model="selectedYear"
+        :options="yearOptions"
+        option-label="label"
+        option-value="value"
+        aria-label="เลือกปีงบประมาณ"
+        class="w-40"
+      />
+    </PageHeader>
 
     <div
       v-if="!canManage"
@@ -431,7 +492,7 @@ function toastError(error: unknown, fallback: string): void {
                   />
                 </FormField>
               </div>
-              <Button label="เพิ่มนิยาม" @click="openDefinitionCreate">
+              <Button v-if="canManageDefinitions" label="เพิ่มนิยาม" @click="openDefinitionCreate">
                 <template #icon><Plus aria-hidden="true" class="h-4 w-4" /></template>
               </Button>
             </div>
@@ -457,7 +518,7 @@ function toastError(error: unknown, fallback: string): void {
               <Column field="fiscal_year" header="ปีงบ" />
               <Column header="">
                 <template #body="{ data }">
-                  <div class="flex justify-end gap-2">
+                  <div v-if="canManageDefinitions" class="flex justify-end gap-2">
                     <Button label="แก้ไข" text size="small" @click="openDefinitionEdit(data)" />
                     <Button label="ลบ" text severity="danger" size="small" @click="removeDefinition(data)" />
                   </div>
@@ -499,7 +560,7 @@ function toastError(error: unknown, fallback: string): void {
                 <template #body="{ data }">{{ num.format(data.target_value) }} {{ data.unit }}</template>
               </Column>
               <Column header="หน่วยงาน">
-                <template #body="{ data }">{{ orgName(data.organization_id) }}</template>
+                <template #body="{ data }">{{ targetOwnersText(data) }}</template>
               </Column>
               <Column header="">
                 <template #body="{ data }">
@@ -520,30 +581,30 @@ function toastError(error: unknown, fallback: string): void {
       <div class="space-y-3">
         <Message v-if="defError" severity="error" :closable="false">{{ defError }}</Message>
         <FormField id="def-source" label="แหล่งข้อมูล" labelled-by>
-          <Select id="def-source" v-model="defForm.kpi_source_id" :options="sourceOptions" option-label="label" option-value="value" />
+          <Select aria-labelledby="def-source-label" v-model="defForm.kpi_source_id" :options="sourceOptions" option-label="label" option-value="value" />
         </FormField>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <FormField id="def-code" label="รหัส">
             <InputText id="def-code" v-model="defForm.code" maxlength="50" />
           </FormField>
           <FormField id="def-year" label="ปีงบประมาณ">
-            <InputNumber id="def-year" v-model="defForm.fiscal_year" :use-grouping="false" :min="2500" :max="2600" />
+            <InputNumber input-id="def-year" v-model="defForm.fiscal_year" :use-grouping="false" :min="2500" :max="2600" />
           </FormField>
         </div>
         <FormField id="def-name" label="ชื่อตัวชี้วัด">
           <InputText id="def-name" v-model="defForm.name_th" maxlength="500" />
         </FormField>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <FormField id="def-level" label="ระดับตัวชี้วัด">
-            <Select id="def-level" v-model="defForm.kpi_level" :options="levelOptions" option-label="label" option-value="value" />
+          <FormField id="def-level" label="ระดับตัวชี้วัด" labelled-by>
+            <Select aria-labelledby="def-level-label" v-model="defForm.kpi_level" :options="levelOptions" option-label="label" option-value="value" />
           </FormField>
-          <FormField id="def-category" label="ประเภทตัวชี้วัด">
-            <Select id="def-category" v-model="defForm.indicator_category" :options="categoryOptions" option-label="label" option-value="value" />
+          <FormField id="def-category" label="ประเภทตัวชี้วัด" labelled-by>
+            <Select aria-labelledby="def-category-label" v-model="defForm.indicator_category" :options="categoryOptions" option-label="label" option-value="value" />
           </FormField>
         </div>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <FormField id="def-metric" label="ประเภทค่า">
-            <Select id="def-metric" v-model="defForm.metric_type" :options="metricOptions" option-label="label" option-value="value" />
+          <FormField id="def-metric" label="ประเภทค่า" labelled-by>
+            <Select aria-labelledby="def-metric-label" v-model="defForm.metric_type" :options="metricOptions" option-label="label" option-value="value" />
           </FormField>
           <FormField id="def-unit" label="หน่วยนับ">
             <InputText id="def-unit" v-model="defForm.unit" maxlength="50" />
@@ -570,21 +631,21 @@ function toastError(error: unknown, fallback: string): void {
         <Message v-if="targetError" severity="error" :closable="false">{{ targetError }}</Message>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <FormField id="target-definition" label="ตัวชี้วัด" labelled-by>
-            <Select id="target-definition" v-model="targetForm.kpi_definition_id" :options="definitionOptions" option-label="label" option-value="value" filter />
+            <Select aria-labelledby="target-definition-label" v-model="targetForm.kpi_definition_id" :options="definitionOptions" option-label="label" option-value="value" filter />
           </FormField>
           <FormField id="target-year" label="ปีงบประมาณ">
-            <InputNumber id="target-year" v-model="targetForm.fiscal_year" :use-grouping="false" :min="2500" :max="2600" />
+            <InputNumber input-id="target-year" v-model="targetForm.fiscal_year" :use-grouping="false" :min="2500" :max="2600" />
           </FormField>
         </div>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <FormField id="target-period" label="ประเภทงวด" labelled-by>
-            <Select id="target-period" v-model="targetForm.period_type" :options="periodOptions" option-label="label" option-value="value" />
+            <Select aria-labelledby="target-period-label" v-model="targetForm.period_type" :options="periodOptions" option-label="label" option-value="value" />
           </FormField>
           <FormField v-if="periodValueOptions.length > 0" id="target-period-value" label="งวด" labelled-by>
-            <Select id="target-period-value" v-model="targetForm.period_value" :options="periodValueOptions" option-label="label" option-value="value" />
+            <Select aria-labelledby="target-period-value-label" v-model="targetForm.period_value" :options="periodValueOptions" option-label="label" option-value="value" />
           </FormField>
           <FormField id="target-value" label="ค่าเป้าหมาย">
-            <InputNumber id="target-value" v-model="targetForm.target_value" :min="0" :min-fraction-digits="0" :max-fraction-digits="2" />
+            <InputNumber input-id="target-value" v-model="targetForm.target_value" :min="0" :min-fraction-digits="0" :max-fraction-digits="2" />
           </FormField>
         </div>
         <div v-if="targetForm.period_type === 'weekly'" class="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -597,21 +658,21 @@ function toastError(error: unknown, fallback: string): void {
         </div>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <FormField id="target-warning" label="ขีดเตือน">
-            <InputNumber id="target-warning" v-model="targetForm.threshold_warning" :min="0" :max-fraction-digits="2" />
+            <InputNumber input-id="target-warning" v-model="targetForm.threshold_warning" :min="0" :max-fraction-digits="2" />
           </FormField>
           <FormField id="target-critical" label="ขีดวิกฤต">
-            <InputNumber id="target-critical" v-model="targetForm.threshold_critical" :min="0" :max-fraction-digits="2" />
+            <InputNumber input-id="target-critical" v-model="targetForm.threshold_critical" :min="0" :max-fraction-digits="2" />
           </FormField>
         </div>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <FormField id="target-plan" label="รหัสแผนงาน (ถ้ามี)">
-            <InputNumber id="target-plan" v-model="targetForm.plan_id" :use-grouping="false" :min="1" />
+            <InputNumber input-id="target-plan" v-model="targetForm.plan_id" :use-grouping="false" :min="1" />
           </FormField>
           <FormField id="target-project" label="รหัสโครงการ (ถ้ามี)">
-            <InputNumber id="target-project" v-model="targetForm.project_id" :use-grouping="false" :min="1" />
+            <InputNumber input-id="target-project" v-model="targetForm.project_id" :use-grouping="false" :min="1" />
           </FormField>
           <FormField id="target-activity" label="รหัสกิจกรรม (ถ้ามี)">
-            <InputNumber id="target-activity" v-model="targetForm.activity_id" :use-grouping="false" :min="1" />
+            <InputNumber input-id="target-activity" v-model="targetForm.activity_id" :use-grouping="false" :min="1" />
           </FormField>
         </div>
         <FormField id="target-notes" label="หมายเหตุ">
@@ -620,7 +681,7 @@ function toastError(error: unknown, fallback: string): void {
 
         <FormField id="target-orgs" label="หน่วยงานผู้รับผิดชอบ" labelled-by>
           <MultiSelect
-            id="target-orgs"
+            aria-labelledby="target-orgs-label"
             v-model="selectedOrgIds"
             :options="orgOptions"
             option-label="label"

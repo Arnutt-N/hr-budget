@@ -218,6 +218,38 @@ final class BudgetSnapshotDtoTest extends TestCase
         $this->assertArrayHasKey('rows', ImportBudgetSnapshotDto::fromArray(['rows' => []])->validate());
     }
 
+    public function test_import_rejects_non_positive_or_non_numeric_dimension_ids(): void
+    {
+        foreach (['abc', 0, -3, [1], 1.5] as $bad) {
+            $dto = ImportBudgetSnapshotDto::fromArray(['rows' => [[
+                'organization_id' => 1, 'fiscal_year' => 2568, 'snapshot_date' => '2025-09-30',
+                'snapshot_scope' => 'activity_item', 'plan_id' => $bad,
+            ]]]);
+
+            $this->assertArrayHasKey('rows.0.plan_id', $dto->validate(), 'plan_id=' . var_export($bad, true));
+        }
+    }
+
+    public function test_import_rejects_non_scalar_fields_without_crashing(): void
+    {
+        $dto = ImportBudgetSnapshotDto::fromArray(['rows' => [[
+            'organization_id' => [1],
+            'fiscal_year' => 2568,
+            'snapshot_date' => ['2025-09-30'],
+            'snapshot_scope' => ['org_total'],
+            'allocated_received' => ['100'],
+            'disbursed' => ['x'],
+        ]]]);
+
+        $errors = $dto->validate();
+
+        $this->assertArrayHasKey('rows.0.organization_id', $errors);
+        $this->assertArrayHasKey('rows.0.snapshot_date', $errors);
+        $this->assertArrayHasKey('rows.0.snapshot_scope', $errors);
+        $this->assertArrayHasKey('rows.0.allocated_received', $errors);
+        $this->assertArrayHasKey('rows.0.disbursed', $errors);
+    }
+
     public function test_import_non_array_row_is_reported_not_dropped(): void
     {
         $dto = ImportBudgetSnapshotDto::fromArray(['rows' => ['oops']]);

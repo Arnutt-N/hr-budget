@@ -150,6 +150,46 @@ final class KpiDtoTest extends TestCase
     }
 
     /** @test */
+    public function target_validates_period_dates_for_all_period_types(): void
+    {
+        // Invalid calendar dates must fail even when the dates are optional
+        // for the type (yearly/quarterly/monthly), not only for weekly.
+        $this->assertArrayHasKey('period_start_date', $this->target(['periodStartDate' => '2026-02-30'])->validate());
+        $this->assertArrayHasKey('period_end_date', $this->target([
+            'periodType' => 'quarterly', 'periodValue' => 1, 'periodEndDate' => '2026-13-01',
+        ])->validate());
+        $this->assertArrayHasKey('period_start_date', $this->target([
+            'periodType' => 'monthly', 'periodValue' => 1, 'periodStartDate' => 'bad',
+        ])->validate());
+
+        // start after end is rejected for every type.
+        $errors = $this->target([
+            'periodType' => 'monthly', 'periodValue' => 1,
+            'periodStartDate' => '2026-03-02', 'periodEndDate' => '2026-03-01',
+        ])->validate();
+        $this->assertTrue(isset($errors['period_start_date']) || isset($errors['period_end_date']));
+
+        $errors = $this->target([
+            'periodType' => 'weekly', 'periodValue' => 3,
+            'periodStartDate' => '2026-10-21', 'periodEndDate' => '2026-10-15',
+        ])->validate();
+        $this->assertTrue(isset($errors['period_start_date']) || isset($errors['period_end_date']));
+    }
+
+    /** @test */
+    public function target_rejects_scientific_notation_and_oversized_numbers(): void
+    {
+        // DECIMAL(15,2) allows at most 13 integer digits; 1e30 is_numeric()
+        // but must not reach MySQL (out of range -> 500).
+        $this->assertArrayHasKey('target_value', $this->target(['targetValue' => '1e30'])->validate());
+        $this->assertArrayHasKey('target_value', $this->target(['targetValue' => str_repeat('9', 14)])->validate());
+        $this->assertArrayHasKey('threshold_warning', $this->target(['thresholdWarning' => '1e3'])->validate());
+        $this->assertArrayHasKey('organization_ids', $this->target([
+            'organizations' => [['organization_id' => 1, 'ownership_role' => 'lead', 'sub_target_value' => '1e3', 'sub_target_note' => null]],
+        ])->validate());
+    }
+
+    /** @test */
     public function target_accepts_an_empty_owner_list_for_a_global_target(): void
     {
         // Global targets are allowed only for hasAll callers; that rule lives

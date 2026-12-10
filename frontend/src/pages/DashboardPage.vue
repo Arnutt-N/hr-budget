@@ -9,25 +9,23 @@ import PageHeader from '@/components/PageHeader.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import { useDashboardSummary, useMonthlyChart } from '@/queries/useDashboard'
 import { useExpenditureNature, useQuarterlyVsActual } from '@/queries/useBudgetDocuments'
-import { useSelectedFiscalYear } from '@/queries/useFiscalYears'
+import { useSelectedFiscalYearReady } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
 import { useMyPermissions } from '@/queries/usePermissions'
 import { numberFormats } from '@/lib/chart'
 
-const summaryQuery = useDashboardSummary()
-const chartQuery = useMonthlyChart()
+// Every series on this page reads the same selected year + org (H11).
+const { selected: selectedYear, year: readyYear } = useSelectedFiscalYearReady()
 
-// New org-scoped reports read the DB current fiscal year (the same year the
-// app badge shows); the existing summary/chart endpoints have no org param.
-const { selected: selectedYear } = useSelectedFiscalYear()
-const { data: permissions } = useMyPermissions()
-const { data: organizations } = useOrganizationList()
 const selectedOrg = ref<number | null>(null)
-
+const summaryQuery = useDashboardSummary(readyYear, undefined, selectedOrg)
+const chartQuery = useMonthlyChart(readyYear, undefined, selectedOrg)
+const { data: permissions } = useMyPermissions()
 const canPickOrg = computed(
   () =>
     permissions.value?.is_super_admin === true || permissions.value?.has_all_orgs === true,
 )
+const { data: organizations } = useOrganizationList(canPickOrg)
 const orgOptions = computed(() => [
   { label: 'ทุกหน่วยงาน', value: null },
   ...(organizations.value ?? []).map((o) => ({ label: o.name_th, value: o.id })),
@@ -241,7 +239,7 @@ const chartCaption = computed(() =>
       </p>
       <p v-if="(chartQuery.data.value?.unclassified_count ?? 0) > 0 && (chartQuery.data.value?.unclassified_amount ?? 0) > 0" class="mt-4 text-sm text-amber-300" role="status">
         มี {{ chartQuery.data.value!.unclassified_count }} รายการที่ไม่ระบุเดือนหรือระบุเดือนไม่ถูกต้อง
-        รวม {{ baht.format(chartQuery.data.value!.unclassified_amount) }} บาท จึงไม่แสดงในกราฟ
+        รวม {{ baht.format(chartQuery.data.value!.unclassified_amount) }} จึงไม่แสดงในกราฟ
       </p>
     </section>
   </div>

@@ -414,6 +414,31 @@ class DisbursementServiceTest extends TestCase
     }
 
     /** @test */
+    public function stale_revision_save_rolls_back_its_transaction(): void
+    {
+        // M3: the ConflictException path must roll back the transaction it
+        // opened, otherwise txDepth/PDO stay open for the rest of the request.
+        [$sid, $rid] = $this->seedOwnedSessionAndRecord();
+
+        // Tab A saves first (revision 0 → 1) with no outer transaction.
+        $this->service()->saveRecordItems('admin', self::ADMIN, $rid, new SaveTrackingItemsDto([
+            new TrackingItemDto(15, '100', '0', '0', '0', '0'),
+        ], revision: 0));
+        $this->assertFalse($this->pdo->inTransaction());
+
+        try {
+            $this->service()->saveRecordItems('admin', self::ADMIN, $rid, new SaveTrackingItemsDto([
+                new TrackingItemDto(16, '999', '0', '0', '0', '0'),
+            ], revision: 0));
+            $this->fail('stale save must raise a conflict');
+        } catch (\App\Core\ConflictException) {
+            // expected
+        }
+
+        $this->assertFalse($this->pdo->inTransaction(), 'conflicting save must not leak an open transaction');
+    }
+
+    /** @test */
     public function stale_revision_save_inside_outer_transaction_leaves_outer_committable(): void
     {
         [$sid, $rid] = $this->seedOwnedSessionAndRecord();

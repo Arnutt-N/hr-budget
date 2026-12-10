@@ -39,6 +39,7 @@ import ConfirmDialog from 'primevue/confirmdialog'
 import { useAuthStore } from '@/stores/auth'
 import { useCurrentFiscalYear } from '@/queries/useFiscalYears'
 import { useMyPermissions } from '@/queries/usePermissions'
+import { useVaultCapabilities } from '@/queries/useVault'
 import NotificationBell from '@/components/NotificationBell.vue'
 import { useEscapeClose } from '@/composables/useEscapeClose'
 import { trapTabKey } from '@/lib/focusTrap'
@@ -76,6 +77,12 @@ const canViewKpi = computed(
 const canManageKpi = computed(
   () => isSuperAdmin.value || (myPermissions.value?.permissions.includes('kpi.manage') ?? false),
 )
+// Mirror router guards: vault needs vaultCapabilities.read; requiresAdmin
+// routes check the legacy admin role (is_super_admin covers it via the
+// role === 'admin' branch above).
+const { data: vaultCapabilities } = useVaultCapabilities()
+const canViewVault = computed(() => vaultCapabilities.value?.read === true)
+const canViewAdmin = computed(() => auth.user?.role === 'admin')
 
 // User hydration happens in the router guard (auth.bootstrap), so auth.user
 // is already resolved by the time this layout renders.
@@ -166,7 +173,7 @@ async function onLogout(): Promise<void> {
 
         <RouterLink to="/requests" class="nav-link" :aria-current="isCurrent('/requests') ? 'page' : undefined" @click="sidebarOpen = false">
           <FileText aria-hidden="true" class="h-5 w-5" />
-          <span class="ml-3">คำขอประมาณ</span>
+          <span class="ml-3">คำของบประมาณ</span>
         </RouterLink>
 
         <RouterLink to="/disbursements" class="nav-link" :aria-current="isCurrent('/disbursements') ? 'page' : undefined" @click="sidebarOpen = false">
@@ -224,7 +231,7 @@ async function onLogout(): Promise<void> {
           <span class="ml-3">การแจ้งเตือน</span>
         </RouterLink>
 
-        <RouterLink to="/vault" class="nav-link" :aria-current="isCurrent('/vault') ? 'page' : undefined" @click="sidebarOpen = false">
+        <RouterLink v-if="canViewVault" to="/vault" class="nav-link" :aria-current="isCurrent('/vault') ? 'page' : undefined" @click="sidebarOpen = false">
           <FolderArchive aria-hidden="true" class="h-5 w-5" />
           <span class="ml-3">คลังเอกสาร</span>
         </RouterLink>
@@ -235,7 +242,7 @@ async function onLogout(): Promise<void> {
             จัดการ
           </div>
 
-          <template v-if="isSuperAdmin">
+          <template v-if="canViewAdmin">
           <RouterLink to="/fiscal-years" class="nav-link" :aria-current="isCurrent('/fiscal-years') ? 'page' : undefined" @click="sidebarOpen = false">
             <Calendar aria-hidden="true" class="h-5 w-5" />
             <span class="ml-3">ปีงบประมาณ</span>
@@ -377,8 +384,8 @@ async function onLogout(): Promise<void> {
           <!-- User Info -->
           <div class="flex items-center gap-3">
             <div class="hidden text-right sm:block">
-              <div class="text-sm font-medium text-white">{{ auth.user?.name || 'User' }}</div>
-              <div class="text-xs text-dark-muted">{{ auth.user?.role || 'Viewer' }}</div>
+              <div class="text-sm font-medium text-white">{{ auth.user?.name || 'ผู้ใช้งาน' }}</div>
+              <div class="text-xs text-dark-muted">{{ auth.user?.role || 'ผู้ชม' }}</div>
             </div>
             <div
               class="flex h-10 w-10 items-center justify-center rounded-full bg-primary-600 font-medium text-white"

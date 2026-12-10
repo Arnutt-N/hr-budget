@@ -118,7 +118,7 @@ server-rendered surfaces (besides the kept legacy remnant below).
   live in the same directory: `database/migrations/run_migrations.bat` /
   `run_migrations.sh` (each shells out to the `mysql` CLI)
 - Config from env: `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`.
-  `config/database.php` is git-ignored, seed via `.env`
+  `config/database.php` is tracked and reads `$_ENV` only; seed `.env` locally.
 
 ### Views (`src/Core/View.php` + `resources/views/`)
 
@@ -251,8 +251,9 @@ remote `main`.
 
 ### CI facts (accurate if/when the workflow is re-enabled)
 
-- **`config/database.php` is git-ignored** (contains local dev creds). CI materializes it
-  inline from env. Locally, seed it from `.env`
+- **`config/database.php` is tracked in Git** and reads credentials from
+  `$_ENV` only (never hardcode values in it). CI materializes it inline from
+  env. Locally, seed the env from `.env`
   (DB_HOST/DB_PORT/DB_DATABASE/DB_USERNAME/DB_PASSWORD).
 - **CI loads schema from `database/hr_budget_only.sql`**, not the numbered migrations.
   Migrations are for local/sequential DB evolution; the consolidated SQL is the CI snapshot.
@@ -355,7 +356,7 @@ supported surface.
 
 - **No migration framework.** Files in `database/migrations/` are hand-written SQL applied via
   the runners in that directory (`run_migrations.bat` / `run_migrations.sh`, shell out to
-  `mysql` CLI). Range currently `001`–`110`.
+  `mysql` CLI). Range currently `001`–`113` in the manifest (111 gated).
 - **ขาว-แดง/แผนปฏิบัติการฯ schema (PR 3A, migrations 106–110).** `strategic_nodes` +
   `plan_strategic_links` (strategy tree and plan links), `mtef_projections` (deduped by
   `grain_key`; `MtefRepository::grainKey()` is the PHP mirror), `multi_year_commitments` +

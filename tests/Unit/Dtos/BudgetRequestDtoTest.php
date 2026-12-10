@@ -76,6 +76,25 @@ class BudgetRequestDtoTest extends TestCase
         $this->assertSame('Blue ink', $item->remark);
     }
 
+    /** @test */
+    public function item_from_array_non_scalar_fields_do_not_crash(): void
+    {
+        // JSON array/object values must fail validation, not throw
+        // "Array to string conversion" (which the error handler makes a 500).
+        $item = BudgetRequestItemDto::fromArray([
+            'item_name' => ['Pens'],
+            'quantity' => ['3'],
+            'unit_price' => ['50'],
+            'remark' => ['Blue'],
+            'category_item_id' => ['x'],
+        ]);
+
+        $errors = $item->validate();
+        $this->assertArrayHasKey('item_name', $errors);
+        $this->assertArrayHasKey('quantity', $errors);
+        $this->assertArrayHasKey('unit_price', $errors);
+    }
+
     // --- ApprovalActionDto ---
 
     /** @test */

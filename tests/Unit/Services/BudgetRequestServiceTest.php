@@ -123,6 +123,15 @@ class BudgetRequestServiceTest extends TestCase
         );
         // A configured single-level chain: submit starts at its first active level.
         $pdo->exec("INSERT INTO approval_levels (id, level, role_code, is_active) VALUES (1, 1, 'approver_division', 1)");
+        // H3: mutation tests act as user 5 with request write permissions.
+        $pdo->exec(
+            "INSERT INTO roles (id, code, name_th, is_active) VALUES (1, 'planner', 'Planner', 1);
+             INSERT INTO permissions (id, code) VALUES (1, 'request.create'), (2, 'request.submit');
+             INSERT INTO role_permissions (role_id, permission_id) VALUES (1, 1), (1, 2);
+             INSERT INTO organizations (id, parent_id) VALUES (1, NULL);
+             INSERT INTO user_access_grants (id, user_id, role_id, scope_type, scope_ref_id, is_active)
+             VALUES (1, 5, 1, 'organization', 1, 1), (2, 3, 1, 'organization', 1, 1);"
+        );
         Database::setInstance($pdo);
     }
 
@@ -364,7 +373,7 @@ class BudgetRequestServiceTest extends TestCase
             new BudgetRequestItemDto('Item A', '1', '10'),
         ]);
 
-        $this->assertNull($service->create(5, $dto));
+        try { $service->create(5, $dto); $this->fail('expected WriteDeniedException'); } catch (\App\Services\WriteDeniedException $e) { $this->assertTrue(true); }
         $this->assertSame(1, $service->create(5, $dto, 'admin'));
     }
 }

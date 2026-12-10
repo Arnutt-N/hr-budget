@@ -53,7 +53,7 @@ const options = computed<ChartOptions<'bar'>>(() => ({
       bodyColor: '#94a3b8',
       padding: 10,
       callbacks: {
-        label: (ctx: TooltipItem<'bar'>) => ` ${baht.format(Number(ctx.parsed.x))} บาท`,
+        label: (ctx: TooltipItem<'bar'>) => ` ${baht.format(Number(ctx.parsed.x))}`,
       },
     },
   },
@@ -75,7 +75,7 @@ const options = computed<ChartOptions<'bar'>>(() => ({
 
 <template>
   <div class="h-72">
-    <h2 class="sr-only">{{ title }}</h2>
+    <h3 class="sr-only">{{ title }}</h3>
     <div v-if="hasData" class="h-full">
       <Bar :data="chartData" :options="options" :aria-label="title" />
     </div>

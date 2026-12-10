@@ -45,7 +45,7 @@ find_bin() {
         return 0
     fi
     local candidate
-    candidate=$(ls -d /d/laragon/bin/mysql/*/bin/"$name".exe 2>/dev/null | head -1 || true)
+    candidate=$(ls -d "${LARAGON:-/c/laragon}/bin/mysql/"*/bin/"$name".exe 2>/dev/null | head -1 || true)
     if [ -n "$candidate" ]; then
         echo "$candidate"
         return 0

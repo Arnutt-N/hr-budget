@@ -14,20 +14,21 @@ import { useSnapshotDates } from '@/queries/useBudgetSnapshots'
 import { useMyPermissions } from '@/queries/usePermissions'
 import { executionExportUrl } from '@/api/budgetExecution'
 import { useOrganizationList } from '@/queries/useOrganizations'
-import { useSelectedFiscalYear } from '@/queries/useFiscalYears'
+import { useSelectedFiscalYearReady } from '@/queries/useFiscalYears'
 import type { ExecutionProject } from '@/types/budget-execution'
 import { numberFormats } from '@/lib/chart'
+import { queryClient } from '@/lib/queryClient'
 
-const { current: currentFiscalYear, selected: selectedYear } = useSelectedFiscalYear()
+const { current: currentFiscalYear, selected: selectedYear, year: readyYear } = useSelectedFiscalYearReady()
 const selectedOrg = ref<number | null>(null)
 const selectedAsOfDate = ref<string | null>(null)
 const importDialogVisible = ref(false)
 
 const yearsQuery = useExecutionYears()
 const orgQuery = useOrganizationList()
-const snapshotDatesQuery = useSnapshotDates(selectedYear)
+const snapshotDatesQuery = useSnapshotDates(readyYear)
 const permissionsQuery = useMyPermissions()
-const reportQuery = useExecutionReport(selectedYear, selectedOrg, selectedAsOfDate)
+const reportQuery = useExecutionReport(readyYear, selectedOrg, selectedAsOfDate)
 
 // Year options: data years ∪ current year, deduped, newest first — so the
 // current year is always selectable even before any disbursement is recorded.
@@ -97,6 +98,16 @@ const canImport = computed(() => {
 })
 
 function onImported(): void {
+  for (const queryKey of [
+    ['budget-execution'],
+    ['budget-snapshots'],
+    ['dashboard'],
+    ['analytics'],
+    ['plan-vs-actual'],
+    ['budget-documents'],
+  ]) {
+    void queryClient.invalidateQueries({ queryKey })
+  }
   reportQuery.refetch()
   snapshotDatesQuery.refetch()
 }
@@ -218,6 +229,16 @@ watch(selectedYear, () => {
         <section class="rounded-xl border border-dark-border bg-dark-card p-5 shadow-sm">
           <h2 class="mb-4 text-base font-semibold text-white">งบจัดสรรตามโครงการ (สูงสุด 5)</h2>
           <HorizontalBarChart title="งบจัดสรรตามโครงการ (สูงสุด 5)" :labels="categoryChart.labels" :values="categoryChart.values" />
+          <table class="sr-only">
+            <caption>งบจัดสรรตามโครงการ (สูงสุด 5) (บาท)</caption>
+            <thead><tr><th scope="col">โครงการ</th><th scope="col">งบจัดสรร (บาท)</th></tr></thead>
+            <tbody>
+              <tr v-for="(label, i) in categoryChart.labels" :key="label">
+                <th scope="row">{{ label }}</th>
+                <td>{{ categoryChart.values[i] }}</td>
+              </tr>
+            </tbody>
+          </table>
         </section>
         <section class="rounded-xl border border-dark-border bg-dark-card p-5 shadow-sm">
           <h2 class="mb-4 text-base font-semibold text-white">งบจัดสรรตามหน่วยงาน</h2>
@@ -228,6 +249,16 @@ watch(selectedYear, () => {
             color="#8b5cf6"
             hover-color="#a78bfa"
           />
+          <table class="sr-only">
+            <caption>งบจัดสรรตามหน่วยงาน (บาท)</caption>
+            <thead><tr><th scope="col">หน่วยงาน</th><th scope="col">งบจัดสรร (บาท)</th></tr></thead>
+            <tbody>
+              <tr v-for="(label, i) in orgChart.labels" :key="label">
+                <th scope="row">{{ label }}</th>
+                <td>{{ orgChart.values[i] }}</td>
+              </tr>
+            </tbody>
+          </table>
         </section>
       </div>
 

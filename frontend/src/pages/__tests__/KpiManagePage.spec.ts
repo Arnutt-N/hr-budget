@@ -15,6 +15,7 @@ vi.mock('@/queries/usePermissions', () => ({
 
 vi.mock('@/queries/useFiscalYears', () => ({
   useSelectedFiscalYear: () => ({ selected: ref(2569) }),
+  useFiscalYearOptions: () => ref([{ label: '2569', value: 2569 }]),
 }))
 
 vi.mock('@/queries/useOrganizations', () => ({
@@ -98,7 +99,7 @@ describe('KpiManagePage', () => {
   })
 
   test('opens the create dialog for a manager', async () => {
-    permissionsRef.value = { is_super_admin: false, permissions: ['kpi.manage'] }
+    permissionsRef.value = { is_super_admin: false, has_all_orgs: true, permissions: ['kpi.manage'] }
     const wrapper = mountPage()
 
     const addButton = wrapper.findAll('button').find((button) => button.text().includes('เพิ่มนิยาม'))

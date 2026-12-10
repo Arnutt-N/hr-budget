@@ -84,6 +84,24 @@ class AccessScopeResolverTest extends RbacSqliteTestCase
     }
 
     /** @test */
+    public function scope_all_on_non_budget_role_does_not_widen_shared_reach(): void
+    {
+        // H2: a scope=all grant whose role lacks budget.view (e.g. a
+        // vault.manage-only role) must not flip the role-blind hasAll.
+        $this->pdo->exec("INSERT INTO roles (code, is_system) VALUES ('vault_manager', 1)");
+        $this->pdo->exec("INSERT INTO permissions (code, resource) VALUES ('vault.manage', 'vault')");
+        $this->pdo->exec("INSERT INTO role_permissions (role_id, permission_id)
+            SELECT r.id, p.id FROM roles r, permissions p WHERE r.code = 'vault_manager' AND p.code = 'vault.manage'");
+        $user = $this->makeUser('viewer');
+        $this->grant($user['id'], 'vault_manager', 'all', null);
+
+        $scope = $this->resolver->resolve($user);
+
+        $this->assertFalse($scope['hasAll']);
+        $this->assertTrue($this->resolver->resolveForPermission($user['id'], 'vault.manage')['hasAll']);
+    }
+
+    /** @test */
     public function user_without_grants_sees_nothing(): void
     {
         $scope = $this->resolver->resolve($this->makeUser('viewer'));

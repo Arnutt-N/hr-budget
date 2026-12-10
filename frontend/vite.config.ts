@@ -66,7 +66,21 @@ export default defineConfig(({ mode }) => {
         output: {
           manualChunks(id) {
             if (!id.includes('node_modules')) return
-            if (id.includes('node_modules/primevue') || id.includes('node_modules/@primeuix')) return 'primevue'
+            // F1: heavy widgets stay in their lazy route chunks; only the
+            // theme runtime joins the shared chunk. The catch-all below
+            // previously forced every primevue module into one 984 KB
+            // preload on /login.
+            if (id.includes('node_modules/@primeuix')) return 'primevue'
+            if (
+              id.includes('node_modules/primevue/datatable') ||
+              id.includes('node_modules/primevue/treetable') ||
+              id.includes('node_modules/primevue/datepicker') ||
+              id.includes('node_modules/primevue/multiselect') ||
+              id.includes('node_modules/primevue/tree') ||
+              id.includes('node_modules/primevue/editor')
+            ) {
+              return undefined
+            }
             if (id.includes('node_modules/chart.js') || id.includes('node_modules/vue-chartjs')) return 'charts'
             if (
               id.includes('node_modules/vue/') ||
