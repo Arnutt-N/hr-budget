@@ -67,6 +67,10 @@ BLOCKED_QUARTERLY_NOTE = (
 )
 
 
+def find_documents() -> dict[int, str]:
+    return _find_documents(DOCS_DIR, YEARS, "*แผนปฏิบัติการ*{year}*.md")
+
+
 def clean_name(s: str) -> str:
     s = strip_md(s)
     s = re.sub(r"\s*\(หน้า.*$", "", s)
@@ -78,10 +82,6 @@ def clean_name(s: str) -> str:
 def split_prefixed(s: str, prefix_re: str) -> str:
     m = re.match(prefix_re, s)
     return clean_name(m.group(1)) if m else clean_name(s)
-
-
-def find_documents() -> dict[int, str]:
-    return _find_documents(DOCS_DIR, YEARS, "*แผนปฏิบัติการ*{year}*.md")
 
 
 def parse_plan_totals(lines: list[str], year: int) -> tuple[list[dict[str, Any]], float | None]:

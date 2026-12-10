@@ -15,6 +15,8 @@ use App\Core\Database;
  */
 final class CommitmentRepository
 {
+    use ReferencesExistence;
+
     /**
      * @param array{sql:string,params:list<int>}|null $scopeFilter
      * @return array<int,array<string,mixed>>
@@ -161,18 +163,5 @@ final class CommitmentRepository
     public function organizationExists(int $id): bool
     {
         return Database::queryOne('SELECT id FROM organizations WHERE id = ?', [$id]) !== null;
-    }
-    /** F4: FK existence probes so a bad id reads as 422, not a 500 from the FK. */
-    public function referencesExist(?int $planId, ?int $projectId, ?int $activityId, ?int $expenseTypeId): bool
-    {
-        return $this->existsIn('plans', $planId)
-            && $this->existsIn('projects', $projectId)
-            && $this->existsIn('activities', $activityId)
-            && $this->existsIn('expense_types', $expenseTypeId);
-    }
-
-    private function existsIn(string $table, ?int $id): bool
-    {
-        return $id === null || Database::queryOne("SELECT id FROM {$table} WHERE id = ?", [$id]) !== null;
     }
 }

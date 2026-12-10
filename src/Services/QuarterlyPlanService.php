@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Core\Database;
 use App\Dtos\CreateQuarterlyPlanDto;
 use App\Repositories\QuarterlyPlanRepository;
 
@@ -211,16 +210,7 @@ final class QuarterlyPlanService
      */
     private function trackingQuarterlySeries(int $fiscalYear, ?array $orgIds): array
     {
-        [$scopeSql, $scopeParams] = AccessScopeResolver::appendFilter($orgIds);
-        $rows = Database::query(
-            "SELECT record_month AS month,
-                    COALESCE(SUM(disbursed), 0) AS disbursed,
-                    COALESCE(SUM(allocated + transfer), 0) AS budget
-               FROM budget_trackings
-              WHERE fiscal_year = ?{$scopeSql}
-              GROUP BY record_month",
-            array_merge([$fiscalYear], $scopeParams)
-        );
+        $rows = $this->repo->trackingMonthlyTotals($fiscalYear, $orgIds);
 
         $labels = [
             1 => 'ไตรมาส 1 (ต.ค.–ธ.ค.)',

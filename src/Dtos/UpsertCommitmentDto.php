@@ -204,8 +204,9 @@ final class UpsertCommitmentDto
      */
     private function ceilingErrors(): array
     {
-        $ceiling = bccomp(self::scale($this->totalCeiling), '0', 2);
-        if ($ceiling <= 0) {
+        $ceiling = self::scale($this->totalCeiling);
+        $ceilingPositive = bccomp($ceiling, '0', 2);
+        if ($ceilingPositive <= 0) {
             return [];
         }
 
@@ -214,7 +215,7 @@ final class UpsertCommitmentDto
             $sum = bcadd($sum, self::scale((string) $schedule['amount']), 2);
         }
 
-        return bccomp($sum, self::scale($this->totalCeiling), 2) > 0
+        return bccomp($sum, $ceiling, 2) > 0
             ? ['schedules' => 'ผลรวมงวดผูกพันเกินวงเงินทั้งสิ้น']
             : [];
     }

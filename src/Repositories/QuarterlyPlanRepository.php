@@ -14,6 +14,8 @@ use App\Core\Database;
  */
 final class QuarterlyPlanRepository
 {
+    use ReferencesExistence;
+
     /**
      * @param array{sql:string,params:list<int>}|null $scopeFilter
      * @return array<int,array<string,mixed>>
@@ -107,21 +109,28 @@ final class QuarterlyPlanRepository
         ];
     }
 
+    /**
+     * Monthly tracking flows for the F3 fallback in QuarterlyPlanService:
+     * disbursed sum and budget stock (allocated+transfer) per record_month.
+     *
+     * @param list<int>|null $orgIds
+     * @return array<int,array<string,mixed>>
+     */
+    public function trackingMonthlyTotals(int $fiscalYear, ?array $orgIds): array
+    {
+        [$scopeSql, $scopeParams] = \App\Services\AccessScopeResolver::appendFilter($orgIds);
+        $sql = "SELECT record_month AS month,
+                       COALESCE(SUM(disbursed), 0) AS disbursed,
+                       COALESCE(SUM(allocated + transfer), 0) AS budget
+                  FROM budget_trackings
+                 WHERE fiscal_year = ?{$scopeSql}
+                 GROUP BY record_month";
+
+        return Database::query($sql, array_merge([$fiscalYear], $scopeParams));
+    }
+
     public function organizationExists(int $id): bool
     {
         return Database::queryOne('SELECT id FROM organizations WHERE id = ?', [$id]) !== null;
-    }
-    /** F4: FK existence probes so a bad id reads as 422, not a 500 from the FK. */
-    public function referencesExist(?int $planId, ?int $projectId, ?int $activityId, ?int $expenseTypeId): bool
-    {
-        return $this->existsIn('plans', $planId)
-            && $this->existsIn('projects', $projectId)
-            && $this->existsIn('activities', $activityId)
-            && $this->existsIn('expense_types', $expenseTypeId);
-    }
-
-    private function existsIn(string $table, ?int $id): bool
-    {
-        return $id === null || Database::queryOne("SELECT id FROM {$table} WHERE id = ?", [$id]) !== null;
     }
 }

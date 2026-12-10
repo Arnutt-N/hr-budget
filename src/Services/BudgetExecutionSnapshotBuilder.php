@@ -37,6 +37,35 @@ final class BudgetExecutionSnapshotBuilder
      * @param array{sql:string,params:array<int,mixed>}|null $filter
      * @return array<int,array<string,mixed>>
      */
+    /**
+     * Whether this year/scope should be read from activity_item snapshots:
+     * rows exist and the caller did not force tracking, or an explicit
+     * as-of date pins the source (F6) while rows exist at any date.
+     *
+     * @param list<int>|null $orgIds
+     */
+    public function shouldUseSnapshots(int $fiscalYear, ?array $orgIds, ?string $source, ?string $asOfDate): bool
+    {
+        if ($this->snapshots->shouldUseSnapshots($fiscalYear, $orgIds, $source, 'activity_item')) {
+            return true;
+        }
+
+        return $asOfDate !== null
+            && $source !== 'tracking'
+            && $this->snapshotRepo->latestDate($fiscalYear, $orgIds, null, 'activity_item') !== null;
+    }
+
+    /**
+     * Latest snapshot date in scope at/before $asOfDate (activity_item grain),
+     * or null when the year has no snapshot rows there.
+     *
+     * @param list<int>|null $orgIds
+     */
+    public function latestDate(int $fiscalYear, ?array $orgIds, ?string $asOfDate): ?string
+    {
+        return $this->snapshotRepo->latestDate($fiscalYear, $orgIds, $asOfDate, 'activity_item');
+    }
+
     public function breakdownRows(int $fiscalYear, ?int $orgId, ?array $filter, ?string $asOfDate): array
     {
         $latest = $this->snapshotRepo->latestActivityBreakdown($fiscalYear, $orgId, $filter, $asOfDate);
@@ -151,7 +180,7 @@ final class BudgetExecutionSnapshotBuilder
         // per report grain: per lower grain: month => latest row for the month
         $perGrain = [];
         foreach ($history as $row) {
-            $month = $this->monthOf((string) $row['snapshot_date']);
+            $month = BudgetSnapshotRepository::monthOf((string) $row['snapshot_date']);
             if ($month === null) {
                 continue;
             }
@@ -234,13 +263,4 @@ final class BudgetExecutionSnapshotBuilder
         ];
     }
 
-    /** Integer calendar month of a YYYY-MM-DD string, or null. */
-    private function monthOf(string $date): ?int
-    {
-        if (preg_match('/^\d{4}-(\d{2})-\d{2}$/', $date, $m) !== 1) {
-            return null;
-        }
-
-        return (int) $m[1];
-    }
 }

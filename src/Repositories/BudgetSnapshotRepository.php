@@ -237,7 +237,7 @@ class BudgetSnapshotRepository
         // Keep each organization's latest row per month.
         $perOrg = [];
         foreach ($rows as $row) {
-            $month = $this->monthOf((string) $row['snapshot_date']);
+            $month = self::monthOf((string) $row['snapshot_date']);
             if ($month === null) {
                 continue;
             }
@@ -495,8 +495,13 @@ class BudgetSnapshotRepository
         return ', ' . implode(', ', self::AMOUNT_COLUMNS);
     }
 
-    /** Integer month of a 'YYYY-MM-DD' string, or null when it cannot be read. */
-    private function monthOf(string $date): ?int
+    /**
+     * Integer month of a 'YYYY-MM-DD' string, or null when it cannot be read.
+     * Single implementation shared with the snapshot DTO and the
+     * budget-execution builder (thermo Q6); the copy in the builder lacked
+     * the 1..12 range check the other two had.
+     */
+    public static function monthOf(string $date): ?int
     {
         if (preg_match('/^\d{4}-(\d{2})-\d{2}$/', $date, $m) !== 1) {
             return null;

@@ -117,7 +117,7 @@ final class ImportBudgetSnapshotDto
             'snapshot_scope' => $scope,
             'snapshot_date' => $snapshotDate,
             // Derived from the date, never read from the client.
-            'fiscal_month' => self::monthOf($snapshotDate),
+            'fiscal_month' => BudgetSnapshotRepository::monthOf($snapshotDate),
             'plan_id' => self::intOrNull($rawRow['plan_id'] ?? null),
             'project_id' => self::intOrNull($rawRow['project_id'] ?? null),
             'activity_id' => self::intOrNull($rawRow['activity_id'] ?? null),
@@ -239,15 +239,6 @@ final class ImportBudgetSnapshotDto
         return preg_match('/^\d+$/', $str) === 1 ? (int) $str : null;
     }
 
-    private static function monthOf(string $date): ?int
-    {
-        if (preg_match('/^\d{4}-(\d{2})-\d{2}$/', $date, $m) !== 1) {
-            return null;
-        }
-        $month = (int) $m[1];
-
-        return $month >= 1 && $month <= 12 ? $month : null;
-    }
 
     private static function isValidDate(string $date): bool
     {

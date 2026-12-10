@@ -402,8 +402,10 @@ def build_rows(
                                 "projection_type": ptype,
                                 "amount": f"{amount_million * 1_000_000:.2f}",
                                 "grain_key": f"{year}|{target}|-1|-1|-1|-1|{source}|{ptype}",  # F12: org segment
-                                # is -1 (unmapped) until the loader resolves organization_code;
-                                # rebuild with MtefRepository::grainKey() at insert time.
+                                # is -1 (unmapped): no loader in this repo consumes the
+                                # staging JSON yet, so whoever loads it must resolve
+                                # organization_code first and rebuild the key with
+                                # MtefRepository::grainKey() (org segment = numeric id).
                             }
                         )
 
