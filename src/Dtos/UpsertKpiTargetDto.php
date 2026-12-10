@@ -97,7 +97,7 @@ final class UpsertKpiTargetDto
                     'organization_id' => isset($row['organization_id']) && is_numeric($row['organization_id'])
                         ? (int) $row['organization_id']
                         : 0,
-                    'ownership_role' => (string) ($row['ownership_role'] ?? 'co_owner'),
+                    'ownership_role' => is_scalar($row['ownership_role'] ?? null) ? (string) $row['ownership_role'] : '',
                     'sub_target_value' => self::nullableScalarString($row['sub_target_value'] ?? null),
                     'sub_target_note' => self::nullableString($row['sub_target_note'] ?? null),
                 ];
@@ -108,7 +108,7 @@ final class UpsertKpiTargetDto
             kpiDefinitionId: (int) ($raw['kpi_definition_id'] ?? 0),
             fiscalYear: (int) ($raw['fiscal_year'] ?? 0),
             targetValue: self::nullableScalarString($raw['target_value'] ?? null) ?? '',
-            periodType: (string) ($raw['period_type'] ?? 'yearly'),
+            periodType: is_scalar($raw['period_type'] ?? null) ? (string) $raw['period_type'] : '',
             periodValue: isset($raw['period_value']) && is_numeric($raw['period_value']) ? (int) $raw['period_value'] : null,
             periodStartDate: self::nullableString($raw['period_start_date'] ?? null),
             periodEndDate: self::nullableString($raw['period_end_date'] ?? null),
@@ -156,15 +156,39 @@ final class UpsertKpiTargetDto
                 }
                 if ($this->periodStartDate === null || $this->periodEndDate === null) {
                     $errors['period_start_date'] = 'เป้าหมายรายสัปดาห์ต้องระบุวันที่เริ่มและสิ้นสุด';
-                } else {
-                    if (!self::isValidDate($this->periodStartDate)) {
-                        $errors['period_start_date'] = 'รูปแบบวันที่ต้องเป็น YYYY-MM-DD';
-                    }
-                    if (!self::isValidDate($this->periodEndDate)) {
-                        $errors['period_end_date'] = 'รูปแบบวันที่ต้องเป็น YYYY-MM-DD';
-                    }
                 }
                 break;
+        }
+
+        $errors += $this->periodDateErrors();
+
+        return $errors;
+    }
+
+    /**
+     * Any supplied period date must be a real calendar date for every
+     * period type (not only weekly), and start must not be after end.
+     *
+     * @return array<string,string>
+     */
+    private function periodDateErrors(): array
+    {
+        $errors = [];
+        $startValid = true;
+        $endValid = true;
+
+        if ($this->periodStartDate !== null && !self::isValidDate($this->periodStartDate)) {
+            $errors['period_start_date'] = 'รูปแบบวันที่ต้องเป็น YYYY-MM-DD';
+            $startValid = false;
+        }
+        if ($this->periodEndDate !== null && !self::isValidDate($this->periodEndDate)) {
+            $errors['period_end_date'] = 'รูปแบบวันที่ต้องเป็น YYYY-MM-DD';
+            $endValid = false;
+        }
+        if ($startValid && $endValid
+            && $this->periodStartDate !== null && $this->periodEndDate !== null
+            && strcmp($this->periodStartDate, $this->periodEndDate) > 0) {
+            $errors['period_end_date'] = 'วันที่สิ้นสุดช่วงต้องไม่น้อยกว่าวันที่เริ่ม';
         }
 
         return $errors;
@@ -187,15 +211,16 @@ final class UpsertKpiTargetDto
             }
             $seen[$orgId] = true;
 
-            if (!in_array((string) ($row['ownership_role'] ?? ''), self::OWNERSHIP_ROLES, true)) {
+            if (!is_scalar($row['ownership_role'] ?? null)
+                || !in_array((string) ($row['ownership_role'] ?? ''), self::OWNERSHIP_ROLES, true)) {
                 return ['organization_ids' => 'บทบาทหน่วยงานต้องเป็น lead หรือ co_owner'];
             }
             $subTarget = $row['sub_target_value'] ?? null;
-            if ($subTarget !== null && !$this->isNonNegativeNumber((string) $subTarget)) {
+            if ($subTarget !== null && (!is_scalar($subTarget) || !$this->isNonNegativeNumber((string) $subTarget))) {
                 return ['organization_ids' => 'เป้าหมายย่อยต้องเป็นตัวเลขตั้งแต่ 0 ขึ้นไป'];
             }
             $note = $row['sub_target_note'] ?? null;
-            if ($note !== null && mb_strlen((string) $note) > 255) {
+            if ($note !== null && (!is_scalar($note) || mb_strlen((string) $note) > 255)) {
                 return ['organization_ids' => 'หมายเหตุเป้าหมายย่อยต้องไม่เกิน 255 ตัวอักษร'];
             }
         }
@@ -203,9 +228,13 @@ final class UpsertKpiTargetDto
         return [];
     }
 
+    /**
+     * DECIMAL(15,2) cap (13 integer digits, 2 decimals). No sign and no
+     * exponent, so "1e30" and "-1" are rejected instead of overflowing.
+     */
     private function isNonNegativeNumber(string $value): bool
     {
-        return is_numeric($value) && (float) $value >= 0;
+        return preg_match('/^\d{1,13}(\.\d{1,2})?$/', $value) === 1;
     }
 
     private static function nullableScalarString(mixed $value): ?string

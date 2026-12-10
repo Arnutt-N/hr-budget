@@ -38,6 +38,11 @@ final class PositionAllowanceController
     {
         $user = AuthMiddleware::require();
 
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
+
         try {
             $raw = json_decode((string) file_get_contents('php://input'), true);
             $raw = is_array($raw) ? $raw : [];
@@ -66,6 +71,11 @@ final class PositionAllowanceController
     {
         $user = AuthMiddleware::require();
 
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
+
         try {
             $dto = UpdatePositionAllowanceDto::fromRequest();
             $errors = $dto->validate();
@@ -89,6 +99,11 @@ final class PositionAllowanceController
     public function delete(string $positionId, string $id): void
     {
         $user = AuthMiddleware::require();
+
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
 
         try {
             $ok = $this->service->delete($user['role'] ?? 'viewer', (int) $positionId, (int) $id);

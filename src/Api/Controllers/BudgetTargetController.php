@@ -36,6 +36,11 @@ final class BudgetTargetController
     {
         $user = AuthMiddleware::require();
 
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
+
         try {
             $dto = CreateBudgetTargetDto::fromRequest();
             $errors = $dto->validate();
@@ -80,6 +85,11 @@ final class BudgetTargetController
     {
         $user = AuthMiddleware::require();
 
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
+
         try {
             $dto = UpdateBudgetTargetDto::fromRequest();
             $errors = $dto->validate();
@@ -104,6 +114,11 @@ final class BudgetTargetController
     public function delete(string $id): void
     {
         $user = AuthMiddleware::require();
+
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
 
         try {
             $ok = $this->service->delete($user['role'] ?? 'viewer', (int) $id);

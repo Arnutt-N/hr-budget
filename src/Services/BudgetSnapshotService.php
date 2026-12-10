@@ -18,6 +18,8 @@ use App\Repositories\BudgetSnapshotRepository;
  */
 final class BudgetSnapshotService
 {
+    use \App\Repositories\ReferencesExistence;
+
     private const MONEY_SCALE = 2;
 
     /** Reconciliation tolerance, in baht. */
@@ -188,15 +190,28 @@ final class BudgetSnapshotService
         $errors = [];
         $valid = [];
 
-        // One existence query for the whole batch, not one per row.
+        // One existence query per table for the whole batch, not one per row.
         $orgIds = array_map(static fn (array $r): int => (int) ($r['organization_id'] ?? 0), $rows);
         $knownOrgs = $this->repo->existingOrganizationIds(array_values(array_unique($orgIds)));
         $allowed = $allowedOrgIds === null
             ? null
             : array_fill_keys(array_map('intval', $allowedOrgIds), true);
 
+        // Migration 103 dimension FKs would otherwise fail at commit as a 500.
+        $knownDimensions = [];
+        foreach ([
+            'plan_id' => 'plans',
+            'project_id' => 'projects',
+            'activity_id' => 'activities',
+            'expense_type_id' => 'expense_types',
+            'expense_item_id' => 'expense_items',
+        ] as $field => $table) {
+            $ids = array_map(static fn (array $r): int => (int) ($r[$field] ?? 0), $rows);
+            $knownDimensions[$field] = $this->existingIds($table, array_values(array_unique($ids)));
+        }
+
         foreach (array_values($rows) as $index => $row) {
-            $rowErrors = $this->reconcile($row, $knownOrgs, $allowed);
+            $rowErrors = $this->reconcile($row, $knownOrgs, $allowed, $knownDimensions);
             if ($rowErrors !== []) {
                 foreach ($rowErrors as $field => $message) {
                     $errors[] = ['index' => $index, 'field' => $field, 'message' => $message];
@@ -372,9 +387,10 @@ final class BudgetSnapshotService
      * @param array<string,mixed> $row
      * @param array<int,true> $knownOrgs organization ids that exist
      * @param array<int,true>|null $allowedOrgs disbursement.record scope; null = unrestricted
+     * @param array<string,array<int,true>> $knownDimensions dimension field => existing ids
      * @return array<string,string> field => Thai message (empty = reconciled)
      */
-    private function reconcile(array $row, array $knownOrgs, ?array $allowedOrgs): array
+    private function reconcile(array $row, array $knownOrgs, ?array $allowedOrgs, array $knownDimensions = []): array
     {
         $allocatedReceived = $this->scale($row['allocated_received'] ?? '0');
         $transfer = $this->scale($row['transfer'] ?? '0');
@@ -392,6 +408,13 @@ final class BudgetSnapshotService
         } elseif ($allowedOrgs !== null && !isset($allowedOrgs[$organizationId])) {
             // Outside the caller's disbursement.record org scope: cross-org write.
             $errors['organization_id'] = 'ไม่มีสิทธิ์นำเข้าข้อมูลของหน่วยงานนี้';
+        }
+
+        foreach ($knownDimensions as $field => $knownIds) {
+            $dimensionId = isset($row[$field]) ? (int) $row[$field] : null;
+            if ($dimensionId !== null && $dimensionId !== 0 && !isset($knownIds[$dimensionId])) {
+                $errors[$field] = 'ไม่พบรายการอ้างอิงนี้ในระบบ';
+            }
         }
 
         $netBudget = bcadd($allocatedReceived, $transfer, self::MONEY_SCALE);

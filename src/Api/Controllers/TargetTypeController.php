@@ -36,6 +36,11 @@ final class TargetTypeController
     {
         $user = AuthMiddleware::require();
 
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
+
         try {
             $dto = CreateTargetTypeDto::fromRequest();
             $errors = $dto->validate();
@@ -79,6 +84,11 @@ final class TargetTypeController
     {
         $user = AuthMiddleware::require();
 
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
+
         try {
             $dto = UpdateTargetTypeDto::fromRequest();
             $errors = $dto->validate();
@@ -103,6 +113,11 @@ final class TargetTypeController
     public function delete(string $id): void
     {
         $user = AuthMiddleware::require();
+
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
 
         try {
             $ok = $this->service->delete($user['role'] ?? 'viewer', (int) $id);

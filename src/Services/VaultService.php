@@ -135,9 +135,17 @@ final class VaultService
      */
     private function cleanupBlobs(array $blobPaths, array $folderIds): void
     {
+        // P4: resolve every existence check up front with two batched
+        // queries instead of one point lookup per blob/folder.
+        try {
+            $livePaths = $this->files->existingPaths($blobPaths);
+        } catch (\Throwable $e) {
+            error_log("[VaultService] blob cleanup batch check failed, blobs preserved (retry later): {$e->getMessage()}");
+            $livePaths = null;
+        }
         foreach ($blobPaths as $webPath) {
             try {
-                if ($this->files->pathExists($webPath)) {
+                if ($livePaths === null || isset($livePaths[$webPath])) {
                     continue;
                 }
                 $full = FileService::containedPath($webPath);
@@ -148,21 +156,34 @@ final class VaultService
                 error_log("[VaultService] blob cleanup check failed, blob preserved (retry later): {$webPath}: {$e->getMessage()}");
             }
         }
+        try {
+            $liveFolders = $this->files->existingFolderIds($folderIds);
+        } catch (\Throwable $e) {
+            error_log("[VaultService] folder cleanup batch check failed, blobs preserved (retry later): {$e->getMessage()}");
+            $liveFolders = null;
+        }
         foreach ($folderIds as $folderId) {
             try {
                 $dir = FileService::containedPath(self::UPLOAD_BASE . '/' . $folderId);
-                if ($dir === null || !is_dir($dir) || $this->files->folderExists($folderId)) {
+                if ($dir === null || !is_dir($dir) || $liveFolders === null || isset($liveFolders[$folderId])) {
                     continue;
                 }
+                $orphans = [];
                 foreach (glob($dir . DIRECTORY_SEPARATOR . '*') ?: [] as $file) {
-                    $webPath = self::UPLOAD_BASE . '/' . $folderId . '/' . basename($file);
                     if (!is_file($file)) {
                         continue;
                     }
-                    if ($this->files->pathExists($webPath)) {
+                    $orphans[] = self::UPLOAD_BASE . '/' . $folderId . '/' . basename($file);
+                }
+                $referenced = $this->files->existingPaths($orphans);
+                foreach ($orphans as $webPath) {
+                    if (isset($referenced[$webPath])) {
                         continue;
                     }
-                    $this->unlinkQuietly($file);
+                    $full = FileService::containedPath($webPath);
+                    if ($full !== null && is_file($full)) {
+                        $this->unlinkQuietly($full);
+                    }
                 }
             } catch (\Throwable $e) {
                 error_log("[VaultService] folder cleanup check failed, blobs preserved in folder {$folderId} (retry later): {$e->getMessage()}");

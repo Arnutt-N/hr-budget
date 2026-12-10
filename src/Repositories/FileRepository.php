@@ -53,9 +53,53 @@ class FileRepository
         return Database::queryOne('SELECT 1 FROM files WHERE file_path = ? LIMIT 1', [$webPath]) !== null;
     }
 
+    /**
+     * P4: batched existence sets for blob cleanup (one query per cleanup
+     * pass instead of 2N point lookups over an unindexed file_path).
+     *
+     * @param list<string> $webPaths
+     * @return array<string,true>
+     */
+    public function existingPaths(array $webPaths): array
+    {
+        $webPaths = array_values(array_unique($webPaths));
+        if ($webPaths === []) {
+            return [];
+        }
+        $placeholders = implode(',', array_fill(0, count($webPaths), '?'));
+        $rows = Database::query("SELECT file_path FROM files WHERE file_path IN ({$placeholders})", $webPaths);
+        $set = [];
+        foreach ($rows as $row) {
+            $set[(string) $row['file_path']] = true;
+        }
+
+        return $set;
+    }
+
     public function folderExists(int $folderId): bool
     {
         return Database::queryOne('SELECT 1 FROM folders WHERE id = ? LIMIT 1', [$folderId]) !== null;
+    }
+
+    /**
+     * @param list<int> $folderIds
+     * @return array<int,true>
+     */
+    public function existingFolderIds(array $folderIds): array
+    {
+        $folderIds = array_values(array_unique(array_map('intval', $folderIds)));
+        $folderIds = array_filter($folderIds, static fn (int $id): bool => $id > 0);
+        if ($folderIds === []) {
+            return [];
+        }
+        $placeholders = implode(',', array_fill(0, count($folderIds), '?'));
+        $rows = Database::query("SELECT id FROM folders WHERE id IN ({$placeholders})", array_values($folderIds));
+        $set = [];
+        foreach ($rows as $row) {
+            $set[(int) $row['id']] = true;
+        }
+
+        return $set;
     }
 
     public function findById(int $id): ?array

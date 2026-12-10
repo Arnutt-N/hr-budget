@@ -289,10 +289,12 @@ final class FolderRepository
      */
     public function findRootByCategoryForUpdate(int $fiscalYear, int $categoryId): ?array
     {
+        // M5: FOR UPDATE is MySQL-only syntax; SQLite (unit harness) rejects it.
+        $lock = \App\Core\Database::getPdo()->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+
         return Database::queryOne(
             "SELECT id FROM folders
-             WHERE fiscal_year = ? AND budget_category_id = ? AND parent_id IS NULL
-             FOR UPDATE",
+             WHERE fiscal_year = ? AND budget_category_id = ? AND parent_id IS NULL{$lock}",
             [$fiscalYear, $categoryId]
         );
     }

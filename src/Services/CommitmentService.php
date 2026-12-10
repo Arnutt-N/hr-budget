@@ -80,7 +80,8 @@ final class CommitmentService
         if (!$this->repo->organizationExists($dto->organizationId)) {
             return ['ok' => false, 'error' => 'organization_not_found'];
         }
-        if (!$this->repo->referencesExist($dto->planId, $dto->projectId, $dto->activityId, $dto->expenseTypeId)) {
+        if (!$this->repo->referencesExist($dto->planId, $dto->projectId, $dto->activityId, $dto->expenseTypeId)
+            || !$this->repo->provinceDistrictExist($dto->provinceId, $dto->districtId)) {
             return ['ok' => false, 'error' => 'reference_not_found'];
         }
 
@@ -117,7 +118,8 @@ final class CommitmentService
         if (!$this->repo->organizationExists($dto->organizationId)) {
             return ['ok' => false, 'error' => 'organization_not_found'];
         }
-        if (!$this->repo->referencesExist($dto->planId, $dto->projectId, $dto->activityId, $dto->expenseTypeId)) {
+        if (!$this->repo->referencesExist($dto->planId, $dto->projectId, $dto->activityId, $dto->expenseTypeId)
+            || !$this->repo->provinceDistrictExist($dto->provinceId, $dto->districtId)) {
             return ['ok' => false, 'error' => 'reference_not_found'];
         }
 

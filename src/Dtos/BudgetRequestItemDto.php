@@ -26,7 +26,7 @@ final class BudgetRequestItemDto
     {
         $errors = [];
 
-        if ($this->itemName === '') {
+        if ($this->itemName === '' || $this->itemName === '__invalid__') {
             $errors['item_name'] = 'กรุณาระบุชื่อรายการ';
         } elseif (mb_strlen($this->itemName) > 255) {
             $errors['item_name'] = 'ชื่อรายการต้องไม่เกิน 255 ตัวอักษร';
@@ -40,7 +40,9 @@ final class BudgetRequestItemDto
             $errors['unit_price'] = 'ราคาหน่วยต้องเป็นตัวเลขที่ไม่ติดลบ';
         }
 
-        if ($this->remark !== null && mb_strlen($this->remark) > 1000) {
+        if ($this->remark === '__invalid__') {
+            $errors['remark'] = 'หมายเหตุไม่ถูกต้อง';
+        } elseif ($this->remark !== null && mb_strlen($this->remark) > 1000) {
             $errors['remark'] = 'หมายเหตุต้องไม่เกิน 1,000 ตัวอักษร';
         }
 
@@ -52,12 +54,22 @@ final class BudgetRequestItemDto
      */
     public static function fromArray(array $raw): self
     {
+        // Non-scalar JSON values become '__invalid__' so validate() reports
+        // them instead of crashing on an (string) cast (ErrorHandler -> 500).
+        $scalar = static function (mixed $value, string $default): string {
+            return is_scalar($value) ? (string) $value : '__invalid__';
+        };
+
         return new self(
-            itemName: trim((string) ($raw['item_name'] ?? '')),
-            quantity: (string) ($raw['quantity'] ?? '0'),
-            unitPrice: (string) ($raw['unit_price'] ?? '0'),
-            remark: isset($raw['remark']) ? trim((string) $raw['remark']) : null,
-            categoryItemId: isset($raw['category_item_id']) ? (int) $raw['category_item_id'] : null,
+            itemName: trim($scalar($raw['item_name'] ?? '', '')),
+            quantity: $scalar($raw['quantity'] ?? '0', '0'),
+            unitPrice: $scalar($raw['unit_price'] ?? '0', '0'),
+            remark: isset($raw['remark'])
+                ? (is_scalar($raw['remark']) ? trim((string) $raw['remark']) : '__invalid__')
+                : null,
+            categoryItemId: isset($raw['category_item_id']) && is_scalar($raw['category_item_id'])
+                ? (int) $raw['category_item_id']
+                : null,
         );
     }
 

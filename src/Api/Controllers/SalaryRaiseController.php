@@ -31,6 +31,11 @@ final class SalaryRaiseController
     {
         $user = AuthMiddleware::require();
 
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
+
         try {
             $dto = CreateSalaryRaiseRoundDto::fromRequest();
             $errors = $dto->validate();
@@ -54,6 +59,11 @@ final class SalaryRaiseController
     public function setIncludeInBudget(string $id): void
     {
         $user = AuthMiddleware::require();
+
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
 
         try {
             $raw = json_decode((string) file_get_contents('php://input'), true);
@@ -100,6 +110,11 @@ final class SalaryRaiseController
     {
         $user = AuthMiddleware::require();
 
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
+
         try {
             $raw = json_decode((string) file_get_contents('php://input'), true);
             $organizationId = (int) (is_array($raw) ? ($raw['organization_id'] ?? 0) : 0);
@@ -126,6 +141,11 @@ final class SalaryRaiseController
     public function seedProgress(string $id): void
     {
         $user = AuthMiddleware::require();
+
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
 
         try {
             $created = $this->service->seedProgressForAllOrganizations($user['role'] ?? 'viewer', (int) $id);

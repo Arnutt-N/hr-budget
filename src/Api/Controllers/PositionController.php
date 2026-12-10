@@ -46,6 +46,11 @@ final class PositionController
     {
         $user = AuthMiddleware::require();
 
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
+
         try {
             $dto = CreatePositionDto::fromRequest();
             $errors = $dto->validate();
@@ -88,6 +93,11 @@ final class PositionController
     {
         $user = AuthMiddleware::require();
 
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
+
         try {
             $dto = UpdatePositionDto::fromRequest();
             $errors = $dto->validate();
@@ -111,6 +121,11 @@ final class PositionController
     public function delete(string $id): void
     {
         $user = AuthMiddleware::require();
+
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
 
         try {
             $ok = $this->service->delete($user['role'] ?? 'viewer', (int) $id);
@@ -146,6 +161,11 @@ final class PositionController
     {
         $user = AuthMiddleware::require();
 
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
+
         try {
             $dto = CreatePositionVersionDto::fromRequest();
             $errors = $dto->validate();
@@ -170,6 +190,11 @@ final class PositionController
     public function updateVersion(string $id, string $versionId): void
     {
         $user = AuthMiddleware::require();
+
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
 
         try {
             $dto = UpdatePositionVersionDto::fromRequest();

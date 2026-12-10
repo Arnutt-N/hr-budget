@@ -26,6 +26,11 @@ trait RequestHelpers
         if ($value === null) {
             return null;
         }
+        if (!is_scalar($value)) {
+            // Nested JSON: surface as a validation error downstream, never
+            // crash on an (string) cast of an array/object.
+            return '__invalid__';
+        }
         $trimmed = trim((string) $value);
         return $trimmed === '' ? null : $trimmed;
     }

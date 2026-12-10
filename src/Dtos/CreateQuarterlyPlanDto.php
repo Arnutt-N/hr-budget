@@ -152,10 +152,13 @@ class CreateQuarterlyPlanDto
         return bccomp($diff, '0', 2) < 0 ? bcsub('0', $diff, 2) : $diff;
     }
 
-    /** Non-negative numeric string with at most 2 decimals. */
+    /**
+     * DECIMAL(15,2) quarter/total amounts: at most 13 integer digits and
+     * 2 decimals. No sign, no exponent (1e30 is rejected).
+     */
     private static function isAmount(string $value): bool
     {
-        return preg_match('/^\d+(\.\d{1,2})?$/', $value) === 1;
+        return preg_match('/^\d{1,13}(\.\d{1,2})?$/', $value) === 1;
     }
 
     private static function scale(string $value): string
