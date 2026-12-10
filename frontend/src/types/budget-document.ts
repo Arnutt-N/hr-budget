@@ -108,6 +108,9 @@ export interface Commitment {
   fiscal_year: number
   organization_id: number
   plan_id: number | null
+  project_id: number | null
+  activity_id: number | null
+  expense_type_id: number | null
   item_name: string
   commitment_status: CommitmentStatus
   budget_source: BudgetSource
@@ -131,6 +134,9 @@ export interface CommitmentPayload {
   fiscal_year: number
   organization_id: number
   plan_id?: number | null
+  project_id?: number | null
+  activity_id?: number | null
+  expense_type_id?: number | null
   item_name: string
   commitment_status: CommitmentStatus
   budget_source: BudgetSource

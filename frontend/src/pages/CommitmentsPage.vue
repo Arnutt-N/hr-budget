@@ -136,6 +136,9 @@ interface CommitmentForm {
   fiscal_year: number
   organization_id: number | null
   plan_id: number | null
+  project_id: number | null
+  activity_id: number | null
+  expense_type_id: number | null
   item_name: string
   commitment_status: CommitmentStatus
   budget_source: BudgetSource
@@ -165,6 +168,9 @@ function emptyForm(): CommitmentForm {
     fiscal_year: selectedYear.value,
     organization_id: selectedOrg.value,
     plan_id: null,
+    project_id: null,
+    activity_id: null,
+    expense_type_id: null,
     item_name: '',
     commitment_status: 'ongoing',
     budget_source: 'budgetary',
@@ -210,6 +216,9 @@ async function openEdit(row: Commitment): Promise<void> {
       fiscal_year: detail.fiscal_year,
       organization_id: detail.organization_id,
       plan_id: detail.plan_id,
+      project_id: detail.project_id,
+      activity_id: detail.activity_id,
+      expense_type_id: detail.expense_type_id,
       item_name: detail.item_name,
       commitment_status: detail.commitment_status,
       budget_source: detail.budget_source,
@@ -293,6 +302,9 @@ async function save(): Promise<void> {
     fiscal_year: form.fiscal_year,
     organization_id: form.organization_id,
     plan_id: form.plan_id,
+    project_id: form.project_id,
+    activity_id: form.activity_id,
+    expense_type_id: form.expense_type_id,
     item_name: form.item_name.trim(),
     commitment_status: form.commitment_status,
     budget_source: form.budget_source,
@@ -541,6 +553,18 @@ const deleteMutation = useDeleteCommitment()
         <FormField id="cm-item" label="ชื่อรายการ">
           <InputText id="cm-item" v-model.trim="form.item_name" maxlength="500" fluid />
         </FormField>
+
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <FormField id="cm-project" label="รหัสผลผลิต/โครงการ">
+            <InputNumber id="cm-project" v-model="form.project_id" :min="1" :use-grouping="false" fluid />
+          </FormField>
+          <FormField id="cm-activity" label="รหัสกิจกรรม">
+            <InputNumber id="cm-activity" v-model="form.activity_id" :min="1" :use-grouping="false" fluid />
+          </FormField>
+          <FormField id="cm-expense" label="รหัสประเภทรายจ่าย">
+            <InputNumber id="cm-expense" v-model="form.expense_type_id" :min="1" :use-grouping="false" fluid />
+          </FormField>
+        </div>
 
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <FormField id="cm-status" label="สถานะ">
