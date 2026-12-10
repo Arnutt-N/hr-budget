@@ -1,0 +1,209 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Api\Controllers;
+
+use App\Api\Middleware\AuthMiddleware;
+use App\Api\Responses\ApiResponse;
+use App\Dtos\PlanVsActualQueryDto;
+use App\Services\PlanVsActualService;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Style\Alignment;
+use PhpOffice\PhpSpreadsheet\Style\Border;
+use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+
+/**
+ * Read-only Plan-vs-Actual report API. Any authenticated user may read,
+ * scoped to their RBAC org subtree by PlanVsActualService (admins / 'all'
+ * grants see everything; a foreign ?org_id= is a 403).
+ */
+final class PlanVsActualController
+{
+    public function __construct(
+        private readonly PlanVsActualService $service = new PlanVsActualService(),
+    ) {}
+
+    public function summary(bool $exit = true): void
+    {
+        $user = AuthMiddleware::require();
+
+        try {
+            $dto = PlanVsActualQueryDto::fromQueryString();
+            $errors = $dto->validate();
+            if ($errors !== []) {
+                ApiResponse::validationFailed($errors, 'Validation failed', $exit);
+                return;
+            }
+
+            $result = $this->service->summary($dto->fiscalYear, $dto->orgId(), $user, $dto->asOfDate);
+            if ($result === null) {
+                ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงข้อมูลหน่วยงานนี้', $exit);
+                return;
+            }
+            ApiResponse::ok($result, [], $exit);
+        } catch (\Throwable $e) {
+            error_log("[PlanVsActualController::summary] {$e->getMessage()}");
+            ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500, null, $exit);
+        }
+    }
+
+    public function hierarchy(bool $exit = true): void
+    {
+        $user = AuthMiddleware::require();
+
+        try {
+            $dto = PlanVsActualQueryDto::fromQueryString();
+            $errors = $dto->validate();
+            if ($errors !== []) {
+                ApiResponse::validationFailed($errors, 'Validation failed', $exit);
+                return;
+            }
+
+            $result = $this->service->hierarchy(
+                $dto->fiscalYear,
+                $dto->orgId(),
+                $dto->planId(),
+                $user,
+                $dto->asOfDate,
+            );
+            if ($result === null) {
+                ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงข้อมูลหน่วยงานนี้', $exit);
+                return;
+            }
+            ApiResponse::ok($result, [], $exit);
+        } catch (\Throwable $e) {
+            error_log("[PlanVsActualController::hierarchy] {$e->getMessage()}");
+            ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500, null, $exit);
+        }
+    }
+
+    public function export(bool $exit = true): void
+    {
+        $user = AuthMiddleware::require();
+
+        try {
+            $dto = PlanVsActualQueryDto::fromQueryString();
+            $errors = $dto->validate();
+            if ($errors !== []) {
+                ApiResponse::validationFailed($errors, 'Validation failed', $exit);
+                return;
+            }
+
+            $report = $this->service->summary($dto->fiscalYear, $dto->orgId(), $user, $dto->asOfDate);
+            if ($report === null) {
+                ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงข้อมูลหน่วยงานนี้', $exit);
+                return;
+            }
+            $this->streamXlsx($report['rows'], $dto->fiscalYear);
+        } catch (\Throwable $e) {
+            error_log("[PlanVsActualController::export] {$e->getMessage()}");
+            ApiResponse::error('สร้างไฟล์ส่งออกไม่สำเร็จ', 500, null, $exit);
+        }
+    }
+
+    /**
+     * Build + stream the report as an xlsx attachment, then exit.
+     * Filename uses the integer fiscal year only (no user-controlled string).
+     *
+     * @param array<int,array<string,mixed>> $rows
+     */
+    private function streamXlsx(array $rows, int $fiscalYear): void
+    {
+        $spreadsheet = $this->buildSpreadsheet($rows, $fiscalYear);
+        $filename = sprintf('plan_vs_actual_%d.xlsx', $fiscalYear);
+        if (!headers_sent()) {
+            header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+            header('Content-Disposition: attachment; filename="' . $filename . '"');
+            header('X-Content-Type-Options: nosniff');
+            header('Cache-Control: max-age=0');
+        }
+        (new Xlsx($spreadsheet))->save('php://output');
+        exit;
+    }
+
+    /** @param array<int,array<string,mixed>> $rows */
+    private function buildSpreadsheet(array $rows, int $fiscalYear): Spreadsheet
+    {
+        $spreadsheet = new Spreadsheet();
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle('Plan vs Actual');
+        $spreadsheet->getProperties()
+            ->setCreator('HR Budget System')
+            ->setTitle('รายงานแผนงบประมาณเทียบผลเบิกจ่าย ปี ' . $fiscalYear);
+
+        $headers = [
+            'A' => 'หน่วยงาน',
+            'B' => 'แผนงาน',
+            'C' => 'รหัสกิจกรรม',
+            'D' => 'ผลผลิต/โครงการ',
+            'E' => 'รหัส พ.ร.บ.',
+            'F' => 'กิจกรรม',
+            'G' => 'งบรายจ่าย',
+            'H' => 'งบตาม พ.ร.บ.',
+            'I' => 'คำนวณจากอัตรากำลัง',
+            'J' => 'พิมพ์มือ',
+            'K' => 'งบที่ได้รับจัดสรร',
+            'L' => 'โอน/เปลี่ยนแปลง',
+            'M' => 'เบิกจ่าย',
+            'N' => 'PO คงค้าง',
+            'O' => 'รอเบิก',
+            'P' => 'รวมใช้ไป',
+            'Q' => 'ผลต่าง (ได้รับ - แผน)',
+            'R' => '% เทียบ พ.ร.บ.',
+            'S' => '% เทียบงบที่ได้รับ',
+            'T' => 'ณ วันที่',
+        ];
+        foreach ($headers as $col => $text) {
+            $sheet->setCellValue($col . '1', $text);
+            $sheet->getColumnDimension($col)->setAutoSize(true);
+        }
+        $sheet->getStyle('A1:T1')->applyFromArray([
+            'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
+            'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '4B5563']],
+            'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER],
+            'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN]],
+        ]);
+
+        $rowNum = 2;
+        foreach ($rows as $r) {
+            // Text columns are written as explicit strings so a leading
+            // '=', '+', '-', '@', tab or CR cannot be evaluated as a formula
+            // when the workbook is opened (CSV/Excel formula injection).
+            $sheet->setCellValueExplicit('A' . $rowNum, (string) $r['org_name'], DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit('B' . $rowNum, (string) $r['plan_name'], DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit('C' . $rowNum, (string) $r['plan_activity_code'], DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit('D' . $rowNum, (string) $r['project_name'], DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit('E' . $rowNum, (string) $r['project_fiscal_code'], DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit('F' . $rowNum, (string) $r['activity_name'], DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit('G' . $rowNum, (string) $r['expense_type_name'], DataType::TYPE_STRING);
+            $sheet->setCellValue('H' . $rowNum, $r['plan_allocated_pba']);
+            $sheet->setCellValue('I' . $rowNum, $r['plan_computed_pba']);
+            $sheet->setCellValue('J' . $rowNum, $r['plan_manual_pba']);
+            $sheet->setCellValue('K' . $rowNum, $r['allocated_received']);
+            $sheet->setCellValue('L' . $rowNum, $r['transfer']);
+            $sheet->setCellValue('M' . $rowNum, $r['disbursed']);
+            $sheet->setCellValue('N' . $rowNum, $r['po_commitment']);
+            $sheet->setCellValue('O' . $rowNum, $r['pending']);
+            $sheet->setCellValue('P' . $rowNum, $r['actual_total_used']);
+            $sheet->setCellValue('Q' . $rowNum, $r['plan_vs_received_diff']);
+            $sheet->setCellValue('R' . $rowNum, ((float) $r['plan_execution_pct']) / 100);
+            $sheet->setCellValue('S' . $rowNum, ((float) $r['net_execution_pct']) / 100);
+            $sheet->setCellValueExplicit('T' . $rowNum, (string) ($r['as_of_date'] ?? ''), DataType::TYPE_STRING);
+
+            $rowNum++;
+        }
+
+        $lastRow = $rowNum - 1;
+        if ($lastRow >= 2) {
+            $sheet->getStyle("H2:Q{$lastRow}")->getNumberFormat()->setFormatCode('#,##0.00');
+            $sheet->getStyle("R2:S{$lastRow}")->getNumberFormat()->setFormatCode('0.0%');
+            $sheet->getStyle("A2:T{$lastRow}")
+                ->applyFromArray(['borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN]]]);
+        }
+
+        return $spreadsheet;
+    }
+}

@@ -9,6 +9,11 @@ namespace App\Models;
 
 use App\Core\Database;
 
+/**
+ * Frozen legacy table: budgets / budget_allocations / budget_records are a
+ * read-only archive. Do not add new write queries against them; new budget
+ * facts go to budget_line_items and budget_monthly_snapshots.
+ */
 class BudgetRecord
 {
     /**

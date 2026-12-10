@@ -1,0 +1,112 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\Api;
+
+use App\Api\Controllers\PlanVsActualController;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * The Plan-vs-Actual export must write names/codes as explicit strings so a
+ * leading '=','+','-','@', tab or CR cannot execute as a formula when the
+ * workbook is opened (formula injection), and money/percent cells must stay
+ * numeric.
+ */
+final class PlanVsActualExportTest extends TestCase
+{
+    public function test_exported_text_cells_are_explicit_strings(): void
+    {
+        $sheet = $this->buildSheet([$this->row([
+            'org_name' => '=HYPERLINK("http://evil")',
+            'plan_name' => '+SUM(1,1)',
+            'plan_activity_code' => '-16002690001800000',
+            'project_name' => '@cmd',
+            'project_fiscal_code' => '16002070012001000001',
+            'activity_name' => '=1+1',
+            'expense_type_name' => "\t=cmd",
+            'as_of_date' => '2027-03-31',
+        ])]);
+
+        foreach (['A', 'B', 'C', 'D', 'E', 'F', 'G', 'T'] as $col) {
+            $this->assertSame(
+                \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING,
+                $sheet->getCell($col . '2')->getDataType(),
+                "column {$col} must be an explicit string"
+            );
+        }
+        $this->assertSame('=HYPERLINK("http://evil")', $sheet->getCell('A2')->getValue());
+        $this->assertSame('@cmd', $sheet->getCell('D2')->getValue());
+    }
+
+    public function test_exported_money_cells_stay_numeric(): void
+    {
+        $sheet = $this->buildSheet([$this->row([
+            'plan_allocated_pba' => 1200.0,
+            'plan_computed_pba' => 1000.0,
+            'plan_manual_pba' => 200.0,
+            'allocated_received' => 900.0,
+            'transfer' => 100.0,
+            'disbursed' => 250.0,
+            'po_commitment' => 50.0,
+            'pending' => 10.0,
+            'actual_total_used' => 310.0,
+            'plan_vs_received_diff' => -300.0,
+            'plan_execution_pct' => 20.8,
+            'net_execution_pct' => 31.0,
+        ])]);
+
+        $this->assertSame(1200.0, $sheet->getCell('H2')->getValue());
+        $this->assertSame(250.0, $sheet->getCell('M2')->getValue());
+        $this->assertSame(310.0, $sheet->getCell('P2')->getValue());
+        $this->assertSame(-300.0, $sheet->getCell('Q2')->getValue());
+        // Percent cells are stored as fractions so the 0.0% format applies.
+        $this->assertEqualsWithDelta(0.208, $sheet->getCell('R2')->getValue(), 1e-9);
+        $this->assertEqualsWithDelta(0.31, $sheet->getCell('S2')->getValue(), 1e-9);
+    }
+
+    public function test_export_headers_are_thai(): void
+    {
+        $sheet = $this->buildSheet([]);
+
+        $this->assertSame('หน่วยงาน', $sheet->getCell('A1')->getValue());
+        $this->assertSame('งบตาม พ.ร.บ.', $sheet->getCell('H1')->getValue());
+        $this->assertSame('ณ วันที่', $sheet->getCell('T1')->getValue());
+    }
+
+    /** @param array<string,mixed> $overrides @return array<string,mixed> */
+    private function row(array $overrides): array
+    {
+        return array_merge([
+            'org_name' => 'กองการเจ้าหน้าที่',
+            'plan_name' => 'แผนงาน',
+            'plan_activity_code' => '16002690001800000',
+            'project_name' => 'โครงการ',
+            'project_fiscal_code' => '16002070012001000001',
+            'activity_name' => 'กิจกรรม',
+            'expense_type_name' => 'งบบุคลากร',
+            'plan_allocated_pba' => 0.0,
+            'plan_computed_pba' => 0.0,
+            'plan_manual_pba' => 0.0,
+            'allocated_received' => 0.0,
+            'transfer' => 0.0,
+            'disbursed' => 0.0,
+            'po_commitment' => 0.0,
+            'pending' => 0.0,
+            'actual_total_used' => 0.0,
+            'plan_vs_received_diff' => 0.0,
+            'plan_execution_pct' => 0.0,
+            'net_execution_pct' => 0.0,
+            'as_of_date' => null,
+        ], $overrides);
+    }
+
+    /** @param array<int,array<string,mixed>> $rows */
+    private function buildSheet(array $rows): \PhpOffice\PhpSpreadsheet\Worksheet\Worksheet
+    {
+        $method = new \ReflectionMethod(PlanVsActualController::class, 'buildSpreadsheet');
+        $spreadsheet = $method->invoke(new PlanVsActualController(), $rows, 2570);
+
+        return $spreadsheet->getActiveSheet();
+    }
+}
