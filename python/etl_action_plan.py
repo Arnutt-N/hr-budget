@@ -704,7 +704,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output-json", metavar="PATH", help="write staging JSON")
     args = parser.parse_args(argv)
 
-    docs = find_documents(DOCS_DIR, YEARS, "*แผนปฏิบัติการ*{year}*.md")
+    docs = _find_documents(DOCS_DIR, YEARS, "*แผนปฏิบัติการ*{year}*.md")
     missing = [y for y in YEARS if y not in docs]
     if missing:
         print(

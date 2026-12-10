@@ -653,7 +653,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.all_agencies and args.agency not in DEPT_BY_CODE:
         parser.error(f"unknown agency code: {args.agency}")
 
-    docs = find_documents(DOCS_DIR, YEARS, "*{year}*.md")
+    docs = _find_documents(DOCS_DIR, YEARS, "*{year}*.md")
     missing = [y for y in YEARS if y not in docs]
     if missing:
         print(
