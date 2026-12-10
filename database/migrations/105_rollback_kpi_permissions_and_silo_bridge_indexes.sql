@@ -9,6 +9,12 @@
 -- table drop and the schema_migrations delete come after the commit, so the
 -- ledger never claims "not applied" while the revert is still incomplete.
 
+-- DATA NOTE (F10): rolling back drops the objects below; rows written
+-- against the forward schema only (kpi_target_organizations /
+-- migration_105_kpi_seed + the 105 grants) are NOT recoverable from
+-- the forward files. Dump those tables first (mysqldump) if the
+-- rollback must be lossless.
+
 SET @sql = (SELECT IF(COUNT(*) > 0,
     'ALTER TABLE budget_line_items DROP INDEX idx_bli_plan_vs_actual',
     'DO 0') FROM information_schema.STATISTICS

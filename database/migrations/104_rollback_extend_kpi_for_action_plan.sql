@@ -5,6 +5,12 @@
 -- derived from kpi_targets.organization_id, which the forward backfill
 -- recreates, so dropping the table loses no source-of-truth data.
 
+-- DATA NOTE (F10): rolling back drops the objects below; rows written
+-- against the forward schema only (kpi_target_organizations /
+-- migration_105_kpi_seed + the 105 grants) are NOT recoverable from
+-- the forward files. Dump those tables first (mysqldump) if the
+-- rollback must be lossless.
+
 SET @sql = (SELECT IF(COUNT(*) > 0,
     'ALTER TABLE kpi_targets DROP INDEX idx_kpi_targets_plan_grain',
     'DO 0') FROM information_schema.STATISTICS

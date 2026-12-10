@@ -43,6 +43,9 @@ import sys
 import unicodedata
 from typing import Any
 
+from etl_common import NUM_RE, fmt, parse_amount, read_lines, strip_md
+from etl_common import find_documents as _find_documents
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS_DIR = os.path.join(ROOT, "secrets", "docs", "ขาว-แดง")
 YEARS = (2569, 2570)
@@ -68,7 +71,6 @@ DEPT_BY_CODE = {code: name for name, code in DEPARTMENTS}
 YEAR_TOTALS = {2569: 29393973100.00, 2570: 28854630500.00}
 OPS_TOTALS = {2569: 1017271100.00, 2570: 893355900.00}
 
-NUM_RE = r"-?[\d,]+(?:\.\d+)?"
 BLOCKED_STRATEGIC = (
     "BLOCKED: strategic_nodes and plan_strategic_links are not emitted.\n"
     "  * §4.1 is a flat PDF text dump whose cells wrap across lines without a\n"
@@ -95,24 +97,6 @@ def norm(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
-def strip_md(s: str) -> str:
-    return s.replace("**", "").replace("*", "").strip()
-
-
-def parse_amount(tok: str) -> float | None:
-    """Thai-formatted amount -> float; '-' means absent (None)."""
-    tok = strip_md(tok)
-    if tok in ("-", "–", ""):
-        return None
-    m = re.search(NUM_RE, tok)
-    if not m:
-        return None
-    try:
-        return float(m.group(0).replace(",", ""))
-    except ValueError:
-        return None
-
-
 def num_values(text: str) -> list[float | None]:
     """All amount tokens in a text, preserving '-' as None."""
     values: list[float | None] = []
@@ -121,22 +105,8 @@ def num_values(text: str) -> list[float | None]:
     return values
 
 
-def fmt(value: float | None) -> str:
-    return "-" if value is None else f"{value:,.2f}"
-
-
 def find_documents() -> dict[int, str]:
-    docs: dict[int, str] = {}
-    for year in YEARS:
-        matches = sorted(glob.glob(os.path.join(DOCS_DIR, f"*{year}*.md")))
-        if matches:
-            docs[year] = matches[0]
-    return docs
-
-
-def read_lines(path: str) -> list[str]:
-    with open(path, encoding="utf-8") as fh:
-        return fh.read().splitlines()
+    return _find_documents(DOCS_DIR, YEARS, "*{year}*.md")
 
 
 def split_departments(lines: list[str]) -> dict[str, list[str]]:
@@ -431,7 +401,11 @@ def build_rows(
                                 "budget_source": source,
                                 "projection_type": ptype,
                                 "amount": f"{amount_million * 1_000_000:.2f}",
-                                "grain_key": f"{year}|{target}|{code}|-1|-1|-1|{source}|{ptype}",
+                                "grain_key": f"{year}|{target}|-1|-1|-1|-1|{source}|{ptype}",  # F12: org segment
+                                # is -1 (unmapped): no loader in this repo consumes the
+                                # staging JSON yet, so whoever loads it must resolve
+                                # organization_code first and rebuild the key with
+                                # MtefRepository::grainKey() (org segment = numeric id).
                             }
                         )
 
@@ -681,7 +655,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.all_agencies and args.agency not in DEPT_BY_CODE:
         parser.error(f"unknown agency code: {args.agency}")
 
-    docs = find_documents()
+    docs = _find_documents(DOCS_DIR, YEARS, "*{year}*.md")
     missing = [y for y in YEARS if y not in docs]
     if missing:
         print(

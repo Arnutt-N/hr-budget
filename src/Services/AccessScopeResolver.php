@@ -332,4 +332,80 @@ final class AccessScopeResolver
 
         return array_map('intval', $filter['params']);
     }
+
+    /**
+     * Report scope for a caller + requested org: denied (no scope at all, or
+     * the requested org is outside the granted subtree), unrestricted
+     * (admin / 'all' grant, filter null), or the fragment constraining every
+     * query to the granted org ids. `$user = null` (legacy callers / tests)
+     * is unrestricted. The fragment's column expression is the caller's
+     * choice because tracking queries alias it (`ds.`) while snapshot
+     * queries must not reuse that alias — build snapshot fragments from the
+     * returned orgIds via idsFilter() instead.
+     *
+     * @param array<string,mixed>|null $user
+     * @return array{denied:bool, filter:?array{sql:string,params:array<int,mixed>}, orgIds:list<int>|null, scope:string}
+     */
+    public function resolveReportScope(?array $user, ?int $orgId, string $column): array
+    {
+        if ($user === null) {
+            return ['denied' => false, 'filter' => null, 'orgIds' => null, 'scope' => 'all'];
+        }
+
+        $filter = $this->orgScopeFilter($user, $column);
+        if ($filter['sql'] === '1=0') {
+            return ['denied' => true, 'filter' => null, 'orgIds' => [], 'scope' => 'subtree'];
+        }
+        if ($filter['sql'] === '1=1') {
+            return ['denied' => false, 'filter' => null, 'orgIds' => null, 'scope' => 'all'];
+        }
+
+        $orgIds = self::orgIdsFromFilter($filter) ?? [];
+        if ($orgId !== null && !in_array($orgId, $orgIds, true)) {
+            return ['denied' => true, 'filter' => null, 'orgIds' => $orgIds, 'scope' => 'subtree'];
+        }
+
+        return ['denied' => false, 'filter' => $filter, 'orgIds' => $orgIds, 'scope' => 'subtree'];
+    }
+
+    /**
+     * Read reach of a user as an org-id list (null = unrestricted), for
+     * services whose reads are org-scoped by orgScopeFilter().
+     *
+     * @param array<string,mixed> $user
+     * @return list<int>|null
+     */
+    public function readOrgIds(array $user): ?array
+    {
+        return self::orgIdsFromFilter($this->orgScopeFilter($user));
+    }
+
+    /**
+     * True when $organizationId is visible within a resolved reach
+     * (null = unrestricted, null id = no explicit org requested).
+     *
+     * @param list<int>|null $orgIds
+     */
+    public static function allowsOrg(?array $orgIds, ?int $organizationId): bool
+    {
+        return $organizationId === null || $orgIds === null || in_array($organizationId, $orgIds, true);
+    }
+
+    /**
+     * Append-style scope fragment: '' = no filter, ' AND 1=0' = deny all,
+     * otherwise ' AND <column> IN (?,...)'. For inline-SQL readers that
+     * interpolate the fragment directly instead of taking a filter array.
+     *
+     * @param list<int>|null $orgIds
+     * @return array{string, list<int>}
+     */
+    public static function appendFilter(?array $orgIds, string $column = 'organization_id'): array
+    {
+        $filter = self::idsFilter($orgIds, $column);
+        if ($filter === null) {
+            return ['', []];
+        }
+
+        return [' AND ' . $filter['sql'], $filter['params']];
+    }
 }

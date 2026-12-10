@@ -15,6 +15,8 @@ use App\Core\Database;
  */
 final class CommitmentRepository
 {
+    use ReferencesExistence;
+
     /**
      * @param array{sql:string,params:list<int>}|null $scopeFilter
      * @return array<int,array<string,mixed>>

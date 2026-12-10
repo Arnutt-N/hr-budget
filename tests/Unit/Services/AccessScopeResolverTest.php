@@ -194,4 +194,45 @@ class AccessScopeResolverTest extends RbacSqliteTestCase
         $afterGrant = (new AccessScopeResolver())->resolve($user);
         $this->assertContains('budget.edit', $afterGrant['permissions']);
     }
+    /** @test */
+    public function resolve_report_scope_denies_org_outside_subtree(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $user = $this->makeUser('viewer');
+        $this->grant($user['id'], 'viewer', 'organization', $org);
+
+        $denied = (new AccessScopeResolver())->resolveReportScope($user, $org + 999, 'organization_id');
+        $this->assertTrue($denied['denied']);
+        $this->assertSame('subtree', $denied['scope']);
+
+        $allowed = (new AccessScopeResolver())->resolveReportScope($user, $org, 'organization_id');
+        $this->assertFalse($allowed['denied']);
+        $this->assertSame([$org], $allowed['orgIds']);
+    }
+
+    /** @test */
+    public function resolve_report_scope_null_user_is_unrestricted(): void
+    {
+        $scope = (new AccessScopeResolver())->resolveReportScope(null, 42, 'ds.organization_id');
+
+        $this->assertFalse($scope['denied']);
+        $this->assertNull($scope['filter']);
+        $this->assertNull($scope['orgIds']);
+        $this->assertSame('all', $scope['scope']);
+    }
+
+    /** @test */
+    public function append_filter_semantics_match_ids_filter(): void
+    {
+        $this->assertSame(['', []], AccessScopeResolver::appendFilter(null));
+        $this->assertSame([' AND 1=0', []], AccessScopeResolver::appendFilter([]));
+        $this->assertSame(
+            [' AND organization_id IN (?,?)', [1, 2]],
+            AccessScopeResolver::appendFilter([1, 2])
+        );
+        $this->assertSame(
+            [' AND s.organization_id IN (?)', [7]],
+            AccessScopeResolver::appendFilter([7], 's.organization_id')
+        );
+    }
 }

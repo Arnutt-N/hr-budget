@@ -131,7 +131,7 @@ final class BudgetExecutionRepository
      *   projects: array<int,string>
      * }
      */
-    public function snapshotDisplayNames(array $organizationIds, array $activityIds): array
+    public function snapshotDisplayNames(array $organizationIds, array $activityIds, array $extraProjectIds = []): array
     {
         $organizations = [];
         foreach ($this->rowsById('organizations', 'id, name_th', $organizationIds) as $row) {
@@ -147,6 +147,14 @@ final class BudgetExecutionRepository
             ];
             if ($row['project_id'] !== null) {
                 $projectIds[] = (int) $row['project_id'];
+            }
+        }
+        // F5: snapshot rows may carry a project_id the activity catalog no
+        // longer links to (or never did); their names resolve here too so
+        // the report labels them instead of falling back to null.
+        foreach ($extraProjectIds as $extraProjectId) {
+            if ((int) $extraProjectId > 0) {
+                $projectIds[] = (int) $extraProjectId;
             }
         }
 

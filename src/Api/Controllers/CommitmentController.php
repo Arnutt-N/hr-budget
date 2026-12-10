@@ -189,6 +189,13 @@ final class CommitmentController
             case 'forbidden':
                 ApiResponse::forbidden('ไม่มีสิทธิ์จัดการรายการผูกพันของหน่วยงานนี้', $exit);
                 return;
+            case 'reference_not_found':
+                ApiResponse::validationFailed(
+                    ['references' => 'ไม่พบรายการอ้างอิงที่ระบุในระบบ'],
+                    'ข้อมูลไม่ถูกต้อง',
+                    $exit
+                );
+                return;
             case 'organization_not_found':
                 ApiResponse::validationFailed(
                     ['organization_id' => 'ไม่พบหน่วยงานนี้ในระบบ'],

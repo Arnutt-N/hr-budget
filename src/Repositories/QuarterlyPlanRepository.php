@@ -14,6 +14,8 @@ use App\Core\Database;
  */
 final class QuarterlyPlanRepository
 {
+    use ReferencesExistence;
+
     /**
      * @param array{sql:string,params:list<int>}|null $scopeFilter
      * @return array<int,array<string,mixed>>
@@ -105,6 +107,26 @@ final class QuarterlyPlanRepository
             'q4' => (float) ($row['q4'] ?? 0),
             'total' => (float) ($row['total'] ?? 0),
         ];
+    }
+
+    /**
+     * Monthly tracking flows for the F3 fallback in QuarterlyPlanService:
+     * disbursed sum and budget stock (allocated+transfer) per record_month.
+     *
+     * @param list<int>|null $orgIds
+     * @return array<int,array<string,mixed>>
+     */
+    public function trackingMonthlyTotals(int $fiscalYear, ?array $orgIds): array
+    {
+        [$scopeSql, $scopeParams] = \App\Services\AccessScopeResolver::appendFilter($orgIds);
+        $sql = "SELECT record_month AS month,
+                       COALESCE(SUM(disbursed), 0) AS disbursed,
+                       COALESCE(SUM(allocated + transfer), 0) AS budget
+                  FROM budget_trackings
+                 WHERE fiscal_year = ?{$scopeSql}
+                 GROUP BY record_month";
+
+        return Database::query($sql, array_merge([$fiscalYear], $scopeParams));
     }
 
     public function organizationExists(int $id): bool

@@ -41,8 +41,8 @@ final class QuarterlyPlanService
         ?int $organizationId = null,
         ?int $planId = null,
     ): ?array {
-        $orgIds = $this->readOrgIds($user);
-        if (!$this->allowsOrg($orgIds, $organizationId)) {
+        $orgIds = $this->resolver->readOrgIds($user);
+        if (!AccessScopeResolver::allowsOrg($orgIds, $organizationId)) {
             return null;
         }
 
@@ -63,6 +63,9 @@ final class QuarterlyPlanService
         }
         if (!$this->repo->organizationExists($dto->organizationId)) {
             return ['ok' => false, 'error' => 'organization_not_found'];
+        }
+        if (!$this->repo->referencesExist($dto->planId, $dto->projectId, $dto->activityId, $dto->expenseTypeId)) {
+            return ['ok' => false, 'error' => 'reference_not_found'];
         }
 
         $actorId = $this->actorId($user);
@@ -91,6 +94,9 @@ final class QuarterlyPlanService
         }
         if (!$this->repo->organizationExists($dto->organizationId)) {
             return ['ok' => false, 'error' => 'organization_not_found'];
+        }
+        if (!$this->repo->referencesExist($dto->planId, $dto->projectId, $dto->activityId, $dto->expenseTypeId)) {
+            return ['ok' => false, 'error' => 'reference_not_found'];
         }
 
         $this->repo->update($id, $this->rowData($dto, $user));
@@ -129,8 +135,8 @@ final class QuarterlyPlanService
      */
     public function vsActual(array $user, int $fiscalYear, ?int $organizationId = null): ?array
     {
-        $orgIds = $this->readOrgIds($user);
-        if (!$this->allowsOrg($orgIds, $organizationId)) {
+        $orgIds = $this->resolver->readOrgIds($user);
+        if (!AccessScopeResolver::allowsOrg($orgIds, $organizationId)) {
             return null;
         }
 
@@ -141,6 +147,11 @@ final class QuarterlyPlanService
 
         $snapshotOrgIds = $organizationId !== null ? [$organizationId] : $orgIds;
         $series = $this->snapshots->monthlySeries($fiscalYear, $snapshotOrgIds);
+        if (($series['data_source'] ?? null) === 'tracking') {
+            // F3: no org_total snapshots for this year/scope — fall back to
+            // monthly tracking flows instead of reporting zero actuals.
+            $series = $this->trackingQuarterlySeries($fiscalYear, $snapshotOrgIds);
+        }
 
         $actuals = [];
         foreach ($series['quarterly'] as $entry) {
@@ -189,18 +200,50 @@ final class QuarterlyPlanService
     }
 
     /**
-     * @param array<string,mixed> $user
-     * @return list<int>|null null = unrestricted
+     * Quarterly actuals from budget_trackings monthly flows (F3 fallback
+     * when the year has no org_total snapshots). Months bucket into fiscal
+     * quarters (Oct-Dec = Q1, ...); budget stock is allocated+transfer as
+     * recorded in the tracking rows of that quarter.
+     *
+     * @param list<int>|null $orgIds
+     * @return array<string,mixed>
      */
-    private function readOrgIds(array $user): ?array
+    private function trackingQuarterlySeries(int $fiscalYear, ?array $orgIds): array
     {
-        return AccessScopeResolver::orgIdsFromFilter($this->resolver->orgScopeFilter($user));
-    }
+        $rows = $this->repo->trackingMonthlyTotals($fiscalYear, $orgIds);
 
-    /** @param list<int>|null $orgIds */
-    private function allowsOrg(?array $orgIds, ?int $organizationId): bool
-    {
-        return $organizationId === null || $orgIds === null || in_array($organizationId, $orgIds, true);
+        $labels = [
+            1 => 'ไตรมาส 1 (ต.ค.–ธ.ค.)',
+            2 => 'ไตรมาส 2 (ม.ค.–มี.ค.)',
+            3 => 'ไตรมาส 3 (เม.ย.–มิ.ย.)',
+            4 => 'ไตรมาส 4 (ก.ค.–ก.ย.)',
+        ];
+        $byQuarter = [];
+        foreach ($rows as $row) {
+            $month = (int) ($row['month'] ?? 0);
+            if ($month < 1 || $month > 12) {
+                continue;
+            }
+            $quarter = intdiv(($month - 10 + 12) % 12, 3) + 1;
+            $byQuarter[$quarter]['disbursed'] = ($byQuarter[$quarter]['disbursed'] ?? 0.0) + (float) ($row['disbursed'] ?? 0);
+            $byQuarter[$quarter]['budget'] = ($byQuarter[$quarter]['budget'] ?? 0.0) + (float) ($row['budget'] ?? 0);
+        }
+
+        $quarterly = [];
+        for ($q = 1; $q <= 4; $q++) {
+            $quarterly[] = [
+                'quarter' => $q,
+                'label' => $labels[$q],
+                'disbursed' => $byQuarter[$q]['disbursed'] ?? 0.0,
+                'budget' => $byQuarter[$q]['budget'] ?? 0.0,
+            ];
+        }
+
+        return [
+            'quarterly' => $quarterly,
+            'data_source' => 'tracking',
+            'as_of_date' => null,
+        ];
     }
 
     /**

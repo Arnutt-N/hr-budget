@@ -73,7 +73,7 @@ final class KpiService
         // Definitions are global catalog objects (no owner org). A scoped
         // kpi.manage grant must not create ministry-wide definitions; only a
         // full-scope caller (super admin / hasAll) may.
-        if ($this->visibleOrgIds($user, 'kpi.manage') !== null) {
+        if ($this->resolver->orgIdsForPermission($user, 'kpi.manage') !== null) {
             return ['ok' => false, 'error' => 'forbidden'];
         }
         if (!$this->repo->sourceExists($dto->kpiSourceId)) {
@@ -98,7 +98,7 @@ final class KpiService
         if ($this->repo->findDefinition($id) === null) {
             return ['ok' => false, 'error' => 'not_found'];
         }
-        if ($this->visibleOrgIds($user, 'kpi.manage') !== null) {
+        if ($this->resolver->orgIdsForPermission($user, 'kpi.manage') !== null) {
             return ['ok' => false, 'error' => 'forbidden'];
         }
         if (!$this->repo->sourceExists($dto->kpiSourceId)) {
@@ -119,7 +119,7 @@ final class KpiService
         if ($this->repo->findDefinition($id) === null) {
             return ['ok' => false, 'error' => 'not_found'];
         }
-        if ($this->visibleOrgIds($user, 'kpi.manage') !== null) {
+        if ($this->resolver->orgIdsForPermission($user, 'kpi.manage') !== null) {
             return ['ok' => false, 'error' => 'forbidden'];
         }
         $this->repo->softDeleteDefinition($id, $this->actorId($user));
@@ -134,14 +134,14 @@ final class KpiService
      */
     public function targets(array $user, array $filters): array
     {
-        return $this->repo->targets($filters, $this->visibleOrgIds($user, 'kpi.view'));
+        return $this->repo->targets($filters, $this->resolver->orgIdsForPermission($user, 'kpi.view'));
     }
 
     /** @param array<string,mixed> $user @return array<string,mixed>|null */
     public function target(array $user, int $id): ?array
     {
         $target = $this->repo->findTarget($id);
-        if ($target === null || !$this->repo->isTargetVisible($id, $this->visibleOrgIds($user, 'kpi.view'))) {
+        if ($target === null || !$this->repo->isTargetVisible($id, $this->resolver->orgIdsForPermission($user, 'kpi.view'))) {
             return null;
         }
         $target['owners'] = $this->repo->ownersForTargets([$id])[$id] ?? [];
@@ -157,7 +157,7 @@ final class KpiService
             return ['ok' => false, 'error' => 'definition_not_found'];
         }
 
-        $visibleOrgIds = $this->visibleOrgIds($user, 'kpi.manage');
+        $visibleOrgIds = $this->resolver->orgIdsForPermission($user, 'kpi.manage');
         $requestOrgIds = $this->requestOrgIds($dto);
         if ($visibleOrgIds !== null) {
             if ($requestOrgIds === []) {
@@ -192,7 +192,7 @@ final class KpiService
         if ($target === null) {
             return ['ok' => false, 'error' => 'not_found'];
         }
-        $visibleOrgIds = $this->visibleOrgIds($user, 'kpi.manage');
+        $visibleOrgIds = $this->resolver->orgIdsForPermission($user, 'kpi.manage');
         if ($visibleOrgIds !== null) {
             if (!$this->repo->isTargetVisible($id, $visibleOrgIds)) {
                 return ['ok' => false, 'error' => 'forbidden'];
@@ -234,7 +234,7 @@ final class KpiService
         if ($this->repo->findTarget($id) === null) {
             return ['ok' => false, 'error' => 'not_found'];
         }
-        $visibleOrgIds = $this->visibleOrgIds($user, 'kpi.manage');
+        $visibleOrgIds = $this->resolver->orgIdsForPermission($user, 'kpi.manage');
         if ($visibleOrgIds !== null) {
             if (!$this->repo->isTargetVisible($id, $visibleOrgIds)) {
                 return ['ok' => false, 'error' => 'forbidden'];
@@ -268,7 +268,7 @@ final class KpiService
      */
     public function actuals(array $user, ?int $targetId, ?int $fiscalYear): ?array
     {
-        $visibleOrgIds = $this->visibleOrgIds($user, 'kpi.view');
+        $visibleOrgIds = $this->resolver->orgIdsForPermission($user, 'kpi.view');
         if ($targetId !== null
             && ($this->repo->findTarget($targetId) === null || !$this->repo->isTargetVisible($targetId, $visibleOrgIds))) {
             return null;
@@ -292,7 +292,7 @@ final class KpiService
         if ($target === null) {
             return ['ok' => false, 'error' => 'not_found'];
         }
-        $recordScope = $this->visibleOrgIds($user, 'kpi.record_actual');
+        $recordScope = $this->resolver->orgIdsForPermission($user, 'kpi.record_actual');
         if (!$this->repo->isTargetVisible($dto->kpiTargetId, $recordScope)) {
             return ['ok' => false, 'error' => 'forbidden'];
         }
@@ -350,7 +350,7 @@ final class KpiService
         if ($actual === null) {
             return ['ok' => false, 'error' => 'not_found'];
         }
-        $visibleOrgIds = $this->visibleOrgIds($user, 'kpi.manage');
+        $visibleOrgIds = $this->resolver->orgIdsForPermission($user, 'kpi.manage');
         if (!$this->repo->isTargetVisible((int) $actual['kpi_target_id'], $visibleOrgIds)) {
             return ['ok' => false, 'error' => 'forbidden'];
         }
@@ -380,7 +380,7 @@ final class KpiService
      */
     public function dashboard(array $user, KpiDashboardQueryDto $dto): ?array
     {
-        $visibleOrgIds = $this->visibleOrgIds($user, 'kpi.view');
+        $visibleOrgIds = $this->resolver->orgIdsForPermission($user, 'kpi.view');
         $orgId = $dto->orgId();
         if ($orgId !== null && $visibleOrgIds !== null && !in_array($orgId, $visibleOrgIds, true)) {
             return null;
@@ -492,27 +492,6 @@ final class KpiService
         }
 
         return $rowValue !== null && (int) $rowValue === (int) $targetValue;
-    }
-
-    /**
-     * Resolve the caller's reach for one permission. null = unrestricted
-     * (legacy admin or a scope=all grant for that permission).
-     *
-     * @param array<string,mixed> $user
-     * @return list<int>|null
-     */
-    private function visibleOrgIds(array $user, string $permission): ?array
-    {
-        $scope = $this->resolver->resolve($user);
-        if ($scope['isSuperAdmin']) {
-            return null;
-        }
-        $permissionScope = $this->resolver->resolveForPermission((int) ($user['id'] ?? 0), $permission);
-        if ($permissionScope['hasAll']) {
-            return null;
-        }
-
-        return array_map('intval', $permissionScope['orgIds']);
     }
 
     /** @param list<array{organization_id:int,ownership_role:string,sub_target_value:?string,sub_target_note:?string}> $owners */

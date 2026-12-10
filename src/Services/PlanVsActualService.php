@@ -118,7 +118,7 @@ final class PlanVsActualService
         ?array $user,
         ?string $asOfDate,
     ): ?array {
-        $scope = $this->scopeFor($user, $orgId);
+        $scope = $this->scopeResolver->resolveReportScope($user, $orgId, self::ORG_EXPR);
         if ($scope['denied']) {
             return null;
         }
@@ -129,7 +129,7 @@ final class PlanVsActualService
             ? $this->snapshotRepo->latestActivityBreakdown(
                 $fiscalYear,
                 $orgId,
-                $this->snapshotScopeFilter($scope['orgIds']),
+                AccessScopeResolver::idsFilter($scope['orgIds']),
                 $asOfDate,
             )
             : [];
@@ -176,7 +176,13 @@ final class PlanVsActualService
 
         $rows = $this->decorateRows(array_values($merged));
 
-        if ($actualRows === []) {
+        if ($actualRows === [] && $planId !== null) {
+            // F7: a plan-filtered hierarchy cannot claim org-wide totals;
+            // its summary is the filtered rows with zero actuals.
+            $asOf = $this->snapshotRepo->latestDate($fiscalYear, $snapshotOrgIds, $asOfDate, 'org_total');
+            $summary = $this->summaryFromRows($rows);
+            $dataSource = $asOf !== null ? 'snapshot' : 'none';
+        } elseif ($actualRows === []) {
             $orgSummary = $this->snapshotRepo->latestOrgSummary($fiscalYear, $snapshotOrgIds, $asOfDate);
             $asOf = $orgSummary['as_of_date'] ?? null;
             $dataSource = $asOf !== null ? 'snapshot' : 'none';
@@ -536,54 +542,4 @@ final class PlanVsActualService
         ));
     }
 
-    /**
-     * Resolve the caller's report scope. Denied = explicit org outside the
-     * granted subtree or no scope at all; unrestricted = admin / 'all' grant.
-     *
-     * @param array<string,mixed>|null $user
-     * @return array{denied:bool, filter:?array{sql:string,params:array<int,mixed>}, orgIds:list<int>|null, scope:string}
-     */
-    private function scopeFor(?array $user, ?int $orgId): array
-    {
-        if ($user === null) {
-            return ['denied' => false, 'filter' => null, 'orgIds' => null, 'scope' => 'all'];
-        }
-
-        $filter = $this->scopeResolver->orgScopeFilter($user, self::ORG_EXPR);
-        if ($filter['sql'] === '1=0') {
-            return ['denied' => true, 'filter' => null, 'orgIds' => [], 'scope' => 'subtree'];
-        }
-        if ($filter['sql'] === '1=1') {
-            return ['denied' => false, 'filter' => null, 'orgIds' => null, 'scope' => 'all'];
-        }
-
-        $orgIds = AccessScopeResolver::orgIdsFromFilter($filter) ?? [];
-        if ($orgId !== null && !in_array($orgId, $orgIds, true)) {
-            return ['denied' => true, 'filter' => null, 'orgIds' => $orgIds, 'scope' => 'subtree'];
-        }
-
-        return ['denied' => false, 'filter' => $filter, 'orgIds' => $orgIds, 'scope' => 'subtree'];
-    }
-
-    /**
-     * Org-scope fragment for budget_monthly_snapshots (the plan-side fragment
-     * carries the owner expression, which the snapshot table does not have).
-     *
-     * @param list<int>|null $orgIds
-     * @return array{sql:string,params:array<int,mixed>}|null
-     */
-    private function snapshotScopeFilter(?array $orgIds): ?array
-    {
-        if ($orgIds === null) {
-            return null;
-        }
-        if ($orgIds === []) {
-            return ['sql' => '1=0', 'params' => []];
-        }
-
-        return [
-            'sql' => 'organization_id IN (' . implode(',', array_fill(0, count($orgIds), '?')) . ')',
-            'params' => array_map('intval', $orgIds),
-        ];
-    }
 }

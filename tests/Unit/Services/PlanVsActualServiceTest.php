@@ -301,6 +301,19 @@ final class PlanVsActualServiceTest extends TestCase
     }
 
     /** @test */
+    public function hierarchy_plan_filter_never_claims_org_wide_totals(): void
+    {
+        // F7: in org_only mode (no activity_item snapshots) a plan-filtered
+        // hierarchy must not present org-wide totals as the plan's own.
+        $this->assertNotNull($this->service()->hierarchy(2570, null, 999));
+        $hierarchy = $this->service()->hierarchy(2570, null, 999);
+
+        $this->assertNotNull($hierarchy);
+        $this->assertSame([], $hierarchy['plans']);
+        $this->assertSame(0.0, $hierarchy['summary']['allocated_received']);
+        $this->assertSame('none', $hierarchy['data_source']);
+    }
+
     public function hierarchy_filters_by_plan_and_denies_foreign_orgs(): void
     {
         $this->seedActivitySnapshots();

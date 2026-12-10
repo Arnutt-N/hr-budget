@@ -145,6 +145,22 @@ final class CommitmentServiceTest extends RbacSqliteTestCase
         self::assertSame(1, (int) $rows[1]['commitment_count']);
     }
 
+    public function testCreateRejectsUnknownReferencesWith422Code(): void
+    {
+        $dto = new UpsertCommitmentDto(
+            fiscalYear: 2568,
+            organizationId: $this->orgA,
+            planId: 9999,
+            itemName: 'รายการผูกพันทดสอบ',
+        );
+
+        $result = $this->service()->create($this->editorFor($this->orgA), $dto);
+
+        self::assertFalse($result['ok']);
+        self::assertSame('reference_not_found', $result['error']);
+        self::assertSame(0, (int) Database::queryOne('SELECT COUNT(*) AS n FROM multi_year_commitments')['n']);
+    }
+
     public function testShowIsScopedToTheCallersOrganizations(): void
     {
         $foreignId = $this->insertCommitment(['organization_id' => $this->orgB]);

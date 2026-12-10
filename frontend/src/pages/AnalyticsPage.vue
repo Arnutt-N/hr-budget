@@ -140,7 +140,10 @@ const comparisonSource = computed<SourceInfo | null>(() => {
     : undefined
   const dataSource = data.data_source ?? row?.data_source
   if (!dataSource) return null
-  return { dataSource, asOfDate: data.as_of_date ?? row?.as_of_date ?? null }
+  // F8: in year view the badge must name a source only when a row/year
+  // actually carries it; borrowing another year's row mislabels the chart.
+  const asOfDate = data.as_of_date ?? (data.dimension === 'year' ? row?.as_of_date ?? null : null)
+  return { dataSource, asOfDate }
 })
 
 const forecastSource = computed<SourceInfo | null>(() => {

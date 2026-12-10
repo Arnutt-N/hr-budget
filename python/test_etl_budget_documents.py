@@ -33,6 +33,21 @@ skip_without_docs = unittest.skipUnless(
 )
 
 
+class MainEntryPointTests(unittest.TestCase):
+    """Regression (interrogate F1): main() must not crash on the wrapper name."""
+
+    def test_action_plan_main_runs(self):
+        # Docs present on this machine: main() must complete, not TypeError.
+        # UTF-8 reconfigure mirrors the CLI entry block (sys.stdout encoding
+        # differs under the test runner's cp874 console).
+        sys.stdout.reconfigure(encoding="utf-8")
+        self.assertEqual(etl_action_plan.main([]), 0)
+
+    def test_khaodaeng_main_runs(self):
+        sys.stdout.reconfigure(encoding="utf-8")
+        self.assertEqual(etl_khaodaeng_moj.main([]), 0)
+
+
 class NumberParsingTests(unittest.TestCase):
     def test_thai_commas(self):
         self.assertEqual(etl_action_plan.parse_amount("1,017,271,100.00"), 1017271100.0)

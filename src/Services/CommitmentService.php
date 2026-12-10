@@ -36,8 +36,8 @@ final class CommitmentService
         ?string $budgetSource = null,
         ?int $provinceId = null,
     ): ?array {
-        $orgIds = $this->readOrgIds($user);
-        if (!$this->allowsOrg($orgIds, $organizationId)) {
+        $orgIds = $this->resolver->readOrgIds($user);
+        if (!AccessScopeResolver::allowsOrg($orgIds, $organizationId)) {
             return null;
         }
 
@@ -61,8 +61,8 @@ final class CommitmentService
         if ($commitment === null) {
             return null;
         }
-        $orgIds = $this->readOrgIds($user);
-        if (!$this->allowsOrg($orgIds, (int) $commitment['organization_id'])) {
+        $orgIds = $this->resolver->readOrgIds($user);
+        if (!AccessScopeResolver::allowsOrg($orgIds, (int) $commitment['organization_id'])) {
             return null;
         }
         $commitment['schedules'] = $this->repo->schedules($id);
@@ -79,6 +79,9 @@ final class CommitmentService
         }
         if (!$this->repo->organizationExists($dto->organizationId)) {
             return ['ok' => false, 'error' => 'organization_not_found'];
+        }
+        if (!$this->repo->referencesExist($dto->planId, $dto->projectId, $dto->activityId, $dto->expenseTypeId)) {
+            return ['ok' => false, 'error' => 'reference_not_found'];
         }
 
         Database::beginTransaction();
@@ -113,6 +116,9 @@ final class CommitmentService
         }
         if (!$this->repo->organizationExists($dto->organizationId)) {
             return ['ok' => false, 'error' => 'organization_not_found'];
+        }
+        if (!$this->repo->referencesExist($dto->planId, $dto->projectId, $dto->activityId, $dto->expenseTypeId)) {
+            return ['ok' => false, 'error' => 'reference_not_found'];
         }
 
         Database::beginTransaction();
@@ -155,8 +161,8 @@ final class CommitmentService
      */
     public function summary(array $user, int $fiscalYear, ?int $organizationId = null): ?array
     {
-        $orgIds = $this->readOrgIds($user);
-        if (!$this->allowsOrg($orgIds, $organizationId)) {
+        $orgIds = $this->resolver->readOrgIds($user);
+        if (!AccessScopeResolver::allowsOrg($orgIds, $organizationId)) {
             return null;
         }
 
@@ -171,18 +177,4 @@ final class CommitmentService
         ];
     }
 
-    /**
-     * @param array<string,mixed> $user
-     * @return list<int>|null null = unrestricted
-     */
-    private function readOrgIds(array $user): ?array
-    {
-        return AccessScopeResolver::orgIdsFromFilter($this->resolver->orgScopeFilter($user));
-    }
-
-    /** @param list<int>|null $orgIds */
-    private function allowsOrg(?array $orgIds, ?int $organizationId): bool
-    {
-        return $organizationId === null || $orgIds === null || in_array($organizationId, $orgIds, true);
-    }
 }
