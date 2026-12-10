@@ -1,4 +1,5 @@
 import { apiFetch, requireOk } from '@/composables/useApi'
+import { finiteNumber } from '@/lib/number'
 import type {
   ExpenseCategoryRow,
   FiscalCodeCountRow,
@@ -44,15 +45,6 @@ export interface FiscalCodeFetchOptions {
 }
 
 const INVALID_ROW = 'ข้อมูลรายงานรหัสงบประมาณไม่ถูกต้อง'
-
-function finiteNumber(value: unknown): number | null {
-  if (typeof value === 'number' && Number.isFinite(value)) return value
-  if (typeof value === 'string' && value.trim() !== '') {
-    const parsed = Number(value)
-    if (Number.isFinite(parsed)) return parsed
-  }
-  return null
-}
 
 function firstStringCode(raw: WireFiscalCodeRow): string {
   for (const key of ['code', 'activity_code', 'parent_code', 'agency_code'] as const) {

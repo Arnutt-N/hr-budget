@@ -104,6 +104,26 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/pages/DocumentVaultPage.vue'),
         meta: { title: 'คลังเอกสาร' },
       },
+      // Plan-vs-actual bridge report (report.view — RBAC org scope server-side)
+      {
+        path: 'plan-vs-actual',
+        name: 'plan-vs-actual',
+        component: () => import('@/pages/PlanVsActualPage.vue'),
+        meta: { title: 'แผนงบประมาณเทียบผลเบิกจ่าย', permission: 'report.view' },
+      },
+      // KPI dashboard (kpi.view — multi-owner org scope enforced by KpiService)
+      {
+        path: 'kpi',
+        name: 'kpi',
+        component: () => import('@/pages/KpiDashboardPage.vue'),
+        meta: { title: 'ตัวชี้วัดและผลสัมฤทธิ์ (KPI)', permission: 'kpi.view' },
+      },
+      {
+        path: 'kpi/manage',
+        name: 'kpi-manage',
+        component: () => import('@/pages/KpiManagePage.vue'),
+        meta: { title: 'จัดการตัวชี้วัด (KPI)', permission: 'kpi.manage' },
+      },
       // Admin pages
       {
         path: 'fiscal-years',
