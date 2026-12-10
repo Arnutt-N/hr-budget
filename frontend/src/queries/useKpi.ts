@@ -154,7 +154,7 @@ export function useCreateKpiDefinition() {
 }
 
 export function useUpdateKpiDefinition() {
-  const invalidate = useInvalidate([DEFINITIONS_KEY, DASHBOARD_KEY])
+  const invalidate = useInvalidate([DEFINITIONS_KEY, TARGETS_KEY, DASHBOARD_KEY])
   return useMutation({
     mutationFn: async ({ id, payload }: { id: number; payload: KpiDefinitionPayload }) => {
       const res = await updateKpiDefinition(id, payload)
@@ -166,7 +166,7 @@ export function useUpdateKpiDefinition() {
 }
 
 export function useDeleteKpiDefinition() {
-  const invalidate = useInvalidate([DEFINITIONS_KEY, DASHBOARD_KEY])
+  const invalidate = useInvalidate([DEFINITIONS_KEY, TARGETS_KEY, DASHBOARD_KEY])
   return useMutation({
     mutationFn: async (id: number) => {
       const res = await deleteKpiDefinition(id)
@@ -212,7 +212,7 @@ export function useDeleteKpiTarget() {
 }
 
 export function useRecordKpiActual() {
-  const invalidate = useInvalidate([ACTUALS_KEY, DASHBOARD_KEY])
+  const invalidate = useInvalidate([ACTUALS_KEY, TARGETS_KEY, DASHBOARD_KEY])
   return useMutation({
     mutationFn: async (payload: KpiActualPayload) => {
       const res = await createKpiActual(payload)
@@ -224,7 +224,7 @@ export function useRecordKpiActual() {
 }
 
 export function useVerifyKpiActual() {
-  const invalidate = useInvalidate([ACTUALS_KEY, DASHBOARD_KEY])
+  const invalidate = useInvalidate([ACTUALS_KEY, TARGETS_KEY, DASHBOARD_KEY])
   return useMutation({
     mutationFn: async ({ id, payload }: { id: number; payload: KpiVerifyPayload }) => {
       const res = await verifyKpiActual(id, payload)

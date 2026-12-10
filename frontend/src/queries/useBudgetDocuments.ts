@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
-import { computed, type Ref } from 'vue'
+import { computed, toValue, type MaybeRef, type Ref } from 'vue'
 import {
   createCommitment,
   createQuarterlyPlan,
@@ -54,6 +54,7 @@ export function useQuarterlyPlans(
       })
       return requireData(res, 'โหลดแผนการใช้จ่ายรายไตรมาสไม่สำเร็จ')
     },
+    enabled: computed(() => fiscalYear.value > 0),
   })
 }
 
@@ -133,6 +134,7 @@ export function useCommitments(filters: Ref<CommitmentFilters>) {
       const res = await fetchCommitments(filters.value)
       return requireData(res, 'โหลดรายการผูกพันข้ามปีไม่สำเร็จ')
     },
+    enabled: computed(() => filters.value.fiscal_year > 0),
   })
 }
 
@@ -146,8 +148,14 @@ export function commitmentQueryOptions(id: number) {
   }
 }
 
-export function useCommitmentDetail(id: number) {
-  return useQuery(commitmentQueryOptions(id))
+export function useCommitmentDetail(id: MaybeRef<number>) {
+  return useQuery({
+    queryKey: computed(() => [...QUERY_KEY, 'commitments', 'detail', toValue(id)]),
+    queryFn: async (): Promise<Commitment> => {
+      const res = await fetchCommitment(toValue(id))
+      return requireData(res, 'โหลดรายละเอียดรายการผูกพันไม่สำเร็จ')
+    },
+  })
 }
 
 export function useCommitmentSummary(fiscalYear: Ref<number>, orgId: Ref<number | null>) {
@@ -163,6 +171,7 @@ export function useCommitmentSummary(fiscalYear: Ref<number>, orgId: Ref<number 
       const res = await fetchCommitmentSummary(fiscalYear.value, orgId.value)
       return requireData(res, 'โหลดสรุปรายการผูกพันไม่สำเร็จ')
     },
+    enabled: computed(() => fiscalYear.value > 0),
   })
 }
 
@@ -209,6 +218,7 @@ export function useMtefSummary(baseFiscalYear: Ref<number>, orgId: Ref<number | 
       const res = await fetchMtefSummary(baseFiscalYear.value, orgId.value)
       return requireData(res, 'โหลดข้อมูล MTEF ไม่สำเร็จ')
     },
+    enabled: computed(() => baseFiscalYear.value > 0),
   })
 }
 

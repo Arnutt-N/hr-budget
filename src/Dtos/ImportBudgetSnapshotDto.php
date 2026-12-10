@@ -88,10 +88,13 @@ final class ImportBudgetSnapshotDto
             $rows[] = $row;
         }
 
-        // A real write needs an explicit dry_run=false.
+        // A real write needs an explicit dry_run=false. A non-scalar value
+        // (nested JSON) is not an explicit false, so it stays a dry run.
+        $dryRunValue = $raw['dry_run'] ?? null;
         $dryRun = !(
             array_key_exists('dry_run', $raw)
-            && filter_var($raw['dry_run'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) === false
+            && is_scalar($dryRunValue)
+            && filter_var($dryRunValue, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) === false
         );
 
         return new self(rows: $rows, dryRun: $dryRun, rawErrors: $rawErrors);
@@ -103,11 +106,13 @@ final class ImportBudgetSnapshotDto
      */
     private static function normalize(array $rawRow): array
     {
-        $scope = trim((string) ($rawRow['snapshot_scope'] ?? 'org_total'));
+        $scopeRaw = $rawRow['snapshot_scope'] ?? 'org_total';
+        $scope = is_scalar($scopeRaw) ? trim((string) $scopeRaw) : '__invalid__';
         if ($scope === '') {
             $scope = 'org_total';
         }
-        $snapshotDate = trim((string) ($rawRow['snapshot_date'] ?? ''));
+        $snapshotDateRaw = $rawRow['snapshot_date'] ?? '';
+        $snapshotDate = is_scalar($snapshotDateRaw) ? trim((string) $snapshotDateRaw) : '__invalid__';
         $organizationId = self::intOrNull($rawRow['organization_id'] ?? null);
         $fiscalYear = self::intOrNull($rawRow['fiscal_year'] ?? null);
 
@@ -176,6 +181,13 @@ final class ImportBudgetSnapshotDto
             $errors['fiscal_year'] = 'ปีงบประมาณไม่ตรงกับวันที่ปิดงวด (ต้องตรงกับปีงบไทย ต.ค.–ก.ย.)';
         }
 
+        // Dimension ids must be positive when supplied (intOrNull sentinel).
+        foreach (['plan_id', 'project_id', 'activity_id', 'expense_type_id', 'expense_item_id'] as $dim) {
+            if ($row[$dim] !== null && (int) $row[$dim] <= 0) {
+                $errors[$dim] = 'รหัสแผน/โครงการ/กิจกรรม/หมวดรายจ่ายไม่ถูกต้อง';
+            }
+        }
+
         // An org_total row is the whole organization's figure; carrying a
         // plan/activity/expense dimension would land a second row on the same
         // org+date and be summed into the headline. Dimensions belong to
@@ -221,22 +233,38 @@ final class ImportBudgetSnapshotDto
         if ($value === null) {
             return '0';
         }
+        if (!is_scalar($value)) {
+            // Nested JSON must fail validateRow(), not crash on (string).
+            return '__invalid__';
+        }
         $str = trim((string) $value);
 
         return $str === '' ? '0' : $str;
     }
 
+    /**
+     * Dimension ids: only a positive integer (or its digit-string form) is
+     * accepted. Anything else — "abc", 0, negatives, floats, arrays —
+     * becomes the -1 sentinel so validateRow() reports the field instead
+     * of silently coercing it to null and changing the grain key.
+     */
     private static function intOrNull(mixed $value): ?int
     {
         if ($value === null || $value === '') {
             return null;
         }
         if (is_int($value)) {
-            return $value;
+            return $value > 0 ? $value : -1;
         }
-        $str = trim((string) $value);
+        if (!is_string($value)) {
+            return -1;
+        }
+        $str = trim($value);
+        if ($str === '') {
+            return null;
+        }
 
-        return preg_match('/^\d+$/', $str) === 1 ? (int) $str : null;
+        return preg_match('/^\d+$/', $str) === 1 && (int) $str > 0 ? (int) $str : -1;
     }
 
 

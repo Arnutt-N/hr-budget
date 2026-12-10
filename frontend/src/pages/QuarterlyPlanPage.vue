@@ -41,7 +41,6 @@ const { selected: selectedYear } = useSelectedFiscalYear()
 const yearOptions = useFiscalYearOptions()
 const selectedOrg = ref<number | null>(null)
 const { data: organizations } = useOrganizationList()
-const { data: plans } = usePlanList()
 const { data: permissions } = useMyPermissions()
 
 const canEdit = computed(
@@ -49,6 +48,7 @@ const canEdit = computed(
     permissions.value?.is_super_admin === true ||
     (permissions.value?.permissions.includes('budget.edit') ?? false),
 )
+const { data: plans } = usePlanList(canEdit)
 
 const orgOptions = computed(() => [
   { label: 'ทุกหน่วยงาน', value: null },
@@ -322,6 +322,19 @@ const deleteMutation = useDeleteQuarterlyPlan()
           disbursed-label="เบิกจ่ายจริง"
           title="แผนเทียบผลเบิกจ่ายรายไตรมาส"
         />
+        <table class="sr-only">
+          <caption>แผนเทียบผลเบิกจ่ายรายไตรมาส (บาท)</caption>
+          <thead>
+            <tr><th scope="col">ไตรมาส</th><th scope="col">แผนรายไตรมาส (บาท)</th><th scope="col">เบิกจ่ายจริง (บาท)</th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="(label, i) in chartLabels" :key="label">
+              <th scope="row">{{ label }}</th>
+              <td>{{ chartPlan[i] }}</td>
+              <td>{{ chartActual[i] }}</td>
+            </tr>
+          </tbody>
+        </table>
 
         <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <div
@@ -421,10 +434,8 @@ const deleteMutation = useDeleteQuarterlyPlan()
     <Dialog v-model:visible="showDialog" :header="dialogTitle" modal class="w-full max-w-2xl">
       <form class="space-y-4" @submit.prevent="save">
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <FormField id="qp-org" label="หน่วยงาน">
-            <Select
-              id="qp-org"
-              v-model="form.organization_id"
+          <FormField id="qp-org" labelled-by label="หน่วยงาน">
+            <Select aria-labelledby="qp-org-label" v-model="form.organization_id"
               :options="organizations ?? []"
               option-label="name_th"
               option-value="id"
@@ -433,10 +444,8 @@ const deleteMutation = useDeleteQuarterlyPlan()
             />
           </FormField>
 
-          <FormField id="qp-plan" label="แผนงาน">
-            <Select
-              id="qp-plan"
-              v-model="form.plan_id"
+          <FormField id="qp-plan" labelled-by label="แผนงาน">
+            <Select aria-labelledby="qp-plan-label" v-model="form.plan_id"
               :options="planOptions"
               option-label="label"
               option-value="value"
@@ -448,34 +457,34 @@ const deleteMutation = useDeleteQuarterlyPlan()
 
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <FormField id="qp-project" label="รหัสผลผลิต/โครงการ">
-            <InputNumber id="qp-project" v-model="form.project_id" :min="1" :use-grouping="false" fluid />
+            <InputNumber input-id="qp-project" v-model="form.project_id" :min="1" :use-grouping="false" fluid />
           </FormField>
           <FormField id="qp-activity" label="รหัสกิจกรรม">
-            <InputNumber id="qp-activity" v-model="form.activity_id" :min="1" :use-grouping="false" fluid />
+            <InputNumber input-id="qp-activity" v-model="form.activity_id" :min="1" :use-grouping="false" fluid />
           </FormField>
           <FormField id="qp-expense" label="รหัสประเภทรายจ่าย">
-            <InputNumber id="qp-expense" v-model="form.expense_type_id" :min="1" :use-grouping="false" fluid />
+            <InputNumber input-id="qp-expense" v-model="form.expense_type_id" :min="1" :use-grouping="false" fluid />
           </FormField>
         </div>
 
         <div class="grid grid-cols-2 gap-4 sm:grid-cols-4">
           <FormField id="qp-q1" label="ไตรมาส 1">
-            <InputNumber id="qp-q1" v-model="form.q1_amount" :min="0" :max-fraction-digits="2" fluid />
+            <InputNumber input-id="qp-q1" v-model="form.q1_amount" :min="0" :max-fraction-digits="2" fluid />
           </FormField>
           <FormField id="qp-q2" label="ไตรมาส 2">
-            <InputNumber id="qp-q2" v-model="form.q2_amount" :min="0" :max-fraction-digits="2" fluid />
+            <InputNumber input-id="qp-q2" v-model="form.q2_amount" :min="0" :max-fraction-digits="2" fluid />
           </FormField>
           <FormField id="qp-q3" label="ไตรมาส 3">
-            <InputNumber id="qp-q3" v-model="form.q3_amount" :min="0" :max-fraction-digits="2" fluid />
+            <InputNumber input-id="qp-q3" v-model="form.q3_amount" :min="0" :max-fraction-digits="2" fluid />
           </FormField>
           <FormField id="qp-q4" label="ไตรมาส 4">
-            <InputNumber id="qp-q4" v-model="form.q4_amount" :min="0" :max-fraction-digits="2" fluid />
+            <InputNumber input-id="qp-q4" v-model="form.q4_amount" :min="0" :max-fraction-digits="2" fluid />
           </FormField>
         </div>
 
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <FormField id="qp-total" label="ยอดรวมทั้งปี (เว้นว่าง = คำนวณจากไตรมาส)">
-            <InputNumber id="qp-total" v-model="form.total_amount" :min="0" :max-fraction-digits="2" fluid />
+            <InputNumber input-id="qp-total" v-model="form.total_amount" :min="0" :max-fraction-digits="2" fluid />
             <small class="text-xs text-dark-muted">ผลรวมไตรมาส: {{ num.format(quarterSum) }}</small>
           </FormField>
           <FormField id="qp-doc" label="เอกสารอ้างอิง">

@@ -70,9 +70,12 @@ const onSubmit = handleSubmit(async (values) => {
       errorMsg.value = result.error ?? 'เข้าสู่ระบบไม่สำเร็จ'
       return
     }
-    // Open-redirect guard: only same-app paths ("/..." but not "//host")
+    // Open-redirect guard: only same-app paths ("/..." but not "//host" or "/\host")
     const raw = route.query.redirect as string | undefined
-    const redirect = raw && raw.startsWith('/') && !raw.startsWith('//') ? raw : '/dashboard'
+    const redirect =
+      raw && raw.startsWith('/') && !raw.startsWith('//') && !raw.startsWith('/\\')
+        ? raw
+        : '/dashboard'
     await router.replace(redirect)
   } finally {
     loading.value = false

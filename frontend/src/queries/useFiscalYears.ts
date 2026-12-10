@@ -54,6 +54,21 @@ export function useCurrentFiscalYear() {
   })
 }
 
+/**
+ * F2: the year dependent report queries may fire with. Null until the
+ * fiscal-year list has settled: while it is pending, the OS-clock fallback
+ * above would send a whole wave of queries for the wrong year and then
+ * refetch. Once settled (data present, or error with no current row) the
+ * current-year rule applies exactly as before.
+ */
+export function useSelectedFiscalYearReady() {
+  const { current, selected } = useSelectedFiscalYear()
+  const { data, isError } = useFiscalYearList()
+  const ready = computed<boolean>(() => data.value !== undefined || isError.value)
+  const year = computed<number | undefined>(() => (ready.value ? selected.value : undefined))
+  return { current, selected, ready, year }
+}
+
 /** Select options over the fiscal-year list, marking the current year. */
 export function useFiscalYearOptions() {
   const { data } = useFiscalYearList()

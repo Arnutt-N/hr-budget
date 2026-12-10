@@ -58,7 +58,7 @@ const { baht, bahtPlain: num } = numberFormats
 const report = computed(() => summaryQuery.data.value)
 const rows = computed<PlanVsActualRow[]>(() => report.value?.rows ?? [])
 const hasRows = computed(() => rows.value.length > 0)
-const isLoading = computed(() => summaryQuery.isLoading.value || hierarchyQuery.isLoading.value)
+const isLoading = computed(() => summaryQuery.isLoading.value)
 const isError = computed(() => summaryQuery.isError.value && !report.value)
 
 const cards = computed(() => {
@@ -199,6 +199,19 @@ function activityNode(
     })),
   }
 }
+
+const flatRows = computed(() =>
+  rows.value.map((row) => ({
+    ...row,
+    flatKey: [
+      row.organization_id,
+      row.plan_id,
+      row.project_id,
+      row.activity_id,
+      row.expense_type_id,
+    ].join('-'),
+  })),
+)
 
 const treeNodes = computed<PlanVsTreeNode[]>(() => {
   const plans = hierarchyQuery.data.value?.plans ?? []
@@ -389,7 +402,7 @@ const showFlat = computed(() => treeNodes.value.length === 0 && hasRows.value)
         </TreeTable>
 
         <!-- Fallback when the hierarchy endpoint fails or returns nothing -->
-        <DataTable v-else :value="rows" data-key="plan_id" class="text-sm">
+        <DataTable v-else :value="flatRows" data-key="flatKey" class="text-sm">
           <template #empty><ListEmptyState message="ยังไม่มีข้อมูลแผนงบประมาณในปีงบนี้" /></template>
           <Column field="org_name" header="หน่วยงาน" />
           <Column header="แผนงาน/ผลผลิต/กิจกรรม">

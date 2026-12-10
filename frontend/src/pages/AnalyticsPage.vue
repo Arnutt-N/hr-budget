@@ -15,11 +15,11 @@ import RequestApprovalChart from '@/components/RequestApprovalChart.vue'
 import { useComparison, useForecast, useRequestVsApproved } from '@/queries/useAnalytics'
 import { useQuarterlyVsActual } from '@/queries/useBudgetDocuments'
 import { useExecutionYears } from '@/queries/useBudgetExecution'
-import { useSelectedFiscalYear } from '@/queries/useFiscalYears'
+import { useSelectedFiscalYearReady } from '@/queries/useFiscalYears'
 import type { AnalyticsScope, ComparisonDimension } from '@/types/analytics'
 
 // DB-defined current fiscal year (is_current) — not the viewer's clock.
-const { current: currentFiscalYear, selected: selectedYear } = useSelectedFiscalYear()
+const { current: currentFiscalYear, selected: selectedYear, year: readyYear } = useSelectedFiscalYearReady()
 
 const dimension = ref<ComparisonDimension>('quarter')
 const activeTab = ref<'comparison' | 'forecast' | 'request'>('comparison')
@@ -52,9 +52,9 @@ const comparisonActive = computed(() => activeTab.value === 'comparison')
 const forecastActive = computed(() => activeTab.value === 'forecast')
 const requestActive = computed(() => activeTab.value === 'request')
 
-const comparisonQuery = useComparison(selectedYear, dimension, comparisonActive)
-const forecastQuery = useForecast(selectedYear, forecastActive)
-const requestQuery = useRequestVsApproved(selectedYear, requestActive)
+const comparisonQuery = useComparison(readyYear, dimension, comparisonActive)
+const forecastQuery = useForecast(readyYear, forecastActive)
+const requestQuery = useRequestVsApproved(readyYear, requestActive)
 
 // Forecast baseline: equal monthly average (backend) or the quarterly plan
 // split across its three fiscal months. Linear stays the default.
@@ -67,7 +67,7 @@ const planBaselineActive = computed(
   () => forecastActive.value && baseline.value === 'quarterly',
 )
 const allOrgs = ref<number | null>(null)
-const planQuery = useQuarterlyVsActual(selectedYear, allOrgs, planBaselineActive)
+const planQuery = useQuarterlyVsActual(selectedYear, allOrgs, computed(() => planBaselineActive.value && readyYear.value !== undefined))
 
 const QUARTER_MONTHS: Record<number, number[]> = {
   1: [0, 1, 2],
@@ -282,6 +282,20 @@ const isScoped = computed<boolean>(() => {
 
         <!-- ===== Forecast vs จริง ===== -->
         <TabPanel value="forecast">
+          <div class="mb-4 flex flex-wrap items-center gap-3">
+            <SelectButton
+              v-model="baseline"
+              :options="baselineOptions"
+              option-label="label"
+              option-value="value"
+              :allow-empty="false"
+              aria-label="เลือกเกณฑ์เปรียบเทียบ"
+            />
+            <span class="text-xs text-dark-muted">
+              เกณฑ์เปรียบเทียบ: {{ baselineLabel }}
+            </span>
+          </div>
+
           <QueryErrorState v-if="forecastQuery.isError.value" :error="forecastQuery.error.value" :retry="() => forecastQuery.refetch()" />
 
           <div
@@ -316,19 +330,6 @@ const isScoped = computed<boolean>(() => {
                 {{ forecastSourceLabel }}
               </span>
             </p>
-            <div class="mb-4 flex flex-wrap items-center gap-3">
-              <SelectButton
-                v-model="baseline"
-                :options="baselineOptions"
-                option-label="label"
-                option-value="value"
-                :allow-empty="false"
-                aria-label="เลือกเกณฑ์เปรียบเทียบ"
-              />
-              <span class="text-xs text-dark-muted">
-                เกณฑ์เปรียบเทียบ: {{ baselineLabel }}
-              </span>
-            </div>
             <ForecastChart
               :labels="forecast.labels"
               :forecast-monthly="forecastMonthlyFeed"

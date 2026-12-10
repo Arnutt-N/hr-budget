@@ -11,6 +11,7 @@ use App\Dtos\BudgetRequestListQueryDto;
 use App\Dtos\CreateBudgetRequestDto;
 use App\Dtos\UpdateBudgetRequestDto;
 use App\Services\BudgetRequestService;
+use App\Services\WriteDeniedException;
 
 final class BudgetRequestController
 {
@@ -58,6 +59,8 @@ final class BudgetRequestController
             );
 
             ApiResponse::created($request);
+        } catch (WriteDeniedException $e) {
+            ApiResponse::forbidden('ไม่มีสิทธิ์สร้างคำขอในหน่วยงานนี้');
         } catch (\Throwable $e) {
             error_log("[BudgetRequestController::create] {$e->getMessage()}");
             ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);
@@ -145,7 +148,7 @@ final class BudgetRequestController
         $user = AuthMiddleware::require();
 
         try {
-            $ok = $this->service->submit((int) $user['id'], (int) $id);
+            $ok = $this->service->submit((int) $user['id'], (int) $id, (string) ($user['role'] ?? 'staff'));
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถส่งอนุมัติได้ อาจเป็นเพราะสถานะไม่อนุญาต', 422);
             }

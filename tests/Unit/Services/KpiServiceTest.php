@@ -135,7 +135,8 @@ final class KpiServiceTest extends RbacSqliteTestCase
                 plan_id INTEGER, project_id INTEGER, activity_id INTEGER, expense_type_id INTEGER,
                 ministry_id INTEGER, department_id INTEGER, division_id INTEGER, section_id INTEGER,
                 allocated_pba REAL DEFAULT 0, source TEXT DEFAULT 'manual', deleted_at TEXT
-             )"
+             );
+             CREATE TABLE budget_types (id INTEGER PRIMARY KEY, name_th TEXT)"
         );
     }
 
@@ -421,8 +422,11 @@ final class KpiServiceTest extends RbacSqliteTestCase
         $editorB = $this->grantedUser('budget_editor', $orgB);
         $editorC = $this->grantedUser('budget_editor', $orgC);
 
-        $allowed = $this->service()->recordActual($editorB, new RecordKpiActualDto($target, '50', '2027-01-15'));
-        $this->assertTrue($allowed['ok']);
+        // Independent review: the actual row is shared across owners, so a
+        // lone co-owner (B only, target also owned by A) is denied too.
+        $coOwnerOnly = $this->service()->recordActual($editorB, new RecordKpiActualDto($target, '50', '2027-01-15'));
+        $this->assertFalse($coOwnerOnly['ok']);
+        $this->assertSame('forbidden', $coOwnerOnly['error']);
 
         $denied = $this->service()->recordActual($editorC, new RecordKpiActualDto($target, '50', '2027-01-15'));
         $this->assertFalse($denied['ok']);
@@ -553,6 +557,53 @@ final class KpiServiceTest extends RbacSqliteTestCase
             ],
         ));
         $this->assertSame('forbidden', $allowed['error'], 'co-owner outside the manage scope must be rejected');
+    }
+
+    /** @test */
+    public function create_and_update_target_reject_unknown_references(): void
+    {
+        $orgA = $this->makeOrg(null, 0);
+        $source = $this->seedSource();
+        $definition = $this->seedDefinition($source);
+
+        $cases = [
+            'unknown_owner_org' => new UpsertKpiTargetDto(
+                kpiDefinitionId: $definition, fiscalYear: 2570, targetValue: '100',
+                organizations: [['organization_id' => 9999, 'ownership_role' => 'lead', 'sub_target_value' => null, 'sub_target_note' => null]],
+            ),
+            'unknown_budget_line_item' => new UpsertKpiTargetDto(
+                kpiDefinitionId: $definition, fiscalYear: 2570, targetValue: '100', budgetLineItemId: 9999,
+            ),
+            'unknown_budget_type' => new UpsertKpiTargetDto(
+                kpiDefinitionId: $definition, fiscalYear: 2570, targetValue: '100', budgetTypeId: 9999,
+            ),
+            'unknown_plan' => new UpsertKpiTargetDto(
+                kpiDefinitionId: $definition, fiscalYear: 2570, targetValue: '100', planId: 9999,
+            ),
+            'unknown_project' => new UpsertKpiTargetDto(
+                kpiDefinitionId: $definition, fiscalYear: 2570, targetValue: '100', projectId: 9999,
+            ),
+            'unknown_activity' => new UpsertKpiTargetDto(
+                kpiDefinitionId: $definition, fiscalYear: 2570, targetValue: '100', activityId: 9999,
+            ),
+        ];
+
+        foreach ($cases as $label => $dto) {
+            $result = $this->service()->createTarget(self::ADMIN, $dto);
+            $this->assertFalse($result['ok'], $label);
+            $this->assertSame('reference_not_found', $result['error'], $label);
+        }
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM kpi_targets')->fetchColumn());
+
+        $created = $this->service()->createTarget(self::ADMIN, new UpsertKpiTargetDto(
+            kpiDefinitionId: $definition, fiscalYear: 2570, targetValue: '100',
+            organizations: [['organization_id' => $orgA, 'ownership_role' => 'lead', 'sub_target_value' => null, 'sub_target_note' => null]],
+        ));
+        $this->assertTrue($created['ok']);
+
+        $updated = $this->service()->updateTarget(self::ADMIN, (int) $created['id'], $cases['unknown_plan']);
+        $this->assertFalse($updated['ok']);
+        $this->assertSame('reference_not_found', $updated['error']);
     }
 
     /** @test */

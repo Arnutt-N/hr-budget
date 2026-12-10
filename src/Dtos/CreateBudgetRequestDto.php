@@ -59,18 +59,22 @@ final class CreateBudgetRequestDto
         }
 
         $items = [];
-        foreach ($raw['items'] ?? [] as $itemRaw) {
-            if (is_array($itemRaw)) {
-                $items[] = BudgetRequestItemDto::fromArray($itemRaw);
+        $rawItems = $raw['items'] ?? [];
+        if (is_array($rawItems)) {
+            foreach ($rawItems as $itemRaw) {
+                if (is_array($itemRaw)) {
+                    $items[] = BudgetRequestItemDto::fromArray($itemRaw);
+                }
             }
         }
 
-        $orgId = $raw['org_id'] ?? null;
+        $orgIdRaw = $raw['org_id'] ?? null;
+        $titleRaw = $raw['request_title'] ?? '';
 
         return new self(
-            requestTitle: trim((string) ($raw['request_title'] ?? '')),
-            fiscalYear: (int) ($raw['fiscal_year'] ?? 0),
-            orgId: $orgId !== null ? (int) $orgId : null,
+            requestTitle: is_scalar($titleRaw) ? trim((string) $titleRaw) : '',
+            fiscalYear: is_scalar($raw['fiscal_year'] ?? null) ? (int) $raw['fiscal_year'] : 0,
+            orgId: is_scalar($orgIdRaw) ? (int) $orgIdRaw : null,
             items: $items,
         );
     }

@@ -79,7 +79,10 @@ abstract class RbacSqliteTestCase extends TestCase
                 ('budget.edit','แก้งบ','budget'),
                 ('report.view','ดูรายงาน','report'),
                 ('request.view','ดูคำขอ','request'),
+                ('request.create','สร้างคำขอ','request'),
+                ('request.submit','ส่งคำขอ','request'),
                 ('request.approve','อนุมัติคำขอ','request'),
+                ('request.reject','ปฏิเสธคำขอ','request'),
                 ('disbursement.view','ดูเบิกจ่าย','disbursement'),
                 ('org.view','ดูหน่วยงาน','org'),
                 ('user.manage','จัดการผู้ใช้','user'),
@@ -98,16 +101,16 @@ abstract class RbacSqliteTestCase extends TestCase
                 SELECT r.id, p.id FROM roles r, permissions p
                 WHERE r.code IN ('viewer','executive')
                   AND p.code IN ('budget.view','report.view','request.view','org.view','disbursement.view');
-             -- budget_editor adds edit
+             -- budget_editor adds edit + request write (mirrors 067)
              INSERT INTO role_permissions (role_id, permission_id)
                 SELECT r.id, p.id FROM roles r, permissions p
                 WHERE r.code='budget_editor'
-                  AND p.code IN ('budget.view','report.view','request.view','org.view','disbursement.view','budget.edit');
-             -- org_admin: read + edit + user.manage
+                  AND p.code IN ('budget.view','report.view','request.view','request.create','request.submit','org.view','disbursement.view','budget.edit');
+             -- org_admin: read + edit + request write + user.manage
              INSERT INTO role_permissions (role_id, permission_id)
                 SELECT r.id, p.id FROM roles r, permissions p
                 WHERE r.code='org_admin'
-                  AND p.code IN ('budget.view','report.view','request.view','org.view','disbursement.view','budget.edit','user.manage');
+                  AND p.code IN ('budget.view','report.view','request.view','request.create','request.submit','request.approve','request.reject','org.view','disbursement.view','budget.edit','user.manage');
              -- super_admin: all
              INSERT INTO role_permissions (role_id, permission_id)
                 SELECT r.id, p.id FROM roles r, permissions p WHERE r.code='super_admin';"

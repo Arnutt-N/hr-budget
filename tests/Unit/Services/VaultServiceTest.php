@@ -263,7 +263,7 @@ final class VaultServiceTest extends TestCase
         $this->tempPaths[] = $full;
 
         $repo = new class extends \App\Repositories\FileRepository {
-            public function pathExists(string $webPath): bool
+            public function existingPaths(array $webPaths): array
             {
                 throw new \RuntimeException('reference check failed');
             }

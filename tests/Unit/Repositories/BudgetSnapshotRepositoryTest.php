@@ -225,4 +225,29 @@ final class BudgetSnapshotRepositoryTest extends TestCase
         $this->assertSame(1, $count);
         $this->assertEquals(55.0, (float) $this->pdo->query('SELECT disbursed FROM budget_monthly_snapshots')->fetchColumn());
     }
+
+    public function test_upsert_batch_counts_duplicate_grain_key_once(): void
+    {
+        // Same grain_key twice in one batch: first row inserts, second updates.
+        // M7: the in-batch key must be recorded after the first insert.
+        $row = [
+            'fiscal_year' => 2568,
+            'snapshot_scope' => 'org_total',
+            'organization_id' => 1,
+            'fiscal_month' => 10,
+            'plan_id' => null, 'project_id' => null, 'activity_id' => null,
+            'expense_type_id' => null, 'expense_item_id' => null,
+            'snapshot_date' => '2024-10-31',
+            'allocated_pba' => '0.00', 'allocated_received' => '100.00', 'transfer' => '0.00',
+            'disbursed' => '10.00', 'pending' => '0.00', 'po_commitment' => '0.00', 'remaining' => '90.00',
+            'grain_key' => BudgetSnapshotRepository::grainKey(2568, 'org_total', 1, '2024-10-31'),
+        ];
+        $dupe = $row;
+        $dupe['disbursed'] = '55.00';
+
+        $counts = $this->repo->upsertBatch([$row, $dupe], 'batch-1');
+
+        $this->assertSame(['inserted' => 1, 'updated' => 1], $counts);
+        $this->assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM budget_monthly_snapshots')->fetchColumn());
+    }
 }

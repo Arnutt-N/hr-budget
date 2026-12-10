@@ -62,7 +62,7 @@ const options = computed<ChartOptions<'bar'>>(() => ({
       padding: 10,
       callbacks: {
         label: (ctx: TooltipItem<'bar'>) =>
-          ` ${ctx.dataset.label}: ${baht.format(Number(ctx.parsed.y))} บาท`,
+          ` ${ctx.dataset.label}: ${baht.format(Number(ctx.parsed.y))}`,
       },
     },
   },

@@ -45,7 +45,14 @@ const orgOptions = computed(() => [
 ])
 
 const summaryQuery = useMtefSummary(selectedYear, selectedOrg)
+// Backend by-agency has no org_id param, so honor the picker client-side.
 const byAgencyQuery = useMtefByAgency(selectedYear, overviewActive)
+const agencyKeyRows = computed(() =>
+  (byAgencyQuery.data.value?.rows ?? []).map((row) => ({
+    ...row,
+    agencyKey: `${row.organization_id}-${row.target_fiscal_year}`,
+  })),
+)
 const fundsQuery = useNonBudgetaryFunds(selectedYear, selectedOrg, fundsActive)
 const strategicQuery = useStrategicLinks(selectedYear, selectedOrg, strategicActive)
 
@@ -98,14 +105,18 @@ const chart = computed(() => {
   return { labels: years.map(String), series }
 })
 
-const agencyRows = computed(() => byAgencyQuery.data.value?.rows ?? [])
+const agencyRows = computed(() =>
+  agencyKeyRows.value.filter(
+    (row) => selectedOrg.value === null || row.organization_id === selectedOrg.value,
+  ),
+)
 
 // Group outside-budget rows by fund + metric category.
 const fundGroups = computed(() => {
   const groups = new Map<string, {
     fundName: string
     metric: FundMetric
-    rows: { org_name: string; target_fiscal_year: number; amount: number; notes: string | null }[]
+    rows: { org_name: string; target_fiscal_year: number; amount: number; notes: string | null; rowKey: string }[]
   }>()
   for (const row of fundsQuery.data.value?.rows ?? []) {
     const key = `${row.fund_name}|${row.metric_category}`
@@ -119,6 +130,7 @@ const fundGroups = computed(() => {
       target_fiscal_year: row.target_fiscal_year,
       amount: row.amount,
       notes: row.notes,
+      rowKey: `${row.organization_id}-${row.target_fiscal_year}`,
     })
     groups.set(key, group)
   }
@@ -190,6 +202,21 @@ const hasStrategicData = computed(
                 :series="chart.series"
                 title="ประมาณการรายจ่ายล่วงหน้าตามประเภทการประมาณการ"
               />
+              <table class="sr-only">
+                <caption>ประมาณการรายจ่ายล่วงหน้าตามประเภทการประมาณการ (บาท)</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">ปีเป้าหมาย</th>
+                    <th v-for="item in chart.series" :key="item.label" scope="col">{{ item.label }} (บาท)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="(label, i) in chart.labels" :key="label">
+                    <th scope="row">{{ label }}</th>
+                    <td v-for="item in chart.series" :key="item.label">{{ item.data[i] }}</td>
+                  </tr>
+                </tbody>
+              </table>
             </section>
 
             <QueryErrorState
@@ -208,7 +235,7 @@ const hasStrategicData = computed(
                   :loading="byAgencyQuery.isLoading.value"
                   paginator
                   :rows="12"
-                  data-key="organization_id"
+                  data-key="agencyKey"
                   class="text-sm"
                 >
                   <template #empty>
@@ -260,7 +287,7 @@ const hasStrategicData = computed(
                   <DataTable
                     :value="group.rows"
                     :rows="10"
-                    data-key="target_fiscal_year"
+                    data-key="rowKey"
                     class="text-sm"
                   >
                     <Column field="org_name" header="หน่วยงาน" />
@@ -298,7 +325,7 @@ const hasStrategicData = computed(
             >
               <Inbox aria-hidden="true" class="h-10 w-10" />
               <ListEmptyState
-                message="ยังไม่มีข้อมูลความเชื่อมโยงยุทธศาสตร์ — ตาราง strategic_nodes และ plan_strategic_links (migration 106) ยังไม่มีข้อมูล"
+                message="ยังไม่มีข้อมูลความเชื่อมโยงยุทธศาสตร์ในปีฐานนี้"
               />
             </div>
 

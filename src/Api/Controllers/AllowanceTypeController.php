@@ -54,6 +54,11 @@ final class AllowanceTypeController
     {
         $user = AuthMiddleware::require();
 
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
+
         try {
             $dto = UpdateAllowanceTypeDto::fromRequest();
             $errors = $dto->validate();
@@ -78,6 +83,11 @@ final class AllowanceTypeController
     {
         $user = AuthMiddleware::require();
 
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
+
         try {
             $dto = CreateAllowanceTypeDto::fromRequest();
             $errors = $dto->validate();
@@ -101,6 +111,11 @@ final class AllowanceTypeController
     public function delete(string $id): void
     {
         $user = AuthMiddleware::require();
+
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
 
         try {
             $ok = $this->service->delete($user['role'] ?? 'viewer', (int) $id);
@@ -136,6 +151,11 @@ final class AllowanceTypeController
     {
         $user = AuthMiddleware::require();
 
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
+
         try {
             $raw = json_decode((string) file_get_contents('php://input'), true);
             $raw = is_array($raw) ? $raw : [];
@@ -164,11 +184,23 @@ final class AllowanceTypeController
     {
         $user = AuthMiddleware::require();
 
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
+
         try {
             $dto = UpdateAllowanceRateDto::fromRequest();
             $errors = $dto->validate();
             if (!empty($errors)) {
                 ApiResponse::validationFailed($errors);
+                return;
+            }
+
+            // L1: the URL type id must own the rate being edited.
+            $rate = $this->rateService->findById((int) $rateId);
+            if ($rate === null || (int) $rate['allowance_type_id'] !== (int) $id) {
+                ApiResponse::notFound('ไม่พบอัตราเงินเพิ่มนี้ในชนิดที่ระบุ');
                 return;
             }
 
@@ -188,7 +220,19 @@ final class AllowanceTypeController
     {
         $user = AuthMiddleware::require();
 
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
+
         try {
+            // L1: the URL type id must own the rate being deleted.
+            $rate = $this->rateService->findById((int) $rateId);
+            if ($rate === null || (int) $rate['allowance_type_id'] !== (int) $id) {
+                ApiResponse::notFound('ไม่พบอัตราเงินเพิ่มนี้ในชนิดที่ระบุ');
+                return;
+            }
+
             $ok = $this->rateService->delete($user['role'] ?? 'viewer', (int) $rateId);
             if (!$ok) {
                 ApiResponse::error(

@@ -40,6 +40,8 @@ final class ApiResponse
         self::$lastBody = null;
         if (!headers_sent()) {
             http_response_code(204);
+            header('X-Content-Type-Options: nosniff');
+            header('Cache-Control: no-store');
         }
         if ($exit) {
             exit;
@@ -84,6 +86,10 @@ final class ApiResponse
         if (!headers_sent()) {
             http_response_code($status);
             header('Content-Type: application/json; charset=UTF-8');
+            // L3: JSON payloads carry HR/financial records — block MIME
+            // sniffing and shared-cache storage on every API response.
+            header('X-Content-Type-Options: nosniff');
+            header('Cache-Control: no-store');
         }
         // Guard: a non-UTF-8 byte from the DB makes json_encode return false,
         // which used to send a 200 with an empty body and break res.json() in

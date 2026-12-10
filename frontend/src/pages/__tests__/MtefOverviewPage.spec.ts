@@ -103,6 +103,6 @@ describe('MtefOverviewPage', () => {
 
   test('explains the empty strategic linkage data', () => {
     const wrapper = mountPage()
-    expect(wrapper.text()).toContain('migration 106')
+    expect(wrapper.text()).toContain('ยังไม่มีข้อมูลความเชื่อมโยงยุทธศาสตร์ในปีฐานนี้')
   })
 })

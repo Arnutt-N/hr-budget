@@ -14,6 +14,11 @@ use App\Repositories\BudgetRequestApprovalRepository;
 use App\Repositories\BudgetRequestItemRepository;
 use App\Repositories\BudgetRequestRepository;
 
+/** Write-reach denial (H3 review): controllers map this to HTTP 403. */
+final class WriteDeniedException extends \RuntimeException
+{
+}
+
 final class BudgetRequestService
 {
     private const EDITABLE_STATUSES = ['draft', 'saved'];
@@ -74,10 +79,11 @@ final class BudgetRequestService
     /**
      * Create a new budget request with items (atomic).
      */
+    /** Thrown when the caller lacks write reach (maps to HTTP 403, not 500). */
     public function create(int $userId, CreateBudgetRequestDto $dto, string $role = 'staff'): ?int
     {
-        if (!$this->canWriteOrg($userId, $role, $dto->orgId)) {
-            return null;
+        if (!$this->canWriteOrg($userId, $role, $dto->orgId, 'request.create')) {
+            throw new WriteDeniedException();
         }
 
         $totalAmount = '0';
@@ -138,15 +144,29 @@ final class BudgetRequestService
         return $request;
     }
 
-    /** True when the caller may place a request in the given organization. */
-    private function canWriteOrg(int $userId, string $role, ?int $orgId): bool
+    /**
+     * H3: write reach for one request permission. Admin bypasses; a scoped
+     * caller needs the permission AND the target org inside its reach
+     * (orgIdsForPermission, never the role-blind resolve()). orgId null
+     * (legacy unassigned request) requires the permission plus a non-empty
+     * reach — deliberately kept: pre-RBAC rows carry no org, and the owner
+     * check downstream still confines writes to the creator. Tightening to
+     * "unassigned writes denied" is a product decision, not a silent break.
+     */
+    private function canWriteOrg(int $userId, string $role, ?int $orgId, string $permission): bool
     {
-        if ($orgId === null || $role === 'admin') {
+        if ($role === 'admin') {
             return true;
         }
-        $scope = $this->scopeResolver->resolve(['id' => $userId, 'role' => $role]);
+        $reach = $this->scopeResolver->orgIdsForPermission(['id' => $userId, 'role' => $role], $permission);
+        if ($reach === null) {
+            return true;
+        }
+        if ($orgId === null) {
+            return $reach !== [];
+        }
 
-        return $scope['hasAll'] || in_array($orgId, $scope['orgIds'], true);
+        return in_array($orgId, $reach, true);
     }
 
     /**
@@ -180,6 +200,10 @@ final class BudgetRequestService
             return false;
         }
 
+        if (!$this->canWriteOrg($userId, $role, (int) ($request['org_id'] ?? 0) ?: null, 'request.create')) {
+            return false;
+        }
+
         if ($role !== 'admin' && (int) $request['created_by'] !== $userId) {
             return false;
         }
@@ -196,7 +220,7 @@ final class BudgetRequestService
             $updateData['fiscal_year'] = $dto->fiscalYear;
         }
         if ($dto->orgId !== null) {
-            if (!$this->canWriteOrg($userId, $role, $dto->orgId)) {
+            if (!$this->canWriteOrg($userId, $role, $dto->orgId, 'request.create')) {
                 return false;
             }
             $updateData['org_id'] = $dto->orgId;
@@ -248,6 +272,10 @@ final class BudgetRequestService
     {
         $request = $this->requestRepo->findById($id);
         if ($request === null) {
+            return false;
+        }
+
+        if (!$this->canWriteOrg($userId, $role, (int) ($request['org_id'] ?? 0) ?: null, 'request.create')) {
             return false;
         }
 
@@ -318,10 +346,14 @@ final class BudgetRequestService
     /**
      * Submit a draft/saved request for approval (atomic).
      */
-    public function submit(int $userId, int $id): bool
+    public function submit(int $userId, int $id, string $role = 'staff'): bool
     {
         $request = $this->requestRepo->findById($id);
         if ($request === null) {
+            return false;
+        }
+
+        if (!$this->canWriteOrg($userId, $role, (int) ($request['org_id'] ?? 0) ?: null, 'request.submit')) {
             return false;
         }
 

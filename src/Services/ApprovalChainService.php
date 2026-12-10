@@ -197,11 +197,11 @@ final class ApprovalChainService
             return array_keys($eligible);
         }
 
-        // Expand each scope root once; a user is eligible when their root's
-        // subtree contains the request's org.
+        // P2: one upward walk from the request org to the root replaces a
+        // downward recursive CTE per distinct grant root (76-100+ queries).
+        $ancestors = $this->ancestorOrgIds($orgId);
         foreach ($orgRootIds as $rootId => $userIds) {
-            $subtree = $this->resolver->expandDescendants([$rootId]);
-            if (in_array($orgId, $subtree, true)) {
+            if (isset($ancestors[$rootId])) {
                 foreach ($userIds as $userId) {
                     $eligible[$userId] = true;
                 }
@@ -219,6 +219,35 @@ final class ApprovalChainService
      *
      * @param array<string,mixed> $request
      */
+
+    /**
+     * Ancestor-or-self org ids of $orgId via one upward recursive CTE
+     * (depth-capped like expandDescendants). SQLite-compatible.
+     *
+     * @return array<int,true>
+     */
+    private function ancestorOrgIds(int $orgId): array
+    {
+        $rows = \App\Core\Database::query(
+            "WITH RECURSIVE ancestors (id, parent_id, depth) AS (
+                 SELECT id, parent_id, 0 FROM organizations WHERE id = ?
+                 UNION ALL
+                 SELECT o.id, o.parent_id, a.depth + 1 FROM organizations o
+                 JOIN ancestors a ON o.id = a.parent_id
+                 WHERE a.depth < 50
+             )
+             SELECT DISTINCT id FROM ancestors",
+            [$orgId]
+        );
+
+        $set = [];
+        foreach ($rows as $row) {
+            $set[(int) $row['id']] = true;
+        }
+
+        return $set;
+    }
+
     private function notifyLevelApprovers(array $request, int $level): void
     {
         $orgId = $request['org_id'] !== null ? (int) $request['org_id'] : null;

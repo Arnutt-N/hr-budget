@@ -35,7 +35,6 @@ Stdlib only. No database driver, no file writes unless --output-json is given.
 from __future__ import annotations
 
 import argparse
-import glob
 import json
 import os
 import re
@@ -442,10 +441,13 @@ def build_rows(
                     "commitment_status": "ongoing",
                     "budget_source": "budgetary",
                     "total_ceiling": f"{total * 1_000_000:.2f}",
-                    "start_fiscal_year": year,
+                    "start_fiscal_year": min(commitments["years"]),
                     "end_fiscal_year": commitments["years"][-1],
                     "source_doc_ref": f"ขาว-แดง {year} §7",
-                    "remarks": "ภาพรวม §7; คอลัมน์ปีสุดท้ายรวมยอดถึงสิ้นสุดโครงการ",
+                    "remarks": (
+                        "ภาพรวม §7; คอลัมน์ปีสุดท้ายรวมยอดถึงสิ้นสุดโครงการ; "
+                        f"ปี {commitments['years'][-1]} - จบ (ไม่สามารถแยกปีได้)"
+                    ),
                 }
                 out["multi_year_commitments"].append(commitment)
                 for idx, target in enumerate(commitments["years"]):
@@ -464,11 +466,6 @@ def build_rows(
                             "schedule_fiscal_year": target,
                             "schedule_type": schedule_type,
                             "amount": f"{value * 1_000_000:.2f}",
-                            "notes": (
-                                f"ปี {target} - จบ (ไม่สามารถแยกปีได้)"
-                                if idx == len(commitments["years"]) - 1
-                                else None
-                            ),
                         }
                     )
         info["commitments"][year] = commitments
@@ -681,8 +678,7 @@ def main(argv: list[str] | None = None) -> int:
     print(BLOCKED_MULTIYEAR, flush=True)
 
     if args.check and not run_checks(data, selected, args.all_agencies):
-        if args.output_json:
-            write_json(args.output_json, out)
+        print("Aborting: no output written (--check failed).", flush=True)
         return 1
     if args.check:
         print("\nAll reconciliation checks passed.", flush=True)

@@ -118,6 +118,7 @@ function openEntry(target: KpiDashboardRow): void {
 
     <Tabs :value="kpiLevel" @update:value="(value: string | number) => (kpiLevel = value as KpiLevel)">
       <TabList>
+        <Tab value="ministry_goal">เป้าหมายกระทรวง</Tab>
         <Tab value="agency_goal">เป้าหมายหน่วยงาน</Tab>
         <Tab value="output_project">ผลผลิต/โครงการ</Tab>
         <Tab value="activity">กิจกรรม</Tab>

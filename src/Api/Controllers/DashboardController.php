@@ -26,8 +26,11 @@ final class DashboardController
 
         try {
             $fiscalYear = $this->resolveFiscalYear();
-            $scope = $this->resolver->resolve($user);
-            $orgIds = $scope['hasAll'] ? null : $scope['orgIds'];
+            $orgIds = $this->resolveOrgIds($user);
+            if ($orgIds === false) {
+                ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงหน่วยงานนี้');
+                return;
+            }
             ApiResponse::ok($this->service->summary($fiscalYear, $orgIds, $this->resolveSource()));
         } catch (\Throwable $e) {
             error_log("[DashboardController::summary] {$e->getMessage()}");
@@ -41,13 +44,38 @@ final class DashboardController
 
         try {
             $fiscalYear = $this->resolveFiscalYear();
-            $scope = $this->resolver->resolve($user);
-            $orgIds = $scope['hasAll'] ? null : $scope['orgIds'];
+            $orgIds = $this->resolveOrgIds($user);
+            if ($orgIds === false) {
+                ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงหน่วยงานนี้');
+                return;
+            }
             ApiResponse::ok($this->service->monthlyExpenditure($fiscalYear, $orgIds, $this->resolveSource()));
         } catch (\Throwable $e) {
             error_log("[DashboardController::chartData] {$e->getMessage()}");
             ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);
         }
+    }
+
+    /**
+     * H11: optional ?org_id= narrows every dashboard series to one org
+     * inside the caller's read reach. Returns false when the requested
+     * org sits outside the reach (403), null for unrestricted.
+     *
+     * @return list<int>|null|false
+     */
+    private function resolveOrgIds(array $user): array|null|false
+    {
+        $reach = $this->resolver->readOrgIds($user);
+        $raw = $_GET['org_id'] ?? null;
+        if ($raw === null || !ctype_digit((string) $raw)) {
+            return $reach;
+        }
+        $orgId = (int) $raw;
+        if ($reach !== null && !in_array($orgId, $reach, true)) {
+            return false;
+        }
+
+        return [$orgId];
     }
 
     /** Optional ?source=; only the literal 'tracking' changes the read path. */

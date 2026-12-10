@@ -122,6 +122,8 @@ fi
 
 (cd "$root" && composer_cmd audit --no-interaction < /dev/null) || exit 1
 (cd "$root" && composer_cmd verify < /dev/null) || exit 1
+(cd "$root" && python -m unittest discover -s python -p "test_etl_*.py" < /dev/null) || exit 1
+(cd "$root" && python -m unittest discover -s python -p "test_import_p4_template.py" < /dev/null) || exit 1
 (cd "$root/frontend" && VITE_BASE= PATH="$node_dir:$system32:$PATH" "$npm_bin" run verify < /dev/null) || exit 1
 
 # M8: a push that touches migrations must exercise the runner lifecycle on a

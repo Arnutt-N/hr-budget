@@ -130,24 +130,64 @@ final class KpiService
     /**
      * @param array<string,mixed> $user
      * @param array{fiscal_year?:int,kpi_definition_id?:int,kpi_level?:string,period_type?:string,period_value?:int,org_id?:int} $filters
-     * @return array<int,array<string,mixed>>
+     * @return array<int,array<string,mixed>>|null null = explicit ?org_id= outside the caller's kpi.view scope (M1)
      */
-    public function targets(array $user, array $filters): array
+    public function targets(array $user, array $filters): ?array
     {
-        return $this->repo->targets($filters, $this->resolver->orgIdsForPermission($user, 'kpi.view'));
+        $visibleOrgIds = $this->resolver->orgIdsForPermission($user, 'kpi.view');
+        if (isset($filters['org_id']) && $visibleOrgIds !== null
+            && !in_array((int) $filters['org_id'], $visibleOrgIds, true)) {
+            return null;
+        }
+
+        $targets = $this->repo->targets($filters, $visibleOrgIds);
+        // M14: list rows carry owners so the SPA never falls back to the
+        // legacy single-owner column (null for multi-owner targets).
+        // Review finding 3: a scoped caller sees only owners inside their
+        // reach (org names of foreign co-owners stay hidden).
+        $targetIds = array_map(static fn (array $target): int => (int) $target['id'], $targets);
+        $ownersByTarget = $this->repo->ownersForTargets($targetIds);
+        foreach ($targets as &$target) {
+            $target['owners'] = $this->scopedOwners($ownersByTarget[(int) $target['id']] ?? [], $visibleOrgIds);
+        }
+        unset($target);
+
+        return $targets;
     }
 
     /** @param array<string,mixed> $user @return array<string,mixed>|null */
     public function target(array $user, int $id): ?array
     {
         $target = $this->repo->findTarget($id);
-        if ($target === null || !$this->repo->isTargetVisible($id, $this->resolver->orgIdsForPermission($user, 'kpi.view'))) {
+        $visibleOrgIds = $this->resolver->orgIdsForPermission($user, 'kpi.view');
+        if ($target === null || !$this->repo->isTargetVisible($id, $visibleOrgIds)) {
             return null;
         }
-        $target['owners'] = $this->repo->ownersForTargets([$id])[$id] ?? [];
+        $target['owners'] = $this->scopedOwners($this->repo->ownersForTargets([$id])[$id] ?? [], $visibleOrgIds);
         $target['latest_actual'] = $this->repo->latestActualsForTargets([$id])[$id] ?? null;
 
         return $target;
+    }
+
+    /**
+     * Review finding 3: owner rows carry per-org sub-targets/notes. A scoped
+     * caller (reach !== null) sees only owners inside their reach;
+     * unrestricted callers see all.
+     *
+     * @param list<array<string,mixed>> $owners
+     * @param list<int>|null $visibleOrgIds
+     * @return list<array<string,mixed>>
+     */
+    private function scopedOwners(array $owners, ?array $visibleOrgIds): array
+    {
+        if ($visibleOrgIds === null) {
+            return $owners;
+        }
+
+        return array_values(array_filter(
+            $owners,
+            static fn (array $owner): bool => in_array((int) $owner['organization_id'], $visibleOrgIds, true)
+        ));
     }
 
     /** @param array<string,mixed> $user @return array{ok:bool,id?:int,error?:string} */
@@ -155,6 +195,9 @@ final class KpiService
     {
         if (!$this->repo->definitionExists($dto->kpiDefinitionId)) {
             return ['ok' => false, 'error' => 'definition_not_found'];
+        }
+        if (!$this->targetReferencesExist($dto)) {
+            return ['ok' => false, 'error' => 'reference_not_found'];
         }
 
         $visibleOrgIds = $this->resolver->orgIdsForPermission($user, 'kpi.manage');
@@ -194,10 +237,11 @@ final class KpiService
         }
         $visibleOrgIds = $this->resolver->orgIdsForPermission($user, 'kpi.manage');
         if ($visibleOrgIds !== null) {
-            if (!$this->repo->isTargetVisible($id, $visibleOrgIds)) {
-                return ['ok' => false, 'error' => 'forbidden'];
-            }
-            if (!$this->repo->targetHasOwnerRows($id)) {
+            // H1: visibility (any owner in scope) is not mutation authority.
+            // A scoped caller may only mutate a target whose EVERY owner
+            // sits inside their reach, otherwise a co-owner could strip or
+            // delete another organization's ownership share.
+            if (!$this->canMutateTarget($id, $visibleOrgIds)) {
                 return ['ok' => false, 'error' => 'forbidden'];
             }
             $requestOrgIds = $this->requestOrgIds($dto);
@@ -210,6 +254,9 @@ final class KpiService
         }
         if (!$this->repo->definitionExists($dto->kpiDefinitionId)) {
             return ['ok' => false, 'error' => 'definition_not_found'];
+        }
+        if (!$this->targetReferencesExist($dto)) {
+            return ['ok' => false, 'error' => 'reference_not_found'];
         }
 
         $data = $this->targetData($dto, $user);
@@ -235,17 +282,8 @@ final class KpiService
             return ['ok' => false, 'error' => 'not_found'];
         }
         $visibleOrgIds = $this->resolver->orgIdsForPermission($user, 'kpi.manage');
-        if ($visibleOrgIds !== null) {
-            if (!$this->repo->isTargetVisible($id, $visibleOrgIds)) {
-                return ['ok' => false, 'error' => 'forbidden'];
-            }
-            // Same rule updateTarget enforces: a global (owner-less) target is
-            // readable by every kpi.view holder, so visibility alone cannot
-            // authorize mutations. Only a full-scope caller may delete one;
-            // otherwise any scoped manager could delete every global indicator.
-            if (!$this->repo->targetHasOwnerRows($id)) {
-                return ['ok' => false, 'error' => 'forbidden'];
-            }
+        if ($visibleOrgIds !== null && !$this->canMutateTarget($id, $visibleOrgIds)) {
+            return ['ok' => false, 'error' => 'forbidden'];
         }
 
         Database::beginTransaction();
@@ -293,12 +331,10 @@ final class KpiService
             return ['ok' => false, 'error' => 'not_found'];
         }
         $recordScope = $this->resolver->orgIdsForPermission($user, 'kpi.record_actual');
-        if (!$this->repo->isTargetVisible($dto->kpiTargetId, $recordScope)) {
-            return ['ok' => false, 'error' => 'forbidden'];
-        }
-        // Global targets are visible to every kpi.view holder, so visibility
-        // alone cannot authorize mutation (same rule as updateTarget).
-        if ($recordScope !== null && !$this->repo->targetHasOwnerRows($dto->kpiTargetId)) {
+        // H1 review: a recorded actual row is shared by every owner, so the
+        // same every-owner rule as update/delete/verify applies — a lone
+        // co-owner must not rewrite the shared statistics.
+        if ($recordScope !== null && !$this->canMutateTarget($dto->kpiTargetId, $recordScope)) {
             return ['ok' => false, 'error' => 'forbidden'];
         }
 
@@ -327,11 +363,9 @@ final class KpiService
 
         Database::beginTransaction();
         try {
+            // Migration 112 drops the 051 triggers: the INSERT above already
+            // carries the PHP-derived columns, no second write is needed.
             $id = $this->repo->createActual($data);
-            // MySQL trigger 051 overwrites the inserted derived columns with
-            // its own rule; this second write pins the documented PHP rule and
-            // does not re-trigger the recalculation (actual_value unchanged).
-            $this->repo->syncActualDerived($id, $achievementRate, $variance, $status);
             Database::commit();
 
             return ['ok' => true, 'id' => $id];
@@ -351,10 +385,7 @@ final class KpiService
             return ['ok' => false, 'error' => 'not_found'];
         }
         $visibleOrgIds = $this->resolver->orgIdsForPermission($user, 'kpi.manage');
-        if (!$this->repo->isTargetVisible((int) $actual['kpi_target_id'], $visibleOrgIds)) {
-            return ['ok' => false, 'error' => 'forbidden'];
-        }
-        if ($visibleOrgIds !== null && !$this->repo->targetHasOwnerRows((int) $actual['kpi_target_id'])) {
+        if ($visibleOrgIds !== null && !$this->canMutateTarget((int) $actual['kpi_target_id'], $visibleOrgIds)) {
             return ['ok' => false, 'error' => 'forbidden'];
         }
 
@@ -405,17 +436,33 @@ final class KpiService
         $owners = $this->repo->ownersForTargets($targetIds);
         $latestActuals = $this->repo->latestActualsForTargets($targetIds);
 
-        $planReport = $this->planVsActual->summary($dto->fiscalYear, $orgId, $user);
-        if ($planReport === null) {
+        // P5: the plan-vs-actual summary (up to 9 queries) only matters when
+        // at least one visible target links to a plan grain; skip it
+        // entirely otherwise. Denied scope (null) still denies below.
+        $hasPlanLinked = false;
+        foreach ($targets as $target) {
+            if ($target['plan_id'] !== null || $target['project_id'] !== null || $target['activity_id'] !== null) {
+                $hasPlanLinked = true;
+                break;
+            }
+        }
+        $planReport = $hasPlanLinked ? $this->planVsActual->summary($dto->fiscalYear, $orgId, $user) : null;
+        if ($hasPlanLinked && $planReport === null) {
             return null;
         }
         $planRows = $planReport['rows'] ?? [];
+        // P5: index plan rows once by grain instead of rescanning per target.
+        $planRowIndex = [];
+        foreach ($planRows as $planRow) {
+            $key = ($planRow['plan_id'] ?? '') . '|' . ($planRow['project_id'] ?? '') . '|' . ($planRow['activity_id'] ?? '');
+            $planRowIndex[$key][] = $planRow;
+        }
 
         $rows = [];
         $summary = ['on_track' => 0, 'warning' => 0, 'critical' => 0, 'pending' => 0, 'exceeded' => 0];
         foreach ($targets as $target) {
             $targetId = (int) $target['id'];
-            $targetOwners = $owners[$targetId] ?? [];
+            $targetOwners = $this->scopedOwners($owners[$targetId] ?? [], $visibleOrgIds);
             $actual = $latestActuals[$targetId] ?? null;
             $status = (string) ($actual['status'] ?? 'pending');
             $bucket = $status === 'achieved' ? 'on_track' : $status;
@@ -431,7 +478,7 @@ final class KpiService
                 'achievement_rate' => $actual === null ? null : (float) $actual['achievement_rate'],
                 'variance' => $actual === null ? null : (float) $actual['variance'],
                 'status' => $status,
-                'budget_execution_pct' => $this->budgetExecutionPct($target, $targetOwners, $planRows),
+                'budget_execution_pct' => $this->budgetExecutionPct($target, $targetOwners, $planRowIndex),
             ]);
         }
 
@@ -441,8 +488,8 @@ final class KpiService
             'kpi_level' => $dto->kpiLevel(),
             'quarter' => $dto->quarter(),
             'org_id' => $orgId,
-            'data_source' => $planReport['data_source'],
-            'as_of_date' => $planReport['as_of_date'],
+            'data_source' => $planReport['data_source'] ?? 'none',
+            'as_of_date' => $planReport['as_of_date'] ?? null,
             'rows' => $rows,
             'summary' => $summary,
         ];
@@ -457,20 +504,16 @@ final class KpiService
      *
      * @param array<string,mixed> $target
      * @param list<array<string,mixed>> $owners
-     * @param array<int,array<string,mixed>> $planRows
+     * @param array<string,list<array<string,mixed>>> $planRowIndex grain key => rows (P5)
      */
-    private function budgetExecutionPct(array $target, array $owners, array $planRows): ?float
+    private function budgetExecutionPct(array $target, array $owners, array $planRowIndex): ?float
     {
         if ($target['plan_id'] === null && $target['project_id'] === null && $target['activity_id'] === null) {
             return null;
         }
 
-        $matches = array_values(array_filter(
-            $planRows,
-            fn (array $row): bool => $this->sameGrainId($row['plan_id'] ?? null, $target['plan_id'])
-                && $this->sameGrainId($row['project_id'] ?? null, $target['project_id'])
-                && $this->sameGrainId($row['activity_id'] ?? null, $target['activity_id'])
-        ));
+        $key = ($target['plan_id'] ?? '') . '|' . ($target['project_id'] ?? '') . '|' . ($target['activity_id'] ?? '');
+        $matches = $planRowIndex[$key] ?? [];
         if ($matches === []) {
             return null;
         }
@@ -503,6 +546,30 @@ final class KpiService
         ));
 
         return count($leads) === 1 ? (int) $leads[0]['organization_id'] : null;
+    }
+
+    /**
+     * FK probes for the kpi_targets columns: owner orgs (organizations),
+     * budget_line_item_id, budget_type_id and the plan/project/activity
+     * grain. A bad id must read as a 422, not a 500 from the FK constraint.
+     */
+    private function targetReferencesExist(UpsertKpiTargetDto $dto): bool
+    {
+        $ownerIds = $this->requestOrgIds($dto);
+        $knownOwners = $this->repo->existingIds('organizations', $ownerIds);
+        if (array_diff($ownerIds, array_keys($knownOwners)) !== []) {
+            return false;
+        }
+        if ($dto->budgetLineItemId !== null
+            && !isset($this->repo->existingIds('budget_line_items', [$dto->budgetLineItemId])[$dto->budgetLineItemId])) {
+            return false;
+        }
+        if ($dto->budgetTypeId !== null
+            && !isset($this->repo->existingIds('budget_types', [$dto->budgetTypeId])[$dto->budgetTypeId])) {
+            return false;
+        }
+
+        return $this->repo->referencesExist($dto->planId, $dto->projectId, $dto->activityId, null);
     }
 
     /** @param UpsertKpiTargetDto $dto @return list<int> */
@@ -570,6 +637,23 @@ final class KpiService
             'indicator_category' => $dto->indicatorCategory,
             'service_goal_text' => $dto->serviceGoalText,
         ];
+    }
+
+    /**
+     * H1: a scoped caller may mutate a target only when EVERY existing
+     * owner sits inside their reach. Owner-less (global) targets stay
+     * full-scope-only, matching the previous targetHasOwnerRows rule.
+     *
+     * @param list<int>|null $visibleOrgIds
+     */
+    private function canMutateTarget(int $targetId, ?array $visibleOrgIds): bool
+    {
+        if ($visibleOrgIds === null) {
+            return true;
+        }
+        $ownerIds = $this->repo->ownerOrganizationIds($targetId);
+
+        return $ownerIds !== [] && array_diff($ownerIds, $visibleOrgIds) === [];
     }
 
     /** @param array<string,mixed> $target */

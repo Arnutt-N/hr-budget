@@ -57,19 +57,28 @@ final class UpdateBudgetRequestDto
         $items = null;
         if (array_key_exists('items', $raw)) {
             $items = [];
-            foreach ($raw['items'] as $itemRaw) {
-                if (is_array($itemRaw)) {
-                    $items[] = BudgetRequestItemDto::fromArray($itemRaw);
+            $rawItems = $raw['items'];
+            if (is_array($rawItems)) {
+                foreach ($rawItems as $itemRaw) {
+                    if (is_array($itemRaw)) {
+                        $items[] = BudgetRequestItemDto::fromArray($itemRaw);
+                    }
                 }
             }
         }
 
-        $orgId = array_key_exists('org_id', $raw) ? $raw['org_id'] : null;
+        $titleRaw = $raw['request_title'] ?? null;
+        $fiscalYearRaw = $raw['fiscal_year'] ?? null;
+        $orgIdRaw = $raw['org_id'] ?? null;
 
         return new self(
-            requestTitle: array_key_exists('request_title', $raw) ? trim((string) $raw['request_title']) : null,
-            fiscalYear: array_key_exists('fiscal_year', $raw) ? (int) $raw['fiscal_year'] : null,
-            orgId: $orgId !== null ? (int) $orgId : null,
+            requestTitle: array_key_exists('request_title', $raw)
+                ? (is_scalar($titleRaw) ? trim((string) $titleRaw) : '')
+                : null,
+            fiscalYear: array_key_exists('fiscal_year', $raw)
+                ? (is_scalar($fiscalYearRaw) ? (int) $fiscalYearRaw : 0)
+                : null,
+            orgId: is_scalar($orgIdRaw) ? (int) $orgIdRaw : null,
             items: $items,
         );
     }

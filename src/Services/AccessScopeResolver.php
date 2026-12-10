@@ -20,10 +20,16 @@ use App\Repositories\AccessGrantRepository;
 final class AccessScopeResolver
 {
     /**
-     * Global read-only role that carries only vault.view. Its scope=all grant
-     * must not widen org-scope visibility for every other permission.
+     * Permissions whose scope=all grant legitimately widens the shared
+     * role-blind reach (orgScopeFilter/readOrgIds/resolveReportScope).
+     * Every other permission uses orgIdsForPermission(), which only counts
+     * grants whose role carries that permission (H2) — a vault.manage or
+     * kpi.view grant at scope=all must not flip hasAll for budget reports.
+     *
+     * ponytail: expand this list only when a new report surface is audited
+     * to rely on the shared reach; the default is deny.
      */
-    private const VAULT_READER_ROLE = 'vault_reader';
+    private const SHARED_REACH_PERMISSIONS = ['budget.view'];
 
     /** @var array<string,array<string,mixed>> */
     private static array $sharedCache = [];
@@ -122,18 +128,40 @@ final class AccessScopeResolver
         $regionRefs = [];
 
         foreach ($grants as $g) {
-            if (($g['role_code'] ?? null) === self::VAULT_READER_ROLE) {
-                continue;
-            }
-
             $ref = $g['scope_ref_id'] !== null ? (int) $g['scope_ref_id'] : null;
             switch ($g['scope_type']) {
                 case 'all':
-                    $hasAll = true;
+                    // H2: only a grant whose role carries a shared-reach
+                    // permission may widen the role-blind reach. Delegating
+                    // to resolveForPermission keeps one source of truth.
+                    $roleId = isset($g['role_id']) ? (int) $g['role_id'] : 0;
+                    if ($roleId > 0) {
+                        foreach (self::SHARED_REACH_PERMISSIONS as $permission) {
+                            if ($this->grants->userHasActiveRoleWithPermission($userId, $permission, $roleId)) {
+                                $hasAll = true;
+                                break;
+                            }
+                        }
+                    }
                     break;
                 case 'organization':
+                    // H2 review: org grants widen the shared reach only when
+                    // their role carries a shared-reach permission. A
+                    // vault-only org grant must not expose budget data.
                     if ($ref !== null) {
-                        $rootOrgIds[] = $ref;
+                        $roleId = isset($g['role_id']) ? (int) $g['role_id'] : 0;
+                        $shared = false;
+                        if ($roleId > 0) {
+                            foreach (self::SHARED_REACH_PERMISSIONS as $permission) {
+                                if ($this->grants->userHasActiveRoleWithPermission($userId, $permission, $roleId)) {
+                                    $shared = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if ($shared) {
+                            $rootOrgIds[] = $ref;
+                        }
                     }
                     break;
                 case 'category':

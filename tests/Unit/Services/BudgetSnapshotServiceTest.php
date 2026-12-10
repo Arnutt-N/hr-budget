@@ -41,6 +41,15 @@ final class BudgetSnapshotServiceTest extends TestCase
         // Import validation checks the org exists before the FK would fire.
         $this->pdo->exec('CREATE TABLE organizations (id INTEGER PRIMARY KEY)');
         $this->pdo->exec('INSERT INTO organizations (id) VALUES (1), (2)');
+        // Dimension tables probed by reconcile() (migration 103 FKs).
+        foreach (['plans', 'projects', 'activities', 'expense_types', 'expense_items'] as $dimensionTable) {
+            $this->pdo->exec("CREATE TABLE {$dimensionTable} (id INTEGER PRIMARY KEY)");
+        }
+        $this->pdo->exec('INSERT INTO plans (id) VALUES (1)');
+        $this->pdo->exec('INSERT INTO projects (id) VALUES (1)');
+        $this->pdo->exec('INSERT INTO activities (id) VALUES (1)');
+        $this->pdo->exec('INSERT INTO expense_types (id) VALUES (1)');
+        $this->pdo->exec('INSERT INTO expense_items (id) VALUES (1)');
     }
 
     protected function tearDown(): void
@@ -277,6 +286,35 @@ final class BudgetSnapshotServiceTest extends TestCase
         $this->assertSame(0, $real['updated']);
         $this->assertFalse($real['dry_run']);
         $this->assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM budget_monthly_snapshots')->fetchColumn());
+    }
+
+    public function test_import_rejects_unknown_dimension_ids_before_writing(): void
+    {
+        // Migration 103 dimension FKs: an unknown plan/project/activity/
+        // expense_type/expense_item id must read as a field error, not a 500.
+        foreach (['plan_id', 'project_id', 'activity_id', 'expense_type_id', 'expense_item_id'] as $field) {
+            $row = [
+                'organization_id' => 1, 'fiscal_year' => 2568, 'snapshot_scope' => 'activity_item',
+                'snapshot_date' => '2025-09-30', 'fiscal_month' => 9,
+                'plan_id' => null, 'project_id' => null, 'activity_id' => null,
+                'expense_type_id' => null, 'expense_item_id' => null,
+                'allocated_pba' => '0', 'allocated_received' => '100.00', 'transfer' => '0',
+                'disbursed' => '20.00', 'pending' => '0', 'po_commitment' => '0',
+                'remaining' => '80.00', 'net_budget' => '100.00',
+            ];
+            $row[$field] = 999;
+            $row['grain_key'] = \App\Repositories\BudgetSnapshotRepository::grainKey(
+                2568, 'activity_item', 1, '2025-09-30', null,
+                $row['plan_id'], $row['project_id'], $row['activity_id'],
+                $row['expense_type_id'], $row['expense_item_id']
+            );
+
+            $result = $this->service()->import([$row], false);
+
+            $this->assertSame(0, $result['valid_count'], $field);
+            $this->assertContains($field, array_column($result['errors'], 'field'), $field);
+            $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM budget_monthly_snapshots')->fetchColumn(), $field);
+        }
     }
 
     public function test_summary_reports_tracking_when_no_snapshots(): void

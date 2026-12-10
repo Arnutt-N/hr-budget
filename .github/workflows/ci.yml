@@ -21,6 +21,23 @@ concurrency:
 
 jobs:
   # -------------------------------------------------------------------
+  # Python ETL unit tests (stdlib only; no DB, no secrets/docs needed —
+  # doc-dependent cases skip themselves on a clean clone)
+  # -------------------------------------------------------------------
+  python:
+    name: Python ETL Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: ETL unittest
+        run: |
+          python -m unittest discover -s python -p "test_etl_*.py"
+          python -m unittest discover -s python -p "test_import_p4_template.py"
+
+  # -------------------------------------------------------------------
   # Backend: PHP 8.3 unit + integration tests against MySQL 8 service
   # -------------------------------------------------------------------
   backend:
@@ -91,8 +108,9 @@ jobs:
             -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='hr_budget_test';")
           echo "Tables loaded into hr_budget_test: $tables"
           [ "$tables" -gt 0 ] || { echo "Schema import produced 0 tables." >&2; exit 1; }
-          # The tracked snapshot predates migration 101, so replay it here.
-          mysql -h127.0.0.1 -P3306 -uroot -proot --default-character-set=utf8mb4 hr_budget_test < database/migrations/101_vault_permissions.sql
+          # Run the real manifest runner so schema drift (103-113) fails CI
+          # instead of hiding behind a single replayed migration (H12).
+          CONFIRM=yes MYSQL_BIN=mysql DB_HOST=127.0.0.1 DB_PORT=3306 DB_USERNAME=root DB_PASSWORD=root DB_DATABASE=hr_budget_test php scripts/apply_migrations.php
           mysql -h127.0.0.1 -P3306 -uroot -proot hr_budget_test < tests/ci/vault_permissions_check.sql
 
       - name: Materialize config/database.php from env
@@ -177,6 +195,9 @@ jobs:
       - name: TypeScript check
         run: npm run typecheck
 
+      - name: Frontend unit tests
+        run: npm run test:unit
+
       - name: Production build
         run: npm run build
 
@@ -257,7 +278,7 @@ jobs:
 
       - name: Apply vault permission seed
         run: |
-          mysql -h127.0.0.1 -P3306 -uroot -proot --default-character-set=utf8mb4 hr_budget < database/migrations/101_vault_permissions.sql
+          CONFIRM=yes MYSQL_BIN=mysql DB_HOST=127.0.0.1 DB_PORT=3306 DB_USERNAME=root DB_PASSWORD=root DB_DATABASE=hr_budget php scripts/apply_migrations.php
           mysql -h127.0.0.1 -P3306 -uroot -proot hr_budget < tests/ci/vault_permissions_check.sql
 
       - name: Load fiscal report fixture

@@ -76,7 +76,7 @@ const options = computed<ChartOptions<'line'>>(() => ({
       padding: 10,
       callbacks: {
         label: (ctx: TooltipItem<'line'>) =>
-          ` ${ctx.dataset.label}: ${baht.format(Number(ctx.parsed.y))} บาท`,
+          ` ${ctx.dataset.label}: ${baht.format(Number(ctx.parsed.y))}`,
       },
     },
   },
@@ -104,6 +104,7 @@ const options = computed<ChartOptions<'line'>>(() => ({
           type="button"
           class="rounded-md px-3 py-1.5 font-medium transition"
           :class="mode === 'monthly' ? 'bg-primary-600 text-white' : 'text-dark-muted hover:text-white'"
+          :aria-pressed="mode === 'monthly'"
           @click="mode = 'monthly'"
         >
           รายเดือน
@@ -112,6 +113,7 @@ const options = computed<ChartOptions<'line'>>(() => ({
           type="button"
           class="rounded-md px-3 py-1.5 font-medium transition"
           :class="mode === 'cumulative' ? 'bg-primary-600 text-white' : 'text-dark-muted hover:text-white'"
+          :aria-pressed="mode === 'cumulative'"
           @click="mode = 'cumulative'"
         >
           สะสม

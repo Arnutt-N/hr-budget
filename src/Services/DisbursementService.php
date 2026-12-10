@@ -458,6 +458,7 @@ final class DisbursementService
 
             Database::commit();
         } catch (ConflictException $e) {
+            Database::rollback();
             throw $e;
         } catch (\Throwable $e) {
             Database::rollback();

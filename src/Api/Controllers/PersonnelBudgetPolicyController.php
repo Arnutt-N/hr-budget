@@ -32,6 +32,11 @@ final class PersonnelBudgetPolicyController
     {
         $user = AuthMiddleware::require();
 
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
+
         try {
             $dto = CreatePersonnelBudgetPolicyDto::fromRequest();
             $errors = $dto->validate();
@@ -55,6 +60,11 @@ final class PersonnelBudgetPolicyController
     public function update(string $id): void
     {
         $user = AuthMiddleware::require();
+
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
 
         try {
             $dto = UpdatePersonnelBudgetPolicyDto::fromRequest();

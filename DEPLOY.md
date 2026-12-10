@@ -13,7 +13,7 @@ server.
 
 Websites & Domains → `topzlab.com` → **Git**:
 
-- **Repository**: `https://github.com/Arnutt-N/hr-budget.git`
+- **Repository**: `https://github.com/Arnutt-N/hr-budget.git` (repo `Arnutt-N/hr-budget`)
 - **Branch**: `main`
 - **Deployment path**: `httpdocs/hr-budget`
 - **Enable additional deployment actions** → run after every pull:
@@ -38,6 +38,8 @@ then fill:
 - `JWT_SECRET` — a long random string (login signs/verifies JWT with it). Generate:
   `powershell -c "$b=New-Object byte[] 32;[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b);-join($b|%{$_.ToString('x2')})"`
 - Keep `APP_DEBUG=false`, `COOKIE_SECURE=true`, `SESSION_SECURE=true` (HTTPS).
+- Set `TRUST_PROXY=true` behind Plesk nginx — the app then trusts
+  `X-Forwarded-Proto`/`X-Forwarded-For` for secure-cookie and HSTS decisions.
 
 ## 3. Database
 
@@ -45,14 +47,21 @@ Create a MySQL database in Plesk, then load the schema + a safe seed.
 
 ### Migration order before promoting a build
 
-The app and the schema must ship the same contract. For every release that
-changes the schema, run the migration **before** promoting the matching app
-build (the new bundle calls columns the old schema lacks, and the old bundle
-fails against the new API):
+The runner loads the app `.env` through Dotenv from `vendor/`, so it needs
+Composer dependencies installed first. Run, in order:
 
-1. Run the runner with the same `.env` the app uses — it resolves the target
-   from exported `DB_HOST` / `DB_PORT` / `DB_DATABASE` / `DB_USERNAME` /
-   `DB_PASSWORD` first, then from the app `.env` when those are not exported:
+1. Record the live SHA (`git rev-parse HEAD`) for rollback, and put the site
+   in a brief maintenance window — steps 2 to 4 must stay inside it.
+2. Pull the matching `main` on Plesk and let the Composer deployment action
+   finish (`composer install --no-dev --optimize-autoloader`). Without
+   `vendor/`, the site returns HTTP 500 and the runner cannot load Dotenv;
+   the runner now falls back to a plain `KEY=value` parser for `DB_*` keys
+   when `vendor/` is absent, or export `DB_*` in the shell first.
+3. Run the migration with the same `.env` the app uses — it resolves the
+   target from exported `DB_HOST` / `DB_PORT` / `DB_DATABASE` /
+   `DB_USERNAME` / `DB_PASSWORD` first, then from the app `.env` when those
+   are not exported. The manifest currently lists 97 files, through
+   `110_create_budget_quarterly_plans.sql` (`111_...` is gated, not listed):
 
    ```
    CONFIRM=yes php scripts/apply_migrations.php
@@ -61,7 +70,8 @@ fails against the new API):
    Every release prints the resolved target (`host:port user=... schema=...`)
    before any database write, and refuses to run when host, port, schema, or
    user is unresolved. Check it is the database you mean before continuing.
-2. Then pull the matching `main` (and let the Composer deployment action run).
+4. Close the maintenance window only after the runner finishes clean
+   (re-running is a no-op) and a smoke check passes.
 
 The runner records applied files in `schema_migrations` with an LF-canonical
 SHA-256 checksum, so the same migration hashes identically on Windows and
@@ -72,6 +82,8 @@ only when it proves the shipped snapshot's lineage: the representative tables,
 the 093 folder column, and the `schema_snapshot_lineage` row matching the
 lineage constant in the runner. Import the current `database/hr_budget_only.sql`
 for a fresh schema, or set `BASELINE_SNAPSHOT` to the lineage being imported.
+For rollback, pull the live SHA recorded in step 1 of "Migration order" above
+(and re-run the Composer deployment action).
 
 ### Vault access rollout
 

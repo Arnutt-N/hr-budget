@@ -25,6 +25,11 @@ final class CommitmentServiceTest extends RbacSqliteTestCase
         $this->createBudgetDocumentSchema($this->pdo);
         $this->orgA = $this->makeOrg(null, 0);
         $this->orgB = $this->makeOrg(null, 0);
+        $this->pdo->exec('CREATE TABLE IF NOT EXISTS provinces (id INTEGER PRIMARY KEY)');
+        $this->pdo->exec('CREATE TABLE IF NOT EXISTS districts (id INTEGER PRIMARY KEY)');
+        // id 10 exists in both provinces and districts.
+        $this->pdo->exec('INSERT OR IGNORE INTO provinces (id) VALUES (10)');
+        $this->pdo->exec('INSERT OR IGNORE INTO districts (id) VALUES (10)');
     }
 
     private function service(): CommitmentService
@@ -159,6 +164,46 @@ final class CommitmentServiceTest extends RbacSqliteTestCase
         self::assertFalse($result['ok']);
         self::assertSame('reference_not_found', $result['error']);
         self::assertSame(0, (int) Database::queryOne('SELECT COUNT(*) AS n FROM multi_year_commitments')['n']);
+    }
+
+    public function testCreateAndUpdateRejectUnknownProvinceAndDistrict(): void
+    {
+        $user = $this->editorFor($this->orgA);
+
+        $badProvince = new UpsertCommitmentDto(
+            fiscalYear: 2568,
+            organizationId: $this->orgA,
+            itemName: 'รายการผูกพันทดสอบ',
+            provinceId: 9999,
+        );
+        $result = $this->service()->create($user, $badProvince);
+        self::assertFalse($result['ok']);
+        self::assertSame('reference_not_found', $result['error']);
+
+        $badDistrict = new UpsertCommitmentDto(
+            fiscalYear: 2568,
+            organizationId: $this->orgA,
+            itemName: 'รายการผูกพันทดสอบ',
+            districtId: 9999,
+        );
+        $result = $this->service()->create($user, $badDistrict);
+        self::assertFalse($result['ok']);
+        self::assertSame('reference_not_found', $result['error']);
+        self::assertSame(0, (int) Database::queryOne('SELECT COUNT(*) AS n FROM multi_year_commitments')['n']);
+
+        $good = new UpsertCommitmentDto(
+            fiscalYear: 2568,
+            organizationId: $this->orgA,
+            itemName: 'รายการผูกพันทดสอบ',
+            provinceId: 10,
+            districtId: 10,
+        );
+        $created = $this->service()->create($user, $good);
+        self::assertTrue($created['ok']);
+
+        $result = $this->service()->update($user, (int) $created['id'], $badDistrict);
+        self::assertFalse($result['ok']);
+        self::assertSame('reference_not_found', $result['error']);
     }
 
     public function testShowIsScopedToTheCallersOrganizations(): void

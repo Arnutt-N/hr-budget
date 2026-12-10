@@ -42,6 +42,11 @@ final class PersonnelAssignmentController
     {
         $user = AuthMiddleware::require();
 
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
+
         try {
             $dto = CreatePersonnelAssignmentDto::fromRequest();
             $errors = $dto->validate();
@@ -66,6 +71,11 @@ final class PersonnelAssignmentController
     {
         $user = AuthMiddleware::require();
 
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
+
         try {
             $dto = UpdatePersonnelAssignmentDto::fromRequest();
             $errors = $dto->validate();
@@ -89,6 +99,11 @@ final class PersonnelAssignmentController
     public function delete(string $id): void
     {
         $user = AuthMiddleware::require();
+
+        if (($user['role'] ?? '') !== 'admin') {
+            ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึง');
+            return;
+        }
 
         try {
             $ok = $this->service->delete($user['role'] ?? 'viewer', (int) $id);

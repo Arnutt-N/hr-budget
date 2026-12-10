@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { Inbox, Plus } from '@lucide/vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
@@ -52,7 +52,6 @@ const commitmentStatus = ref<CommitmentStatus | null>(null)
 const budgetSource = ref<BudgetSource | null>(null)
 
 const { data: organizations } = useOrganizationList()
-const { data: plans } = usePlanList()
 const { data: permissions } = useMyPermissions()
 
 const canEdit = computed(
@@ -60,6 +59,7 @@ const canEdit = computed(
     permissions.value?.is_super_admin === true ||
     (permissions.value?.permissions.includes('budget.edit') ?? false),
 )
+const { data: plans } = usePlanList(canEdit)
 
 const orgOptions = computed(() => [
   { label: 'ทุกหน่วยงาน', value: null },
@@ -121,6 +121,10 @@ const scheduleTypeOptions = (Object.keys(scheduleLabel) as ScheduleType[]).map((
 const rows = computed(() => commitmentsQuery.data.value ?? [])
 const summaryRows = computed(() => summaryQuery.data.value?.rows ?? [])
 const expandedRows = ref<Record<string, boolean>>({})
+
+watch([selectedYear, selectedOrg, commitmentStatus, budgetSource], () => {
+  expandedRows.value = {}
+})
 
 function locationText(row: Commitment): string {
   const parts: string[] = []
@@ -294,6 +298,11 @@ async function save(): Promise<void> {
     form.start_fiscal_year > form.end_fiscal_year
   ) {
     formError.value = 'ปีสิ้นสุดต้องไม่น้อยกว่าปีเริ่มต้น'
+    return
+  }
+  const scheduleTotal = scheduleRows.value.reduce((sum, schedule) => sum + schedule.amount, 0)
+  if (scheduleTotal > (form.total_ceiling ?? 0)) {
+    formError.value = 'ยอดรวมงวดผูกพันต้องไม่เกินวงเงินทั้งสิ้น'
     return
   }
 
@@ -524,9 +533,9 @@ const deleteMutation = useDeleteCommitment()
     <Dialog v-model:visible="showDialog" :header="dialogTitle" modal class="w-full max-w-3xl">
       <form class="space-y-4" @submit.prevent="save">
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <FormField id="cm-org" label="หน่วยงาน">
+          <FormField id="cm-org" labelled-by label="หน่วยงาน">
             <Select
-              id="cm-org"
+              aria-labelledby="cm-org-label"
               v-model="form.organization_id"
               :options="organizations ?? []"
               option-label="name_th"
@@ -535,9 +544,9 @@ const deleteMutation = useDeleteCommitment()
               fluid
             />
           </FormField>
-          <FormField id="cm-plan" label="แผนงาน (ไม่บังคับ)">
+          <FormField id="cm-plan" labelled-by label="แผนงาน (ไม่บังคับ)">
             <Select
-              id="cm-plan"
+              aria-labelledby="cm-plan-label"
               v-model="form.plan_id"
               :options="planOptions"
               option-label="label"
@@ -555,20 +564,20 @@ const deleteMutation = useDeleteCommitment()
 
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <FormField id="cm-project" label="รหัสผลผลิต/โครงการ">
-            <InputNumber id="cm-project" v-model="form.project_id" :min="1" :use-grouping="false" fluid />
+            <InputNumber input-id="cm-project" v-model="form.project_id" :min="1" :use-grouping="false" fluid />
           </FormField>
           <FormField id="cm-activity" label="รหัสกิจกรรม">
-            <InputNumber id="cm-activity" v-model="form.activity_id" :min="1" :use-grouping="false" fluid />
+            <InputNumber input-id="cm-activity" v-model="form.activity_id" :min="1" :use-grouping="false" fluid />
           </FormField>
           <FormField id="cm-expense" label="รหัสประเภทรายจ่าย">
-            <InputNumber id="cm-expense" v-model="form.expense_type_id" :min="1" :use-grouping="false" fluid />
+            <InputNumber input-id="cm-expense" v-model="form.expense_type_id" :min="1" :use-grouping="false" fluid />
           </FormField>
         </div>
 
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <FormField id="cm-status" label="สถานะ">
+          <FormField id="cm-status" labelled-by label="สถานะ">
             <Select
-              id="cm-status"
+              aria-labelledby="cm-status-label"
               v-model="form.commitment_status"
               :options="statusOptions.filter((o) => o.value !== null)"
               option-label="label"
@@ -576,9 +585,9 @@ const deleteMutation = useDeleteCommitment()
               fluid
             />
           </FormField>
-          <FormField id="cm-source" label="แหล่งเงิน">
+          <FormField id="cm-source" labelled-by label="แหล่งเงิน">
             <Select
-              id="cm-source"
+              aria-labelledby="cm-source-label"
               v-model="form.budget_source"
               :options="budgetSourceOptions.filter((o) => o.value !== null)"
               option-label="label"
@@ -587,34 +596,34 @@ const deleteMutation = useDeleteCommitment()
             />
           </FormField>
           <FormField id="cm-ceiling" label="วงเงินทั้งสิ้น">
-            <InputNumber id="cm-ceiling" v-model="form.total_ceiling" :min="0" :max-fraction-digits="2" fluid />
+            <InputNumber input-id="cm-ceiling" v-model="form.total_ceiling" :min="0" :max-fraction-digits="2" fluid />
           </FormField>
         </div>
 
         <div class="grid grid-cols-2 gap-4 sm:grid-cols-4">
           <FormField id="cm-quantity" label="จำนวน">
-            <InputNumber id="cm-quantity" v-model="form.quantity" :min="0" :max-fraction-digits="2" fluid />
+            <InputNumber input-id="cm-quantity" v-model="form.quantity" :min="0" :max-fraction-digits="2" fluid />
           </FormField>
           <FormField id="cm-unit" label="หน่วย">
             <InputText id="cm-unit" v-model.trim="form.unit" maxlength="50" fluid />
           </FormField>
           <FormField id="cm-unit-price" label="ราคาต่อหน่วย">
-            <InputNumber id="cm-unit-price" v-model="form.unit_price" :min="0" :max-fraction-digits="2" fluid />
+            <InputNumber input-id="cm-unit-price" v-model="form.unit_price" :min="0" :max-fraction-digits="2" fluid />
           </FormField>
           <FormField id="cm-start" label="ปีเริ่มต้น">
-            <InputNumber id="cm-start" v-model="form.start_fiscal_year" :min="2500" :max="2600" :use-grouping="false" fluid />
+            <InputNumber input-id="cm-start" v-model="form.start_fiscal_year" :min="2500" :max="2600" :use-grouping="false" fluid />
           </FormField>
         </div>
 
         <div class="grid grid-cols-2 gap-4 sm:grid-cols-4">
           <FormField id="cm-end" label="ปีสิ้นสุด">
-            <InputNumber id="cm-end" v-model="form.end_fiscal_year" :min="2500" :max="2600" :use-grouping="false" fluid />
+            <InputNumber input-id="cm-end" v-model="form.end_fiscal_year" :min="2500" :max="2600" :use-grouping="false" fluid />
           </FormField>
           <FormField id="cm-province" label="รหัสจังหวัด">
-            <InputNumber id="cm-province" v-model="form.province_id" :min="1" :use-grouping="false" fluid />
+            <InputNumber input-id="cm-province" v-model="form.province_id" :min="1" :use-grouping="false" fluid />
           </FormField>
           <FormField id="cm-district" label="รหัสอำเภอ">
-            <InputNumber id="cm-district" v-model="form.district_id" :min="1" :use-grouping="false" fluid />
+            <InputNumber input-id="cm-district" v-model="form.district_id" :min="1" :use-grouping="false" fluid />
           </FormField>
           <FormField id="cm-doc" label="เอกสารอ้างอิง">
             <InputText id="cm-doc" v-model.trim="form.source_doc_ref" maxlength="100" fluid />

@@ -58,16 +58,26 @@ class BudgetSnapshotRepository
         ]);
     }
 
+    /** @var array<string,bool> P3: per-request memo keyed by year+scope+orgs. */
+    private array $hasSnapshotsCache = [];
+
     public function hasSnapshots(int $fiscalYear, ?array $orgIds, string $scope = 'org_total'): bool
     {
+        $cacheKey = $fiscalYear . '|' . $scope . '|' . json_encode($orgIds);
+        if (isset($this->hasSnapshotsCache[$cacheKey])) {
+            return $this->hasSnapshotsCache[$cacheKey];
+        }
+
         [$scopeSql, $scopeParams] = AccessScopeResolver::appendFilter($orgIds);
 
-        return Database::queryOne(
+        $found = Database::queryOne(
             "SELECT 1 AS found FROM budget_monthly_snapshots
              WHERE fiscal_year = ? AND snapshot_scope = ?" . $this->readableGrainSql($scope) . "{$scopeSql}
              LIMIT 1",
             array_merge([$fiscalYear, $scope], $scopeParams)
         ) !== null;
+
+        return $this->hasSnapshotsCache[$cacheKey] = $found;
     }
 
     /**
@@ -430,6 +440,7 @@ class BudgetSnapshotRepository
                 );
                 if (!isset($existing[$row['grain_key']])) {
                     $inserted++;
+                    $existing[$row['grain_key']] = true;
                 }
             }
 

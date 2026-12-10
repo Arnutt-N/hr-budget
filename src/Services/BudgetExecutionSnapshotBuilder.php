@@ -68,10 +68,13 @@ final class BudgetExecutionSnapshotBuilder
 
     public function breakdownRows(int $fiscalYear, ?int $orgId, ?array $filter, ?string $asOfDate): array
     {
-        $latest = $this->snapshotRepo->latestActivityBreakdown($fiscalYear, $orgId, $filter, $asOfDate);
-        if ($latest === []) {
+        // P1: one full-year scan feeds both the latest-grain aggregation and
+        // the quarter splits (previously activityRows ran twice).
+        $history = $this->snapshotRepo->activityRows($fiscalYear, $orgId, $filter, $asOfDate);
+        if ($history === []) {
             return [];
         }
+        $latest = $this->latestPerGrain($history);
 
         $names = $this->repo->snapshotDisplayNames(
             array_map(static fn (array $r): int => (int) ($r['organization_id'] ?? 0), $latest),
@@ -107,10 +110,7 @@ final class BudgetExecutionSnapshotBuilder
             }
         }
 
-        $quarters = $this->snapshotQuarterSplits(
-            $this->snapshotRepo->activityRows($fiscalYear, $orgId, $filter, $asOfDate),
-            $names,
-        );
+        $quarters = $this->snapshotQuarterSplits($history, $names);
 
         $rows = [];
         foreach ($aggregated as $grain => $amounts) {
@@ -139,6 +139,42 @@ final class BudgetExecutionSnapshotBuilder
         }
 
         return $rows;
+    }
+
+    /**
+     * Latest row per read grain (organization|plan|activity/project|activity|
+     * expense_type|expense_item) — the same reduction
+     * BudgetSnapshotRepository::latestActivityBreakdown applies, kept here so
+     * breakdownRows scans the year once (P1).
+     *
+     * @param array<int,array<string,mixed>> $history
+     * @return array<int,array<string,mixed>>
+     */
+    private function latestPerGrain(array $history): array
+    {
+        $latest = [];
+        foreach ($history as $row) {
+            $grain = implode('|', [
+                $row['organization_id'] ?? -1,
+                $row['plan_id'] ?? -1,
+                $row['activity_id'] === null ? ($row['project_id'] ?? -1) : -1,
+                $row['activity_id'] ?? -1,
+                $row['expense_type_id'] ?? -1,
+                $row['expense_item_id'] ?? -1,
+            ]);
+            if (!isset($latest[$grain]) || (string) $row['snapshot_date'] > (string) $latest[$grain]['snapshot_date']) {
+                $latest[$grain] = $row;
+            }
+        }
+
+        // Mirror latestActivityBreakdown's output shape (as_of_date alias).
+        $out = [];
+        foreach ($latest as $row) {
+            $row['as_of_date'] = (string) $row['snapshot_date'];
+            $out[] = $row;
+        }
+
+        return $out;
     }
 
     /**

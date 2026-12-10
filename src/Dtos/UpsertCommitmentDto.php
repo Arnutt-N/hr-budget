@@ -71,7 +71,7 @@ final class UpsertCommitmentDto
                     'schedule_fiscal_year' => isset($row['schedule_fiscal_year']) && is_numeric($row['schedule_fiscal_year'])
                         ? (int) $row['schedule_fiscal_year']
                         : 0,
-                    'schedule_type' => (string) ($row['schedule_type'] ?? ''),
+                    'schedule_type' => is_scalar($row['schedule_type'] ?? null) ? (string) $row['schedule_type'] : '',
                     'amount' => self::nullableScalarString($row['amount'] ?? null) ?? '0',
                 ];
             }
@@ -85,8 +85,8 @@ final class UpsertCommitmentDto
             activityId: self::positiveInt($raw['activity_id'] ?? null),
             expenseTypeId: self::positiveInt($raw['expense_type_id'] ?? null),
             itemName: self::nullableString($raw['item_name'] ?? null),
-            commitmentStatus: (string) ($raw['commitment_status'] ?? 'ongoing'),
-            budgetSource: (string) ($raw['budget_source'] ?? 'budgetary'),
+            commitmentStatus: is_scalar($raw['commitment_status'] ?? null) ? (string) $raw['commitment_status'] : '',
+            budgetSource: is_scalar($raw['budget_source'] ?? null) ? (string) $raw['budget_source'] : '',
             totalCeiling: self::nullableScalarString($raw['total_ceiling'] ?? null) ?? '0',
             quantity: self::nullableScalarString($raw['quantity'] ?? null),
             unit: self::nullableString($raw['unit'] ?? null),
@@ -127,7 +127,7 @@ final class UpsertCommitmentDto
         if (!self::isAmount($this->totalCeiling)) {
             $errors['total_ceiling'] = 'วงเงินทั้งสิ้นต้องเป็นตัวเลขตั้งแต่ 0 ขึ้นไป ทศนิยมไม่เกิน 2 ตำแหน่ง';
         }
-        if ($this->quantity !== null && !self::isAmount($this->quantity)) {
+        if ($this->quantity !== null && !self::isQuantity($this->quantity)) {
             $errors['quantity'] = 'จำนวนต้องเป็นตัวเลขตั้งแต่ 0 ขึ้นไป ทศนิยมไม่เกิน 2 ตำแหน่ง';
         }
         if ($this->unitPrice !== null && !self::isAmount($this->unitPrice)) {
@@ -257,10 +257,20 @@ final class UpsertCommitmentDto
         ], $this->schedules);
     }
 
-    /** Non-negative numeric string with at most 2 decimals. */
+    /**
+     * DECIMAL(15,2) money (total_ceiling, unit_price, schedule amounts):
+     * at most 13 integer digits and 2 decimals. The regex has no sign and
+     * no exponent, so scientific notation (1e30) is rejected too.
+     */
     private static function isAmount(string $value): bool
     {
-        return preg_match('/^\d+(\.\d{1,2})?$/', $value) === 1;
+        return preg_match('/^\d{1,13}(\.\d{1,2})?$/', $value) === 1;
+    }
+
+    /** DECIMAL(12,2) quantity: at most 10 integer digits. */
+    private static function isQuantity(string $value): bool
+    {
+        return preg_match('/^\d{1,10}(\.\d{1,2})?$/', $value) === 1;
     }
 
     private static function scale(string $value): string

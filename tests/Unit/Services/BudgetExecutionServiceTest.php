@@ -50,8 +50,8 @@ final class BudgetExecutionServiceTest extends TestCase
         $this->pdo->exec("CREATE TABLE role_permissions (role_id INTEGER, permission_id INTEGER)");
         $this->pdo->exec("CREATE TABLE permissions (id INTEGER PRIMARY KEY, code TEXT)");
         $this->pdo->exec("INSERT INTO roles (id, code, name_th, is_active) VALUES (10, 'viewer', 'ผู้ดู', 1)");
-        $this->pdo->exec("INSERT INTO permissions (id, code) VALUES (10, 'request.view')");
-        $this->pdo->exec("INSERT INTO role_permissions (role_id, permission_id) VALUES (10, 10)");
+        $this->pdo->exec("INSERT INTO permissions (id, code) VALUES (10, 'request.view'), (11, 'budget.view')");
+        $this->pdo->exec("INSERT INTO role_permissions (role_id, permission_id) VALUES (10, 10), (10, 11)");
 
         $this->seed();
     }

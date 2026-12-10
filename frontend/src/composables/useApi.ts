@@ -6,22 +6,29 @@ export class HttpError extends Error {
   constructor(
     message: string,
     public readonly status?: number,
+    public readonly details?: Record<string, string>,
   ) {
     super(message)
     this.name = 'HttpError'
   }
 }
 
+function httpErrorFrom<T>(res: ApiResponse<T>, fallback: string): HttpError {
+  const detailValues = res.details ? Object.values(res.details).filter(Boolean) : []
+  const message = detailValues.length > 0 ? detailValues.join(', ') : (res.error ?? fallback)
+  return new HttpError(message, res.status, res.details)
+}
+
 export function requireData<T>(res: ApiResponse<T>, fallback: string): T {
   if (!res.success || res.data === undefined || res.data === null) {
-    throw new HttpError(res.error ?? fallback, res.status)
+    throw httpErrorFrom(res, fallback)
   }
   return res.data
 }
 
 export function requireOk<T>(res: ApiResponse<T>, fallback: string): void {
   if (!res.success) {
-    throw new HttpError(res.error ?? fallback, res.status)
+    throw httpErrorFrom(res, fallback)
   }
 }
 

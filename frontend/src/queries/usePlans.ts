@@ -1,3 +1,4 @@
+import type { Ref } from 'vue'
 import { fetchAllPages } from '@/lib/fetchAllPages'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
 import type { CreatePlan, UpdatePlan } from '@/types/plan'
@@ -6,13 +7,14 @@ import { requireOk } from '@/composables/useApi'
 
 const QUERY_KEY = ['plans'] as const
 
-export function usePlanList() {
+export function usePlanList(enabled?: Ref<boolean>) {
   return useQuery({
     queryKey: QUERY_KEY,
     queryFn: async () => {
       return fetchAllPages(fetchPlans)
     },
     staleTime: 5 * 60 * 1000,
+    ...(enabled ? { enabled } : {}),
   })
 }
 
