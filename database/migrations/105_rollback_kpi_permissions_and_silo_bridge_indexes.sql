@@ -15,13 +15,6 @@
 -- the forward files. Dump those tables first (mysqldump) if the
 -- rollback must be lossless.
 
-SET @sql = (SELECT IF(COUNT(*) > 0,
-    'ALTER TABLE budget_line_items DROP INDEX idx_bli_plan_vs_actual',
-    'DO 0') FROM information_schema.STATISTICS
-    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'budget_line_items'
-      AND INDEX_NAME = 'idx_bli_plan_vs_actual');
-PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
-
 -- Converge: recreate the ownership table (empty) if an earlier run dropped it.
 CREATE TABLE IF NOT EXISTS migration_105_kpi_seed (
     permission_id INT NOT NULL,
@@ -48,6 +41,15 @@ DELETE FROM migration_105_kpi_seed;
 COMMIT;
 
 DROP TABLE IF EXISTS migration_105_kpi_seed;
+
+-- Index drop after COMMIT: DDL implicitly commits, so it must never sit
+-- before START TRANSACTION (M8).
+SET @sql = (SELECT IF(COUNT(*) > 0,
+    'ALTER TABLE budget_line_items DROP INDEX idx_bli_plan_vs_actual',
+    'DO 0') FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'budget_line_items'
+      AND INDEX_NAME = 'idx_bli_plan_vs_actual');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 -- Reconcile the runner ledger so a forward run re-applies 105 after a rollback.
 -- Guarded because CI applies migrations directly with no ledger table.

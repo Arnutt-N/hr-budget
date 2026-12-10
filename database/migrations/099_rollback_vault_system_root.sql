@@ -5,3 +5,10 @@ SET @sql = (SELECT IF(COUNT(*) > 0,
     WHERE table_schema = DATABASE() AND table_name = 'folders'
       AND index_name = 'uq_vault_system_root');
 PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- Reconcile the runner ledger so a forward run re-applies 099 after rollback.
+SET @sql = (SELECT IF(COUNT(*) > 0,
+    'DELETE FROM schema_migrations WHERE filename = ''099_vault_system_root.sql''',
+    'DO 0') FROM information_schema.TABLES
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'schema_migrations');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;

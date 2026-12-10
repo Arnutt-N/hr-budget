@@ -97,3 +97,5 @@
 108_create_mtef_projections.sql
 109_create_multi_year_commitments.sql
 110_create_budget_quarterly_plans.sql
+112_drop_kpi_triggers_and_perf_indexes.sql
+113_soft_delete_active_uniques.sql

@@ -55,3 +55,10 @@ SET @sql = (SELECT IF(COUNT(*) > 0,
     WHERE table_schema = DATABASE() AND table_name = 'folders'
       AND index_name = 'idx_perf_folders_fy_parent');
 PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- Reconcile the runner ledger so a forward run re-applies 098 after rollback.
+SET @sql = (SELECT IF(COUNT(*) > 0,
+    'DELETE FROM schema_migrations WHERE filename = ''098_perf_indexes.sql''',
+    'DO 0') FROM information_schema.TABLES
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'schema_migrations');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
