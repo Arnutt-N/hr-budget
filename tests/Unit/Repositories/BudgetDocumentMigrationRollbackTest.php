@@ -164,7 +164,7 @@ final class BudgetDocumentMigrationRollbackTest extends TestCase
 
     public function testManifestApplies106Through110InOrder(): void
     {
-        $manifest = (string) file_get_contents(self::MIGRATIONS . 'migrations.manifest');
+        $manifest = str_replace("\r\n", "\n", (string) file_get_contents(self::MIGRATIONS . 'migrations.manifest'));
         $previous = strpos($manifest, "105_kpi_permissions_and_silo_bridge_indexes.sql\n");
         self::assertNotFalse($previous);
 
