@@ -4,10 +4,11 @@ import { ref } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
 import ApprovalChainPanel from '../ApprovalChainPanel.vue'
 
-const { approveMock, rejectMock, toastAddMock } = vi.hoisted(() => ({
+const { approveMock, rejectMock, toastAddMock, testPermissions } = vi.hoisted(() => ({
   approveMock: vi.fn(),
   rejectMock: vi.fn(),
   toastAddMock: vi.fn(),
+  testPermissions: { current: ['request.approve', 'request.reject'] },
 }))
 
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAddMock }) }))
@@ -36,7 +37,7 @@ vi.mock('@/queries/usePermissions', () => ({
     data: ref({
       is_super_admin: false,
       has_all: false,
-      permissions: ['request.approve', 'request.reject'],
+      permissions: testPermissions.current,
       org_ids: [10],
     }),
   }),
@@ -47,6 +48,7 @@ describe('ApprovalChainPanel', () => {
     vi.clearAllMocks()
     approveMock.mockResolvedValue({})
     rejectMock.mockResolvedValue({})
+    testPermissions.current = ['request.approve', 'request.reject']
   })
 
   test('renders stepper and invokes approve mutation on click', async () => {
@@ -73,5 +75,44 @@ describe('ApprovalChainPanel', () => {
     await flushPromises()
 
     expect(approveMock).toHaveBeenCalledTimes(1)
+  })
+
+  test('a reject-only user can reject without an approve button', async () => {
+    testPermissions.current = ['request.reject']
+    const wrapper = mount(ApprovalChainPanel, {
+      props: { requestId: 42 },
+      global: {
+        stubs: {
+          Message: { template: '<div><slot /></div>' },
+          Button: {
+            props: ['label', 'disabled', 'loading'],
+            emits: ['click'],
+            template: '<button type="button" @click="$emit(\'click\')">{{ label }}</button>',
+          },
+        },
+      },
+    })
+
+    expect(wrapper.text()).not.toContain('อนุมัติขั้นนี้')
+    const reject = wrapper.findAll('button').find((button) => button.text() === 'ปฏิเสธ')
+    expect(reject).toBeDefined()
+    await reject!.trigger('click')
+    await wrapper.find('textarea').setValue('เหตุผลทดสอบ')
+    const confirm = wrapper.findAll('button').find((button) => button.text() === 'ยืนยันปฏิเสธ')
+    expect(confirm).toBeDefined()
+    await confirm!.trigger('click')
+    await flushPromises()
+    expect(rejectMock).toHaveBeenCalledWith('เหตุผลทดสอบ')
+  })
+
+  test('an approve-only user does not see the reject button', () => {
+    testPermissions.current = ['request.approve']
+    const wrapper = mount(ApprovalChainPanel, {
+      props: { requestId: 42 },
+      global: { stubs: { Message: true, Button: { props: ['label'], template: '<button>{{ label }}</button>' } } },
+    })
+
+    expect(wrapper.text()).toContain('อนุมัติขั้นนี้')
+    expect(wrapper.findAll('button').some((button) => button.text() === 'ปฏิเสธ')).toBe(false)
   })
 })

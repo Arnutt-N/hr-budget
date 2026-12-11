@@ -33,7 +33,8 @@ const inChain = computed(
   () => !!status.value && (status.value.current_level !== null || history.value.length > 0),
 )
 
-const canAct = computed(() => canActOnChain(permissions.value, status.value))
+const canApprove = computed(() => canActOnChain(permissions.value, status.value, 'request.approve'))
+const canReject = computed(() => canActOnChain(permissions.value, status.value, 'request.reject'))
 const busy = computed(() => approveMut.isPending.value || rejectMut.isPending.value)
 
 const rejectMode = ref(false)
@@ -145,12 +146,12 @@ async function onReject(): Promise<void> {
     <Message v-if="errorMsg" id="chain-rej-error" severity="error" :closable="false" class="mb-3">{{ errorMsg }}</Message>
 
     <!-- Actions (visibility by permission; backend enforces level + scope) -->
-    <div v-if="canAct" class="border-t border-dark-border pt-4">
+    <div v-if="canApprove || canReject" class="border-t border-dark-border pt-4">
       <div v-if="!rejectMode" class="flex flex-wrap gap-2">
-        <Button label="อนุมัติขั้นนี้" severity="success" :loading="busy" @click="onApprove">
+        <Button v-if="canApprove" label="อนุมัติขั้นนี้" severity="success" :loading="busy" @click="onApprove">
           <template #icon><Check aria-hidden="true" class="h-4 w-4 shrink-0" /></template>
         </Button>
-        <Button label="ปฏิเสธ" severity="danger" outlined :disabled="busy" @click="rejectMode = true">
+        <Button v-if="canReject" label="ปฏิเสธ" severity="danger" outlined :disabled="busy" @click="rejectMode = true">
           <template #icon><X aria-hidden="true" class="h-4 w-4 shrink-0" /></template>
         </Button>
       </div>

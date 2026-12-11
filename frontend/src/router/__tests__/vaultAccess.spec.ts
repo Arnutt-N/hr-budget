@@ -22,6 +22,7 @@ describe('vault navigation', () => {
   afterEach(async () => {
     await router.push('/dashboard')
     queryClient.clear()
+    vi.clearAllMocks()
   })
 
   it('redirects to the dashboard when vault read is unavailable', async () => {
@@ -38,5 +39,21 @@ describe('vault navigation', () => {
     await router.push('/vault')
 
     expect(router.currentRoute.value.name).toBe('vault')
+  })
+
+  it('rechecks access when another session changes a grant', async () => {
+    vi.mocked(fetchVaultCapabilities)
+      .mockResolvedValueOnce({ success: true, data: { read: false, write: false } })
+      .mockResolvedValueOnce({ success: true, data: { read: true, write: false } })
+      .mockResolvedValueOnce({ success: true, data: { read: false, write: false } })
+
+    await router.push('/vault')
+    expect(router.currentRoute.value.name).toBe('dashboard')
+    await router.push('/vault')
+    expect(router.currentRoute.value.name).toBe('vault')
+    await router.push('/dashboard')
+    await router.push('/vault')
+    expect(router.currentRoute.value.name).toBe('dashboard')
+    expect(fetchVaultCapabilities).toHaveBeenCalledTimes(3)
   })
 })

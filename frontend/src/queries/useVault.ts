@@ -19,7 +19,8 @@ const FILES_KEY = ['vault', 'files'] as const
 
 export const vaultCapabilitiesQueryOptions = {
   queryKey: ['vault', 'capabilities'],
-  staleTime: 5 * 60 * 1000,
+  staleTime: 0,
+  refetchOnWindowFocus: true,
   queryFn: async () => requireData(await fetchVaultCapabilities(), 'โหลดสิทธิ์คลังเอกสารไม่สำเร็จ'),
 }
 
