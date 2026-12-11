@@ -89,8 +89,6 @@ final class AccessGrantService
             return ['ok' => false, 'error' => 'forbidden_all_scope'];
         }
 
-        // Non-super actor may only grant organization scope inside their own
-        // user.manage subtree, and must hold every role permission at that org.
         if (!$isSuper && $dto->scopeType === 'organization') {
             $targetOrgId = (int) $dto->scopeRefId;
             if (!$manage['hasAll'] && !in_array($targetOrgId, $manage['orgIds'], true)) {

@@ -57,6 +57,9 @@ final class UpsertKpiTargetDto
     {
         $errors = [];
 
+        if ($this->organizationsInvalid) {
+            $errors['organization_ids'] = 'กรุณาระบุ organization_ids เป็นรายการ (array)';
+        }
         if ($this->kpiDefinitionId <= 0) {
             $errors['kpi_definition_id'] = 'กรุณาระบุตัวชี้วัด KPI';
         }
@@ -132,9 +135,6 @@ final class UpsertKpiTargetDto
     private function periodErrors(): array
     {
         $errors = [];
-        if ($this->organizationsInvalid) {
-            $errors['organization_ids'] = 'กรุณาระบุ organization_ids เป็นรายการ (array)';
-        }
         if (!in_array($this->periodType, self::PERIOD_TYPES, true)) {
             return ['period_type' => 'ประเภทช่วงเวลาไม่ถูกต้อง'];
         }

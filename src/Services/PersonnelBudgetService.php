@@ -327,7 +327,6 @@ final class PersonnelBudgetService
         return $rate['amount'] !== null ? (float) $rate['amount'] : 0.0;
     }
 
-    /** หาแถวอัตราที่ตรงระดับ/สาย และมีผล ณ วันอ้างอิง (both > one > generic, ใหม่สุดชนะ) */
     private function matchRate(int $typeId, array $version, array $ratesByType, string $referenceDate): ?array
     {
         $candidates = $ratesByType[$typeId] ?? [];
@@ -345,7 +344,7 @@ final class PersonnelBudgetService
             $lineMatch = $r['line_code'] === null || $r['line_code'] === $version['line_code'];
             if ($levelMatch && $lineMatch) {
                 if ($r['level_code'] !== null && $r['line_code'] !== null) {
-                    return $r; // ตรงทั้งระดับและสายงาน ชนะทันที (เรียงใหม่สุดมาก่อนแล้ว)
+                    return $r;
                 }
                 if ($r['level_code'] === null && $r['line_code'] === null) {
                     $generic ??= $r;

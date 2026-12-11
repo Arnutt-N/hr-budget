@@ -180,8 +180,6 @@ final class PlanVsActualService
         $rows = $this->decorateRows(array_values($merged));
 
         if ($actualRows === [] && $planId !== null) {
-            // F7: a plan-filtered hierarchy with zero actuals has no snapshot
-            // data of its own; do not leak another plan's close date.
             $asOf = null;
             $summary = $this->summaryFromRows($rows);
             $dataSource = 'none';

@@ -58,7 +58,6 @@ final class BudgetRequestService
                 // Own requests OR requests within the granted org subtree.
                 $filters['owner_or_orgs'] = ['user_id' => $userId, 'org_ids' => $allowedOrgs];
             } else {
-                // No request.view grants → legacy behaviour: only the user's own requests.
                 $filters['created_by'] = $userId;
             }
         }

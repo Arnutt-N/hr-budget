@@ -184,14 +184,25 @@ final class FileService
         if ($requestId <= 0) {
             return false;
         }
-        $request = Database::queryOne("SELECT created_by, request_status FROM budget_requests WHERE id = ?", [$requestId]);
+        $request = Database::queryOne("SELECT created_by, org_id, request_status FROM budget_requests WHERE id = ?", [$requestId]);
         if ($request === null) {
             // Stale attachment: parent request gone → admin only.
             if ($role !== 'admin') {
                 return false;
             }
-        } elseif ($role !== 'admin' && (int) $request['created_by'] !== $userId) {
-            return false;
+        } elseif ($role !== 'admin') {
+            if ((int) $request['created_by'] !== $userId) {
+                return false;
+            }
+            $user = ['id' => $userId, 'role' => $role];
+            if (!$this->scopeResolver->can($user, 'request.create')) {
+                return false;
+            }
+            $allowedOrgs = $this->scopeResolver->orgIdsForPermission($user, 'request.create');
+            $orgId = isset($request['org_id']) && $request['org_id'] !== null ? (int) $request['org_id'] : null;
+            if ($allowedOrgs !== null && ($orgId === null || !in_array($orgId, $allowedOrgs, true))) {
+                return false;
+            }
         }
         // Mirror upload(): attachments are immutable once the request
         // leaves the editable state, so approved evidence cannot vanish.

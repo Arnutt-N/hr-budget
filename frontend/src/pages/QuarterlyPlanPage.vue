@@ -132,14 +132,14 @@ const planOptions = computed(() =>
 )
 
 const toSatang = (v: number | null | undefined): number => Math.round((v ?? 0) * 100)
-const quarterSum = computed(
+const quarterSumSatang = computed(
   () =>
-    (toSatang(form.q1_amount) +
-      toSatang(form.q2_amount) +
-      toSatang(form.q3_amount) +
-      toSatang(form.q4_amount)) /
-    100,
+    toSatang(form.q1_amount) +
+    toSatang(form.q2_amount) +
+    toSatang(form.q3_amount) +
+    toSatang(form.q4_amount),
 )
+const quarterSum = computed(() => quarterSumSatang.value / 100)
 
 function openCreate(): void {
   editingId.value = null
@@ -190,7 +190,7 @@ async function save(): Promise<void> {
   }
   if (
     form.total_amount !== null &&
-    Math.abs(form.total_amount - quarterSum.value) > 0.05
+    Math.abs(toSatang(form.total_amount) - quarterSumSatang.value) > 5
   ) {
     formError.value = 'ยอดรวมต้องเท่ากับผลรวมไตรมาส 1 ถึง 4 (อนุโลม 0.05 บาท)'
     return

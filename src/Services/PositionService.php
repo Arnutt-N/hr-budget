@@ -239,7 +239,6 @@ final class PositionService
                 return false;
             }
 
-            // ถ้าขยับช่วงเวลา ต้องตรวจว่าไม่ไปตัดกับเวอร์ชันอื่น
             $resolvedFrom = array_key_exists('effective_from', $updateData) ? $updateData['effective_from'] : $version['effective_from'];
             $resolvedTo = array_key_exists('effective_to', $updateData) ? $updateData['effective_to'] : $version['effective_to'];
             if (array_key_exists('effective_from', $updateData) || array_key_exists('effective_to', $updateData)) {

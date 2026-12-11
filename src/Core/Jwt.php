@@ -197,7 +197,7 @@ final class Jwt
         }
         $raw = @file_get_contents($path);
         if ($raw === false) {
-            return true; // fail closed if the revocation marker cannot be read
+            return true;
         }
         $cutoffMs = self::cutoffMs((int) $raw);
         $ttl = (int) (self::config()['jwt_ttl'] ?? 86400);

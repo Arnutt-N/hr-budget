@@ -131,7 +131,6 @@ export function useDeleteVaultFile() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: FILES_KEY })
       void qc.invalidateQueries({ queryKey: FOLDERS_KEY })
-      void qc.invalidateQueries({ queryKey: ['vault', 'years'] })
     },
   })
 }

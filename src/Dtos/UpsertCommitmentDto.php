@@ -164,10 +164,6 @@ final class UpsertCommitmentDto
     private function fiscalYearRangeErrors(): array
     {
         $errors = [];
-
-        if ($this->schedulesInvalid) {
-            $errors['schedules'] = 'กรุณาระบุ schedules เป็นรายการ (array)';
-        }
         foreach (['start_fiscal_year' => $this->startFiscalYear, 'end_fiscal_year' => $this->endFiscalYear] as $key => $year) {
             if ($year !== null && ($year < self::FY_MIN || $year > self::FY_MAX)) {
                 $errors[$key] = 'ปีงบประมาณไม่ถูกต้อง';

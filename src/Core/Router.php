@@ -178,11 +178,16 @@ class Router
      * Vue Router resolve client-side. API misses stay JSON-shaped — an API
      * client must never receive HTML.
      */
-    private static function notFound(): void
+    public static function requestPath(): string
     {
         $rawUri = $_SERVER['REQUEST_URI'] ?? '/';
         $parsed = parse_url($rawUri, PHP_URL_PATH);
-        $uri = is_string($parsed) ? $parsed : (strtok($rawUri, '?') ?: '');
+        return is_string($parsed) ? $parsed : (strtok($rawUri, '?') ?: '');
+    }
+
+    private static function notFound(): void
+    {
+        $uri = self::requestPath();
 
         // API misses → JSON 404 (never serve the HTML shell to an API client).
         // Substring (not str_starts_with) is intentional: under the

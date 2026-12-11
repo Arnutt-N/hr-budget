@@ -44,9 +44,7 @@ date_default_timezone_set($_ENV['APP_TIMEZONE'] ?? 'Asia/Bangkok');
 
 // Apply CORS middleware for /api/* requests (must run BEFORE Auth::init
 // because Auth starts a session and sends Set-Cookie which complicates preflight).
-$__rawUri = $_SERVER['REQUEST_URI'] ?? '/';
-$__parsedPath = parse_url($__rawUri, PHP_URL_PATH);
-$__requestPath = is_string($__parsedPath) ? $__parsedPath : (strtok($__rawUri, '?') ?: '');
+$__requestPath = \App\Core\Router::requestPath();
 $__isApiRequest = str_contains($__requestPath, '/api/') || str_ends_with(rtrim($__requestPath, '/'), '/api');
 if ($__isApiRequest) {
     \App\Api\Middleware\CorsMiddleware::apply();
