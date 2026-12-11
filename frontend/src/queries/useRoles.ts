@@ -39,6 +39,7 @@ export function useUpdateRole() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: QUERY_KEY })
       void qc.invalidateQueries({ queryKey: ['me', 'permissions'] })
+      void qc.invalidateQueries({ queryKey: ['vault', 'capabilities'] })
     },
   })
 }
@@ -53,6 +54,7 @@ export function useDeleteRole() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: QUERY_KEY })
       void qc.invalidateQueries({ queryKey: ['me', 'permissions'] })
+      void qc.invalidateQueries({ queryKey: ['vault', 'capabilities'] })
     },
   })
 }

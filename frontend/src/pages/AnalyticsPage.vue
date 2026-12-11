@@ -128,7 +128,7 @@ const baselineLabel = computed(() =>
 const requestReport = computed(() => requestQuery.data.value)
 
 interface SourceInfo {
-  dataSource: 'snapshot' | 'tracking'
+  dataSource: 'snapshot' | 'tracking' | 'mixed'
   asOfDate: string | null
 }
 
@@ -154,6 +154,11 @@ const forecastSource = computed<SourceInfo | null>(() => {
 
 function sourceLabel(info: SourceInfo | null): string {
   if (!info) return ''
+  if (info.dataSource === 'mixed') {
+    return info.asOfDate
+      ? `ผสม (Snapshot + Tracking) ณ วันที่ ${info.asOfDate}`
+      : 'ผสม (Snapshot + Tracking)'
+  }
   if (info.dataSource === 'snapshot') {
     return info.asOfDate
       ? `ข้อมูลสะสม ณ วันที่ ${info.asOfDate} (รายงานสะสม)`

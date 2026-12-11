@@ -27,6 +27,9 @@ final class MeController
         $recordScope = $scope['isSuperAdmin']
             ? ['hasAll' => true, 'orgIds' => []]
             : $this->resolver->resolveForPermission($userId, 'disbursement.record');
+        $kpiManageScope = $scope['isSuperAdmin']
+            ? ['hasAll' => true, 'orgIds' => []]
+            : $this->resolver->resolveForPermission($userId, 'kpi.manage');
 
         // Expand super-admin wildcard to the concrete catalogue for the UI.
         $perms = $scope['permissions'];
@@ -43,6 +46,10 @@ final class MeController
             'disbursement_record_scope' => [
                 'has_all_orgs' => $recordScope['hasAll'],
                 'organization_ids' => $recordScope['orgIds'],
+            ],
+            'kpi_manage_scope' => [
+                'has_all_orgs' => $kpiManageScope['hasAll'],
+                'organization_ids' => $kpiManageScope['orgIds'],
             ],
         ]);
     }

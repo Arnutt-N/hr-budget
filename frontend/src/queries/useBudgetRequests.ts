@@ -26,9 +26,10 @@ export function invalidateAfterRequestAction(
   qc: ReturnType<typeof useQueryClient>,
   requestId: number,
 ): void {
-  qc.invalidateQueries({ queryKey: KEY })
-  qc.invalidateQueries({ queryKey: NOTIF_KEY })
-  qc.invalidateQueries({ queryKey: approvalStatusKey(requestId) })
+  void qc.invalidateQueries({ queryKey: KEY })
+  void qc.invalidateQueries({ queryKey: NOTIF_KEY })
+  void qc.invalidateQueries({ queryKey: approvalStatusKey(requestId) })
+  void qc.invalidateQueries({ queryKey: ['analytics'] })
 }
 
 /** Paginated list. Pass a `ref<ListFilters>` so editing filters refetches. */

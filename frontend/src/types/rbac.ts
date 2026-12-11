@@ -77,6 +77,10 @@ export interface MyPermissions {
     has_all_orgs: boolean
     organization_ids: number[]
   }
+  kpi_manage_scope?: {
+    has_all_orgs: boolean
+    organization_ids: number[]
+  }
 }
 
 /** A configured approval-chain level (approval_levels). */

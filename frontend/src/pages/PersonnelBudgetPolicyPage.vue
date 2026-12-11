@@ -49,10 +49,10 @@ function openCreate(): void {
   showDialog.value = true
 }
 
-function openEdit(p: { id: number; vacancy_rule: string | null; calc_mode: string; buffer_percent: number | null; reference_date: string | null }): void {
+function openEdit(p: { id: number; fiscal_year_id: number; vacancy_rule: string | null; calc_mode: string; buffer_percent: number | null; reference_date: string | null }): void {
   editingId.value = p.id
   form.value = {
-    fiscal_year_id: 0,
+    fiscal_year_id: p.fiscal_year_id,
     vacancy_rule: p.vacancy_rule ?? 'ready_to_fill',
     calc_mode: p.calc_mode,
     buffer_percent: p.buffer_percent,
@@ -146,6 +146,7 @@ async function onSave(): Promise<void> {
             aria-labelledby="pbp-year-label"
             v-model="form.fiscal_year_id"
             :options="fiscalYears ?? []"
+            :disabled="!!editingId"
             option-label="year"
             option-value="id"
             placeholder="เลือกปี"

@@ -27,7 +27,7 @@ import { useSalaryScaleList, useCreateSalaryScale, useDeleteSalaryScale } from '
 const toast = useToast()
 const confirmDelete = useDeleteConfirm()
 
-const { data: scales, isLoading, isError, error } = useSalaryScaleList()
+const { data: scales, isLoading, isError, error, refetch } = useSalaryScaleList()
 const createMutation = useCreateSalaryScale()
 const deleteMutation = useDeleteSalaryScale()
 
@@ -111,8 +111,9 @@ function onDelete(s: SalaryScale): void {
       <Button label="เพิ่มอัตรา" @click="openCreate" ><template #icon><Plus aria-hidden="true" class="h-4 w-4 shrink-0" /></template></Button>
     </PageHeader>
 
-    <QueryErrorState v-if="isError" :error="error" />
+    <QueryErrorState v-if="isError" :error="error" :retry="() => refetch()" />
 
+    <template v-else>
     <Message severity="info" :closable="false" class="mb-4">
       อัตราขั้นสูงคือเพดานตอนประมาณการเลื่อนเงินเดือน – ขาดข้อมูลตรงนี้ งบประมาณการจะสูงเกินจริงในกลุ่มอาวุโส
     </Message>
@@ -153,6 +154,7 @@ function onDelete(s: SalaryScale): void {
       </Column>
     </DataTable>
     </div>
+    </template>
 
     <Dialog v-model:visible="showDialog" header="เพิ่มอัตราเงินเดือน" modal class="w-full max-w-md">
       <form class="space-y-4" @submit.prevent="onSave">

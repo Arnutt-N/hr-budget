@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { Plus, ShieldAlert } from '@lucide/vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
@@ -59,8 +59,10 @@ const canManage = computed(
 const canManageDefinitions = computed(
   () =>
     permissions.value?.is_super_admin === true ||
-    (permissions.value?.has_all_orgs === true &&
-      (permissions.value?.permissions.includes('kpi.manage') ?? false)),
+    (permissions.value?.kpi_manage_scope !== undefined
+      ? permissions.value.kpi_manage_scope.has_all_orgs
+      : permissions.value?.has_all_orgs === true &&
+        (permissions.value?.permissions.includes('kpi.manage') ?? false)),
 )
 
 const activeTab = ref<'definitions' | 'targets'>('definitions')
@@ -293,10 +295,13 @@ const periodValueOptions = computed(() => {
   return []
 })
 
+const hydratingTarget = ref(false)
 watch(
   () => targetForm.period_type,
   () => {
-    targetForm.period_value = null
+    if (!hydratingTarget.value) {
+      targetForm.period_value = null
+    }
   },
 )
 
@@ -335,11 +340,15 @@ function openTargetCreate(): void {
   ownerRows.value = []
   selectedOrgIds.value = []
   targetDialog.value = true
+  void nextTick(() => {
+    hydratingTarget.value = false
+  })
 }
 
 function openTargetEdit(target: KpiTarget): void {
   targetEditingId.value = target.id
   targetError.value = ''
+  hydratingTarget.value = true
   Object.assign(targetForm, {
     kpi_definition_id: target.kpi_definition_id,
     fiscal_year: target.fiscal_year,
@@ -364,6 +373,9 @@ function openTargetEdit(target: KpiTarget): void {
   }))
   selectedOrgIds.value = ownerRows.value.map((row) => row.organization_id)
   targetDialog.value = true
+  void nextTick(() => {
+    hydratingTarget.value = false
+  })
 }
 
 /** List rows omit owners; fetch the detail before opening the edit dialog. */
