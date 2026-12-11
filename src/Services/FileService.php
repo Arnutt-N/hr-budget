@@ -35,12 +35,16 @@ final class FileService
         if ((int) $request['created_by'] === $userId) {
             return true;
         }
-        $scope = $this->scopeResolver->resolve(['id' => $userId, 'role' => $role]);
-        if ($scope['hasAll']) {
+        $user = ['id' => $userId, 'role' => $role];
+        if (!$this->scopeResolver->can($user, 'request.view')) {
+            return false;
+        }
+        $allowedOrgs = $this->scopeResolver->orgIdsForPermission($user, 'request.view');
+        if ($allowedOrgs === null) {
             return true;
         }
         $orgId = isset($request['org_id']) && $request['org_id'] !== null ? (int) $request['org_id'] : null;
-        return $orgId !== null && in_array($orgId, $scope['orgIds'], true);
+        return $orgId !== null && in_array($orgId, $allowedOrgs, true);
     }
 
     /** @return array{success: bool, file?: array, error?: string} */
@@ -51,8 +55,19 @@ final class FileService
             return ['success' => false, 'error' => 'ไม่พบคำขอ'];
         }
 
-        if ($role !== 'admin' && (int) $request['created_by'] !== $userId) {
-            return ['success' => false, 'error' => 'ไม่มีสิทธิ์แนบไฟล์'];
+        if ($role !== 'admin') {
+            if ((int) $request['created_by'] !== $userId) {
+                return ['success' => false, 'error' => 'ไม่มีสิทธิ์แนบไฟล์'];
+            }
+            $user = ['id' => $userId, 'role' => $role];
+            if (!$this->scopeResolver->can($user, 'request.create')) {
+                return ['success' => false, 'error' => 'ไม่มีสิทธิ์แนบไฟล์'];
+            }
+            $allowedOrgs = $this->scopeResolver->orgIdsForPermission($user, 'request.create');
+            $orgId = isset($request['org_id']) && $request['org_id'] !== null ? (int) $request['org_id'] : null;
+            if ($allowedOrgs !== null && ($orgId === null || !in_array($orgId, $allowedOrgs, true))) {
+                return ['success' => false, 'error' => 'ไม่มีสิทธิ์แนบไฟล์'];
+            }
         }
 
         // Attachments may only change while the request is still editable;
@@ -99,7 +114,8 @@ final class FileService
             throw $e;
         }
 
-        return ['success' => true, 'file' => $this->repo->findById($id)];
+        $file = $this->repo->findById($id);
+        return ['success' => true, 'file' => $file !== null ? $this->sanitizeFile($file) : null];
     }
 
     public function listByRequest(int $requestId, int $userId, string $role): array
@@ -113,7 +129,14 @@ final class FileService
             return [];
         }
 
-        return $this->repo->findByRequestId($requestId);
+        return array_map([$this, 'sanitizeFile'], $this->repo->findByRequestId($requestId));
+    }
+
+    /** @param array<string,mixed> $file @return array<string,mixed> */
+    private function sanitizeFile(array $file): array
+    {
+        unset($file['file_path'], $file['stored_name']);
+        return $file;
     }
 
     /** @return array{path: string, name: string, mime: string}|null */

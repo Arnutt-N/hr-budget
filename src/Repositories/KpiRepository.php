@@ -92,7 +92,7 @@ final class KpiRepository
      */
     public function definitionCodeExists(int $sourceId, string $code, int $fiscalYear, ?int $excludeId = null): bool
     {
-        $sql = 'SELECT id FROM kpi_definitions WHERE kpi_source_id = ? AND code = ? AND fiscal_year = ?';
+        $sql = 'SELECT id FROM kpi_definitions WHERE kpi_source_id = ? AND code = ? AND fiscal_year = ? AND deleted_at IS NULL';
         $params = [$sourceId, $code, $fiscalYear];
         if ($excludeId !== null) {
             $sql .= ' AND id <> ?';

@@ -75,13 +75,30 @@ async function runDryRun(): Promise<void> {
   }
 }
 
-async function runCommit(): Promise<void> {
+async function runCommit(confirmEmpty = false): Promise<void> {
   if (!selectedYearId.value) return
   try {
-    result.value = await computeMutation.mutateAsync({ fiscalYearId: selectedYearId.value, dryRun: false })
+    const res = await computeMutation.mutateAsync({
+      fiscalYearId: selectedYearId.value,
+      dryRun: false,
+      confirmEmpty,
+    })
+    result.value = res
+    if (res?.requires_confirmation) {
+      confirm.require({
+        header: 'ยืนยันการล้างรายการงบประมาณ',
+        message: res.message ?? 'การคำนวณนี้ได้ 0 รายการ และจะล้างรายการที่คำนวณไว้เดิมทั้งหมด ยืนยันดำเนินการต่อหรือไม่?',
+        icon: 'pi pi-exclamation-triangle',
+        acceptLabel: 'ยืนยันล้างรายการ',
+        rejectLabel: 'ยกเลิก',
+        acceptClass: 'p-button-danger',
+        accept: () => void runCommit(true),
+      })
+      return
+    }
     toast.add({
       severity: 'success',
-      summary: `เขียนงบสำเร็จ ${result.value?.written ?? 0} รายการ`,
+      summary: `เขียนงบสำเร็จ ${res?.written ?? 0} รายการ`,
       life: 5000,
     })
   } catch (e: unknown) {

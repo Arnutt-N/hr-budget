@@ -118,7 +118,7 @@ final class AnalyticsRepository
     public function yearAllocatedAndMonthlyDisbursed(int $fiscalYear, array $scope): array
     {
         $totalRow = Database::queryOne(
-            "SELECT COALESCE(SUM(COALESCE(bt.allocated,0)),0) AS total_allocated
+            "SELECT COALESCE(" . self::BUDGET_SUM . ", 0) AS total_allocated
              FROM budget_trackings bt
              WHERE bt.fiscal_year = ? AND {$scope['sql']}",
             array_merge([$fiscalYear], $scope['params'])

@@ -97,6 +97,12 @@ final class ApprovalChainService
             if (!$scopedGrant) {
                 return ['ok' => false, 'error' => 'forbidden_out_of_scope'];
             }
+            $requiredPerm = $decision === 'reject' ? 'request.reject' : 'request.approve';
+            $permOrgIds = $this->resolver->orgIdsForPermission($actor, $requiredPerm);
+            if (!$this->resolver->can($actor, $requiredPerm)
+                || ($permOrgIds !== null && ($orgId === null || !in_array($orgId, $permOrgIds, true)))) {
+                return ['ok' => false, 'error' => 'forbidden_out_of_scope'];
+            }
         }
 
         // The transaction error boundary ends at commit: whatever happens to
@@ -339,9 +345,12 @@ final class ApprovalChainService
         $isSuper = ($user['role'] ?? '') === 'admin';
         $isOwner = (int) ($req['created_by'] ?? 0) === (int) ($user['id'] ?? 0);
         if (!$isSuper && !$isOwner) {
-            $scope = $this->resolver->resolve($user);
+            if (!$this->resolver->can($user, 'request.view')) {
+                return ['ok' => false, 'error' => 'forbidden_out_of_scope'];
+            }
+            $allowedOrgs = $this->resolver->orgIdsForPermission($user, 'request.view');
             $orgId = $req['org_id'] !== null ? (int) $req['org_id'] : null;
-            if (!$scope['hasAll'] && ($orgId === null || !in_array($orgId, $scope['orgIds'], true))) {
+            if ($allowedOrgs !== null && ($orgId === null || !in_array($orgId, $allowedOrgs, true))) {
                 return ['ok' => false, 'error' => 'forbidden_out_of_scope'];
             }
         }

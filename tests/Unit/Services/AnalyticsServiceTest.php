@@ -175,7 +175,7 @@ class AnalyticsServiceTest extends RbacSqliteTestCase
 
         $forecast = $this->service->forecast($this->makeAdmin(), 2568, 'tracking');
         $this->assertSame('tracking', $forecast['data_source']);
-        $this->assertSame(500.0, $forecast['total_allocated']);
+        $this->assertSame(550.0, $forecast['total_allocated']);
     }
 
     /** @test */

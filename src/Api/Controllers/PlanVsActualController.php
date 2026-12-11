@@ -92,7 +92,7 @@ final class PlanVsActualController
                 return;
             }
 
-            $report = $this->service->summary($dto->fiscalYear, $dto->orgId(), $user, $dto->asOfDate);
+            $report = $this->service->summary($dto->fiscalYear, $dto->orgId(), $user, $dto->asOfDate, $dto->planId());
             if ($report === null) {
                 ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงข้อมูลหน่วยงานนี้', $exit);
                 return;

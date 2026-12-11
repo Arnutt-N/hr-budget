@@ -44,7 +44,7 @@ TITLE_RE = re.compile(r"รายละเอียดงบประมาณ�
 TOTAL_RE = re.compile(r"^รวมงบประมาณทั้งสิ้น")
 # The month token carries Thai vowels/tone marks (มี.ค., เม.ย., มิ.ย.) that a
 # ก-ฮ class misses, so match any non-space, non-digit run instead.
-DATE_RE = re.compile(r"วันที่\s*(\d{1,2})\s*([^\s\d]+?)\s*(\d{2})")
+DATE_RE = re.compile(r"วันที่\s*(\d{1,2})\s*([^\s\d]+?)\s*(\d{4}|\d{2})(?!\d)")
 
 TH_MONTH = {
     "ม.ค.": 1, "ก.พ.": 2, "มี.ค.": 3, "เม.ย.": 4, "พ.ค.": 5, "มิ.ย.": 6,
@@ -119,8 +119,13 @@ def parse_date(filename):
     mon = TH_MONTH.get(m.group(2).strip())
     if not mon:
         return None
-    be_year = 2500 + int(m.group(3))
+    yr_raw = int(m.group(3))
+    be_year = yr_raw if yr_raw >= 2400 else 2500 + yr_raw
     ce_year = be_year - 543
+    try:
+        datetime.date(ce_year, mon, day)
+    except ValueError:
+        return None
     fy = be_year + 1 if mon >= 10 else be_year
     return f"{ce_year:04d}-{mon:02d}-{day:02d}", fy
 
@@ -194,7 +199,7 @@ def parse_total_line(line):
     disbursed = _pos(net_index + 1)
     pending = _pos(net_index + 2)
     po = _pos(net_index + 3)
-    total_used_tok = _num(toks[net_index + 4])
+    total_used_tok = _pos(net_index + 4)
     if disbursed is None or pending is None or po is None or total_used_tok is None:
         return None
     if abs((disbursed + pending + po) - total_used_tok) > CHECK_TOLERANCE:

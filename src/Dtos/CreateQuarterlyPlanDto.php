@@ -90,6 +90,9 @@ class CreateQuarterlyPlanDto
             } elseif (bccomp($this->differenceFromQuarterSum(), self::TOLERANCE, 2) > 0) {
                 $errors['total_amount'] = 'ยอดรวมต้องเท่ากับผลรวมไตรมาส 1 ถึง 4 (อนุโลม 0.05 บาท)';
             }
+        } elseif (!isset($errors['q1_amount'], $errors['q2_amount'], $errors['q3_amount'], $errors['q4_amount'])
+            && bccomp($this->quarterSum(), '9999999999999.99', 2) > 0) {
+            $errors['total_amount'] = 'ผลรวมไตรมาส 1 ถึง 4 เกินขอบเขตที่ระบบรองรับ';
         }
 
         if ($this->sourceDocRef !== null && mb_strlen($this->sourceDocRef) > 100) {

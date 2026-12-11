@@ -71,7 +71,10 @@ export function useCreateFolder() {
       requireOk(res, 'สร้างโฟลเดอร์ไม่สำเร็จ')
       return res.data
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: FOLDERS_KEY }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: FOLDERS_KEY })
+      void qc.invalidateQueries({ queryKey: ['vault', 'years'] })
+    },
   })
 }
 
@@ -82,7 +85,10 @@ export function useInitializeVaultYear() {
       const res = await initializeVaultYear(year)
       return requireData(res, 'สร้างโครงสร้างโฟลเดอร์ไม่สำเร็จ')
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: FOLDERS_KEY }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: FOLDERS_KEY })
+      void qc.invalidateQueries({ queryKey: ['vault', 'years'] })
+    },
   })
 }
 
@@ -96,6 +102,7 @@ export function useDeleteFolder() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: FILES_KEY })
       void qc.invalidateQueries({ queryKey: FOLDERS_KEY })
+      void qc.invalidateQueries({ queryKey: ['vault', 'years'] })
     },
   })
 }
@@ -124,6 +131,7 @@ export function useDeleteVaultFile() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: FILES_KEY })
       void qc.invalidateQueries({ queryKey: FOLDERS_KEY })
+      void qc.invalidateQueries({ queryKey: ['vault', 'years'] })
     },
   })
 }

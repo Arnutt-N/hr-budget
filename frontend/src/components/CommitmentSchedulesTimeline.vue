@@ -2,7 +2,7 @@
 import { computed, toRef } from 'vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import { useCommitmentDetail } from '@/queries/useBudgetDocuments'
-import { numberFormats } from '@/lib/chart'
+import { numberFormats } from '@/lib/format'
 import type { ScheduleType } from '@/types/budget-document'
 
 const props = defineProps<{ commitmentId: number }>()

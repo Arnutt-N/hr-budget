@@ -227,29 +227,44 @@ final class PositionService
             return false;
         }
 
-        $version = $this->versionRepo->findById($versionId);
-        if ($version === null || (int) $version['position_id'] !== $positionId) {
-            return false;
-        }
-
-        // ถ้าขยับช่วงเวลา ต้องตรวจว่าไม่ไปตัดกับเวอร์ชันอื่น
-        $resolvedFrom = $dto->effectiveFrom ?? $version['effective_from'];
-        $resolvedTo = $dto->effectiveTo ?? $version['effective_to'];
-        if ($dto->effectiveFrom !== null || $dto->effectiveTo !== null) {
-            $conflict = $this->versionRepo->findIntersecting(
-                $positionId,
-                $resolvedFrom,
-                $resolvedTo,
-                $versionId
-            );
-            if ($conflict !== null) {
+        $updateData = $dto->toUpdateData();
+        Database::beginTransaction();
+        try {
+            if (Database::getPdo()->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql') {
+                Database::queryOne('SELECT id FROM positions WHERE id = ? FOR UPDATE', [$positionId]);
+            }
+            $version = $this->versionRepo->findById($versionId);
+            if ($version === null || (int) $version['position_id'] !== $positionId) {
+                Database::rollback();
                 return false;
             }
-            if ($resolvedTo !== null && $resolvedTo < $resolvedFrom) {
-                return false;
-            }
-        }
 
-        return $this->versionRepo->update($versionId, $dto->toUpdateData());
+            // ถ้าขยับช่วงเวลา ต้องตรวจว่าไม่ไปตัดกับเวอร์ชันอื่น
+            $resolvedFrom = array_key_exists('effective_from', $updateData) ? $updateData['effective_from'] : $version['effective_from'];
+            $resolvedTo = array_key_exists('effective_to', $updateData) ? $updateData['effective_to'] : $version['effective_to'];
+            if (array_key_exists('effective_from', $updateData) || array_key_exists('effective_to', $updateData)) {
+                if ($resolvedTo !== null && $resolvedTo < $resolvedFrom) {
+                    Database::rollback();
+                    return false;
+                }
+                $conflict = $this->versionRepo->findIntersecting(
+                    $positionId,
+                    $resolvedFrom,
+                    $resolvedTo,
+                    $versionId
+                );
+                if ($conflict !== null) {
+                    Database::rollback();
+                    return false;
+                }
+            }
+
+            $ok = $this->versionRepo->update($versionId, $updateData);
+            Database::commit();
+            return $ok;
+        } catch (\Throwable $e) {
+            Database::rollback();
+            throw $e;
+        }
     }
 }

@@ -155,9 +155,10 @@ class UserRepository
             }
         }
         if (empty($updateData)) {
-            return false;
+            return $this->findById($id) !== null;
         }
-        return Database::update('users', $updateData, 'id = ?', [$id]) > 0;
+        $affected = Database::update('users', $updateData, 'id = ?', [$id]);
+        return $affected > 0 || $this->findById($id) !== null;
     }
 
     public function delete(int $id): bool

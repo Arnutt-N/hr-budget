@@ -53,6 +53,7 @@ final class UpsertCommitmentDto
         public readonly ?string $sourceDocRef = null,
         public readonly ?string $remarks = null,
         public readonly array $schedules = [],
+        public readonly bool $schedulesInvalid = false,
     ) {}
 
     public static function fromRequest(): self
@@ -60,8 +61,9 @@ final class UpsertCommitmentDto
         $raw = self::jsonBody();
 
         $schedules = [];
+        $schedulesInvalid = !array_key_exists('schedules', $raw) || !is_array($raw['schedules']);
         $rawSchedules = $raw['schedules'] ?? [];
-        if (is_array($rawSchedules)) {
+        if (!$schedulesInvalid && is_array($rawSchedules)) {
             foreach ($rawSchedules as $row) {
                 if (!is_array($row)) {
                     $schedules[] = ['schedule_fiscal_year' => 0, 'schedule_type' => '', 'amount' => '__invalid__'];
@@ -99,6 +101,7 @@ final class UpsertCommitmentDto
             sourceDocRef: self::nullableString($raw['source_doc_ref'] ?? null),
             remarks: self::nullableString($raw['remarks'] ?? null),
             schedules: $schedules,
+            schedulesInvalid: $schedulesInvalid,
         );
     }
 
@@ -106,6 +109,10 @@ final class UpsertCommitmentDto
     public function validate(): array
     {
         $errors = [];
+
+        if ($this->schedulesInvalid) {
+            $errors['schedules'] = 'กรุณาระบุ schedules เป็นรายการ (array)';
+        }
 
         if ($this->fiscalYear < self::FY_MIN || $this->fiscalYear > self::FY_MAX) {
             $errors['fiscal_year'] = 'ปีงบประมาณไม่ถูกต้อง';
@@ -157,6 +164,10 @@ final class UpsertCommitmentDto
     private function fiscalYearRangeErrors(): array
     {
         $errors = [];
+
+        if ($this->schedulesInvalid) {
+            $errors['schedules'] = 'กรุณาระบุ schedules เป็นรายการ (array)';
+        }
         foreach (['start_fiscal_year' => $this->startFiscalYear, 'end_fiscal_year' => $this->endFiscalYear] as $key => $year) {
             if ($year !== null && ($year < self::FY_MIN || $year > self::FY_MAX)) {
                 $errors[$key] = 'ปีงบประมาณไม่ถูกต้อง';

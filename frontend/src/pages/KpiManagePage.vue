@@ -497,7 +497,7 @@ function toastError(error: unknown, fallback: string): void {
               </Button>
             </div>
 
-            <QueryErrorState v-if="defListError" :error="new Error(defListError)" :retry="() => refetchDefs()" />
+            <QueryErrorState v-if="defListError" :error="new Error(defListError)" :retry="() => { defListError = ''; return refetchDefs() }" />
             <QueryErrorState v-if="defErrorValue" :error="defErrorValue" :retry="() => refetchDefs()" />
 
             <div v-if="defLoading" class="h-40 animate-pulse rounded-xl border border-dark-border bg-dark-card" />
@@ -537,7 +537,7 @@ function toastError(error: unknown, fallback: string): void {
               </Button>
             </div>
 
-            <QueryErrorState v-if="targetListError" :error="new Error(targetListError)" :retry="() => refetchTargets()" />
+            <QueryErrorState v-if="targetListError" :error="new Error(targetListError)" :retry="() => { targetListError = ''; return refetchTargets() }" />
             <QueryErrorState v-if="targetErrorValue" :error="targetErrorValue" :retry="() => refetchTargets()" />
 
             <div v-if="targetLoading" class="h-40 animate-pulse rounded-xl border border-dark-border bg-dark-card" />

@@ -79,9 +79,10 @@ final class AccessGrantService
             return ['ok' => false, 'error' => 'forbidden_self_grant'];
         }
 
+        $rolePerms = $this->roles->getPermissionCodes((int) $role['id']);
         // Escalation guard: only super admin may grant privileged / system roles,
         // roles carrying permissions the actor does not hold, or the global 'all' scope.
-        if (!$isSuper && $this->isPrivilegedRole($role, $this->roles->getPermissionCodes((int) $role['id']), $actorScope['permissions'])) {
+        if (!$isSuper && $this->isPrivilegedRole($role, $rolePerms, $actorScope['permissions'])) {
             return ['ok' => false, 'error' => 'forbidden_privileged_role'];
         }
         if (!$isSuper && $dto->scopeType === 'all') {
@@ -89,10 +90,17 @@ final class AccessGrantService
         }
 
         // Non-super actor may only grant organization scope inside their own
-        // user.manage subtree, and only to a user that stays inside it.
+        // user.manage subtree, and must hold every role permission at that org.
         if (!$isSuper && $dto->scopeType === 'organization') {
-            if (!$manage['hasAll'] && !in_array((int) $dto->scopeRefId, $manage['orgIds'], true)) {
+            $targetOrgId = (int) $dto->scopeRefId;
+            if (!$manage['hasAll'] && !in_array($targetOrgId, $manage['orgIds'], true)) {
                 return ['ok' => false, 'error' => 'forbidden_out_of_scope'];
+            }
+            foreach ($rolePerms as $perm) {
+                $permOrgs = $this->resolver->orgIdsForPermission($actor, $perm);
+                if (!$this->resolver->can($actor, $perm) || ($permOrgs !== null && !in_array($targetOrgId, $permOrgs, true))) {
+                    return ['ok' => false, 'error' => 'forbidden_out_of_scope'];
+                }
             }
         }
         if (!$isSuper && !$this->visibility->canManage($actor, $targetUserId)) {
@@ -167,8 +175,8 @@ final class AccessGrantService
             }
 
             // Non-super may only revoke org-scoped grants inside their subtree.
-            if (!$manage['hasAll'] && ($grant['scope_type'] !== 'organization'
-                || !in_array((int) $grant['scope_ref_id'], $manage['orgIds'], true))) {
+            if ($grant['scope_type'] !== 'organization'
+                || (!$manage['hasAll'] && !in_array((int) $grant['scope_ref_id'], $manage['orgIds'], true))) {
                 return ['ok' => false, 'error' => 'forbidden_out_of_scope'];
             }
             if (!$this->visibility->canManage($actor, (int) ($grant['user_id'] ?? 0))) {

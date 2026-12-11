@@ -25,11 +25,4 @@ Chart.register(
   Legend,
 )
 
-export const numberFormats = {
-  baht: new Intl.NumberFormat('th-TH', { style: 'currency', currency: 'THB' }),
-  bahtPlain: new Intl.NumberFormat('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-  count: new Intl.NumberFormat('th-TH'),
-  compact: new Intl.NumberFormat('th-TH', { notation: 'compact', maximumFractionDigits: 1 }),
-}
-
-export const { baht, bahtPlain, compact } = numberFormats
+export { baht, bahtPlain, compact, numberFormats } from '@/lib/format'

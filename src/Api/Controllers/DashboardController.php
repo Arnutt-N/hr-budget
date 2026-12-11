@@ -71,6 +71,9 @@ final class DashboardController
             return $reach;
         }
         $orgId = (int) $raw;
+        if ($orgId <= 0) {
+            return $reach;
+        }
         if ($reach !== null && !in_array($orgId, $reach, true)) {
             return false;
         }

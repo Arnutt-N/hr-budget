@@ -380,23 +380,31 @@ final class KpiService
     /** @param array<string,mixed> $user @return array{ok:bool,error?:string} */
     public function verifyActual(array $user, int $id, VerifyKpiActualDto $dto): array
     {
-        $actual = $this->repo->findActual($id);
-        if ($actual === null) {
-            return ['ok' => false, 'error' => 'not_found'];
-        }
-        $visibleOrgIds = $this->resolver->orgIdsForPermission($user, 'kpi.manage');
-        if ($visibleOrgIds !== null && !$this->canMutateTarget((int) $actual['kpi_target_id'], $visibleOrgIds)) {
-            return ['ok' => false, 'error' => 'forbidden'];
-        }
-
         $verified = $dto->verified === true;
-        $this->repo->updateActualVerification($id, [
-            'verified_by' => $verified ? $this->actorId($user) : null,
-            'verified_at' => $verified ? date('Y-m-d H:i:s') : null,
-            'verification_notes' => $dto->verificationNotes,
-        ]);
+        Database::beginTransaction();
+        try {
+            $actual = $this->repo->findActual($id);
+            if ($actual === null) {
+                Database::rollback();
+                return ['ok' => false, 'error' => 'not_found'];
+            }
+            $visibleOrgIds = $this->resolver->orgIdsForPermission($user, 'kpi.manage');
+            if ($visibleOrgIds !== null && !$this->canMutateTarget((int) $actual['kpi_target_id'], $visibleOrgIds)) {
+                Database::rollback();
+                return ['ok' => false, 'error' => 'forbidden'];
+            }
 
-        return ['ok' => true];
+            $this->repo->updateActualVerification($id, [
+                'verified_by' => $verified ? $this->actorId($user) : null,
+                'verified_at' => $verified ? date('Y-m-d H:i:s') : null,
+                'verification_notes' => $dto->verificationNotes,
+            ]);
+            Database::commit();
+            return ['ok' => true];
+        } catch (\Throwable $e) {
+            Database::rollback();
+            throw $e;
+        }
     }
 
     /**
@@ -447,9 +455,6 @@ final class KpiService
             }
         }
         $planReport = $hasPlanLinked ? $this->planVsActual->summary($dto->fiscalYear, $orgId, $user) : null;
-        if ($hasPlanLinked && $planReport === null) {
-            return null;
-        }
         $planRows = $planReport['rows'] ?? [];
         // P5: index plan rows once by grain instead of rescanning per target.
         $planRowIndex = [];
@@ -525,7 +530,7 @@ final class KpiService
             }
         }
 
-        return round((float) $matches[0]['net_execution_pct'], 1);
+        return null;
     }
 
     private function sameGrainId(mixed $rowValue, mixed $targetValue): bool

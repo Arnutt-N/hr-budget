@@ -257,7 +257,11 @@ final class BudgetExecutionSnapshotBuilder
                         }
                     }
                     if ($latest !== null) {
-                        $ytd += (float) $latest['disbursed'];
+                        $ytd = (float) bcadd(
+                            number_format($ytd, 2, '.', ''),
+                            number_format((float) ($latest['disbursed'] ?? 0), 2, '.', ''),
+                            2
+                        );
                     }
                 }
                 $ytdByMonth[(int) $month] = $ytd;

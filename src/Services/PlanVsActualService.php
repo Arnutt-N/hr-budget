@@ -56,8 +56,9 @@ final class PlanVsActualService
         ?int $orgId = null,
         ?array $user = null,
         ?string $asOfDate = null,
+        ?int $planId = null,
     ): ?array {
-        $report = $this->build($fiscalYear, $orgId, null, $user, $asOfDate);
+        $report = $this->build($fiscalYear, $orgId, $planId, $user, $asOfDate);
         if ($report === null) {
             return null;
         }
@@ -168,7 +169,9 @@ final class PlanVsActualService
             $key = $this->grainKey($row['organization_id'], $row['plan_id'], $row['project_id'], $row['activity_id'], $row['expense_type_id']);
             $merged[$key] ??= $this->blankRow($row['organization_id'], $row['plan_id'], $row['project_id'], $row['activity_id'], $row['expense_type_id']);
             $merged[$key]['has_actual'] = true;
-            $merged[$key]['as_of_date'] = $row['as_of_date'];
+            $rowAsOf = (string) ($row['as_of_date'] ?? '');
+            $prevAsOf = (string) ($merged[$key]['as_of_date'] ?? '');
+            $merged[$key]['as_of_date'] = $rowAsOf > $prevAsOf ? $rowAsOf : ($prevAsOf !== '' ? $prevAsOf : null);
             foreach (['allocated_received', 'transfer', 'disbursed', 'po_commitment', 'pending', 'remaining'] as $column) {
                 $merged[$key][$column] = (float) $merged[$key][$column] + (float) ($row[$column] ?? 0);
             }
@@ -177,18 +180,24 @@ final class PlanVsActualService
         $rows = $this->decorateRows(array_values($merged));
 
         if ($actualRows === [] && $planId !== null) {
-            // F7: a plan-filtered hierarchy cannot claim org-wide totals;
-            // its summary is the filtered rows with zero actuals.
-            $asOf = $this->snapshotRepo->latestDate($fiscalYear, $snapshotOrgIds, $asOfDate, 'org_total');
+            // F7: a plan-filtered hierarchy with zero actuals has no snapshot
+            // data of its own; do not leak another plan's close date.
+            $asOf = null;
             $summary = $this->summaryFromRows($rows);
-            $dataSource = $asOf !== null ? 'snapshot' : 'none';
+            $dataSource = 'none';
         } elseif ($actualRows === []) {
             $orgSummary = $this->snapshotRepo->latestOrgSummary($fiscalYear, $snapshotOrgIds, $asOfDate);
             $asOf = $orgSummary['as_of_date'] ?? null;
             $dataSource = $asOf !== null ? 'snapshot' : 'none';
             $summary = $this->summaryFromOrgSummary($rows, $orgSummary);
         } else {
-            $asOf = $this->snapshotRepo->latestDate($fiscalYear, $snapshotOrgIds, $asOfDate, 'activity_item');
+            $asOf = null;
+            foreach ($actualRows as $row) {
+                $d = (string) ($row['as_of_date'] ?? '');
+                if ($d !== '' && ($asOf === null || $d > $asOf)) {
+                    $asOf = $d;
+                }
+            }
             $dataSource = 'snapshot';
             $summary = $this->summaryFromRows($rows);
         }

@@ -69,7 +69,7 @@ final class PersonnelBudgetService
             }
 
             $months = $calcMode === 'snapshot' ? 12 : (int) $v['months_counted'];
-            $ei = $v['occupancy'] === 'occupied' ? self::EI_SALARY_EXISTING : self::EI_SALARY_NEW;
+            $ei = $this->salaryExpenseItemId((string) ($v['employee_category'] ?? 'civil_servant'), $v['occupancy'] === 'occupied');
 
             $salary = $this->projectedSalary($v, $rounds, $progress, $incrementPct, $scales);
             $lines = $this->addLine($lines, $ei, (int) $v['organization_id'], $salary * $months);
@@ -78,6 +78,11 @@ final class PersonnelBudgetService
             foreach ($entitlementsByPosition[(int) $v['position_id']] ?? [] as $typeId) {
                 $type = $allowanceTypes[$typeId] ?? null;
                 if ($type === null || !(int) $type['is_active']) {
+                    continue;
+                }
+                if (($type['scope'] ?? 'position') !== 'position'
+                    || ($type['rate_kind'] ?? 'exact') !== 'exact'
+                    || ($type['budget_basis'] ?? 'establishment') !== 'establishment') {
                     continue;
                 }
                 if ($v['occupancy'] !== 'occupied' && !(int) $type['vacant_eligible']) {
@@ -322,10 +327,11 @@ final class PersonnelBudgetService
         return $rate['amount'] !== null ? (float) $rate['amount'] : 0.0;
     }
 
-    /** หาแถวอัตราที่ตรงระดับ/สาย และมีผล ณ วันอ้างอิง (เฉพาะเจาะจงก่อน — แถว NULL level/line ใช้รอง) */
+    /** หาแถวอัตราที่ตรงระดับ/สาย และมีผล ณ วันอ้างอิง (both > one > generic, ใหม่สุดชนะ) */
     private function matchRate(int $typeId, array $version, array $ratesByType, string $referenceDate): ?array
     {
         $candidates = $ratesByType[$typeId] ?? [];
+        $oneDim = null;
         $generic = null;
         foreach ($candidates as $r) {
             if ($r['effective_from'] > $referenceDate) {
@@ -338,14 +344,26 @@ final class PersonnelBudgetService
             $levelMatch = $r['level_code'] === null || $r['level_code'] === $version['level_code'];
             $lineMatch = $r['line_code'] === null || $r['line_code'] === $version['line_code'];
             if ($levelMatch && $lineMatch) {
+                if ($r['level_code'] !== null && $r['line_code'] !== null) {
+                    return $r; // ตรงทั้งระดับและสายงาน ชนะทันที (เรียงใหม่สุดมาก่อนแล้ว)
+                }
                 if ($r['level_code'] === null && $r['line_code'] === null) {
-                    $generic = $r; // เก็บไว้เป็นตัวรอง
+                    $generic ??= $r;
                 } else {
-                    return $r; // เฉพาะเจาะจงชนะ
+                    $oneDim ??= $r;
                 }
             }
         }
-        return $generic;
+        return $oneDim ?? $generic;
+    }
+
+    private function salaryExpenseItemId(string $employeeCategory, bool $occupied): int
+    {
+        return match ($employeeCategory) {
+            'permanent_employee' => $occupied ? 23 : 24,
+            'government_employee' => $occupied ? 30 : 31,
+            default => $occupied ? self::EI_SALARY_EXISTING : self::EI_SALARY_NEW,
+        };
     }
 
     /** @return array<int,bool> key = position_id ที่ผ่านเกณฑ์ vacancy_rule ของปีงบ (ไม่มีเกณฑ์ = ไม่นับเลย) */

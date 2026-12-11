@@ -49,6 +49,7 @@ final class UpsertKpiTargetDto
         public readonly ?string $notes = null,
         public readonly bool $isActive = true,
         public readonly array $organizations = [],
+        public readonly bool $organizationsInvalid = false,
     ) {}
 
     /** @return array<string,string> */
@@ -86,8 +87,9 @@ final class UpsertKpiTargetDto
         $raw = self::jsonBody();
 
         $organizations = [];
+        $organizationsInvalid = !array_key_exists('organization_ids', $raw) || !is_array($raw['organization_ids']);
         $rawOrganizations = $raw['organization_ids'] ?? [];
-        if (is_array($rawOrganizations)) {
+        if (!$organizationsInvalid && is_array($rawOrganizations)) {
             foreach ($rawOrganizations as $row) {
                 if (!is_array($row)) {
                     $organizations[] = $row;
@@ -122,6 +124,7 @@ final class UpsertKpiTargetDto
             notes: self::nullableString($raw['notes'] ?? null),
             isActive: filter_var($raw['is_active'] ?? true, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ?? true,
             organizations: $organizations,
+            organizationsInvalid: $organizationsInvalid,
         );
     }
 
@@ -129,6 +132,9 @@ final class UpsertKpiTargetDto
     private function periodErrors(): array
     {
         $errors = [];
+        if ($this->organizationsInvalid) {
+            $errors['organization_ids'] = 'กรุณาระบุ organization_ids เป็นรายการ (array)';
+        }
         if (!in_array($this->periodType, self::PERIOD_TYPES, true)) {
             return ['period_type' => 'ประเภทช่วงเวลาไม่ถูกต้อง'];
         }

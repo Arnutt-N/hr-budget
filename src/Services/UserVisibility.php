@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Repositories\AccessGrantRepository;
+use App\Repositories\RoleRepository;
 use App\Repositories\UserRepository;
 
 final class UserVisibility
@@ -13,6 +14,7 @@ final class UserVisibility
         private readonly UserRepository $users = new UserRepository(),
         private readonly AccessGrantRepository $grants = new AccessGrantRepository(),
         private readonly AccessScopeResolver $resolver = new AccessScopeResolver(),
+        private readonly RoleRepository $roles = new RoleRepository(),
     ) {}
 
     /** @param array<string,mixed> $actor */
@@ -47,17 +49,31 @@ final class UserVisibility
         }
 
         $manageScope = $this->resolver->resolveForPermission((int) ($actor['id'] ?? 0), 'user.manage');
-        if ($manageScope['hasAll']) {
-            return true;
-        }
-        if ($manageScope['orgIds'] === [] || ($requireExistingGrant && $targetGrants === [])) {
+        if (!$manageScope['hasAll'] && ($manageScope['orgIds'] === [] || ($requireExistingGrant && $targetGrants === []))) {
             return false;
         }
 
         foreach ($targetGrants as $grant) {
-            if (($grant['scope_type'] ?? '') !== 'organization'
-                || !in_array((int) ($grant['scope_ref_id'] ?? 0), $manageScope['orgIds'], true)) {
+            $scopeType = (string) ($grant['scope_type'] ?? '');
+            $scopeRefId = (int) ($grant['scope_ref_id'] ?? 0);
+            if ($scopeType !== 'organization' && !($manageScope['hasAll'] && $scopeType === 'all')) {
                 return false;
+            }
+            if (!$manageScope['hasAll'] && !in_array($scopeRefId, $manageScope['orgIds'], true)) {
+                return false;
+            }
+            $grantPerms = $this->roles->getPermissionCodes((int) ($grant['role_id'] ?? 0));
+            foreach ($grantPerms as $perm) {
+                if (!$this->resolver->can($actor, $perm)) {
+                    return false;
+                }
+                $actorPermOrgs = $this->resolver->orgIdsForPermission($actor, $perm);
+                if ($scopeType === 'all' && $actorPermOrgs !== null) {
+                    return false;
+                }
+                if ($scopeType === 'organization' && $actorPermOrgs !== null && !in_array($scopeRefId, $actorPermOrgs, true)) {
+                    return false;
+                }
             }
         }
         return true;

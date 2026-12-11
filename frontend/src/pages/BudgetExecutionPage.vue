@@ -16,7 +16,7 @@ import { executionExportUrl } from '@/api/budgetExecution'
 import { useOrganizationList } from '@/queries/useOrganizations'
 import { useSelectedFiscalYearReady } from '@/queries/useFiscalYears'
 import type { ExecutionProject } from '@/types/budget-execution'
-import { numberFormats } from '@/lib/chart'
+import { numberFormats } from '@/lib/format'
 import { queryClient } from '@/lib/queryClient'
 
 const { current: currentFiscalYear, selected: selectedYear, year: readyYear } = useSelectedFiscalYearReady()

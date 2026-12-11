@@ -507,9 +507,9 @@ def _insert_salary_rows(conn, rows: list[SalaryRow]):
         cur.execute(
             "INSERT INTO salary_scales "
             "(employee_category, level_code, min_amount, max_amount, effective_from, doc_no) "
-            "VALUES (%s, %s, %s, %s, %s, %s) AS new "
-            "ON DUPLICATE KEY UPDATE min_amount = new.min_amount, "
-            "max_amount = new.max_amount, doc_no = new.doc_no, "
+            "VALUES (%s, %s, %s, %s, %s, %s) "
+            "ON DUPLICATE KEY UPDATE min_amount = VALUES(min_amount), "
+            "max_amount = VALUES(max_amount), doc_no = VALUES(doc_no), "
             "deleted_at = NULL, is_active = 1",
             (r.category_code, r.level_code, r.min_amount, r.max_amount, r.effective_from, r.doc_no),
         )
@@ -550,7 +550,7 @@ def apply_import(conn, result: ImportResult, fiscal_year: int) -> dict:
         raise RuntimeError(f"allowance type code(s) not in DB: {sorted(missing)}")
 
     cur = conn.cursor()
-    cur.execute("SELECT id FROM fiscal_years WHERE year = %s AND deleted_at IS NULL", (fiscal_year,))
+    cur.execute("SELECT id FROM fiscal_years WHERE year = %s", (fiscal_year,))
     fy_row = cur.fetchone()
     if fy_row is None:
         raise RuntimeError(f"fiscal year {fiscal_year} not found in DB")

@@ -74,6 +74,7 @@ final class Download
     {
         header('Content-Type: ' . self::safeMimeType($mime));
         header('X-Content-Type-Options: nosniff');
+        header('Cache-Control: no-store, private');
         header('Content-Disposition: ' . self::contentDisposition($name));
         $size = @filesize($absPath);
         if ($size === false) {
@@ -83,6 +84,9 @@ final class Download
             exit;
         }
         header('Content-Length: ' . $size);
+        while (ob_get_level() > 0) {
+            @ob_end_clean();
+        }
         readfile($absPath);
         exit;
     }

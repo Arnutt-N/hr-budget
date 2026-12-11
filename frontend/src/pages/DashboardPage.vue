@@ -12,7 +12,7 @@ import { useExpenditureNature, useQuarterlyVsActual } from '@/queries/useBudgetD
 import { useSelectedFiscalYearReady } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
 import { useMyPermissions } from '@/queries/usePermissions'
-import { numberFormats } from '@/lib/chart'
+import { numberFormats } from '@/lib/format'
 
 // Every series on this page reads the same selected year + org (H11).
 const { selected: selectedYear, year: readyYear } = useSelectedFiscalYearReady()

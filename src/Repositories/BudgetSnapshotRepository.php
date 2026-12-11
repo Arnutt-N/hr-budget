@@ -94,7 +94,7 @@ class BudgetSnapshotRepository
 
         return ' AND organization_id IS NOT NULL'
             . ' AND plan_id IS NULL AND project_id IS NULL AND activity_id IS NULL'
-            . ' AND expense_type_id IS NULL AND expense_item_id IS NULL';
+            . ' AND expense_type_id IS NULL AND expense_item_id IS NULL AND allocation_id IS NULL';
     }
 
     public function latestDate(
@@ -287,7 +287,15 @@ class BudgetSnapshotRepository
                     continue;
                 }
                 foreach (self::AMOUNT_COLUMNS as $column) {
-                    $series[$month][$column] += (float) ($latest[$column] ?? 0);
+                    $val = $latest[$column] ?? 0;
+                    $numStr = is_numeric((string) $val) && stripos((string) $val, 'e') === false
+                        ? (string) $val
+                        : number_format((float) $val, 2, '.', '');
+                    $series[$month][$column] = (float) bcadd(
+                        number_format((float) $series[$month][$column], 2, '.', ''),
+                        $numStr,
+                        2
+                    );
                 }
                 $series[$month]['as_of_date'] = max($series[$month]['as_of_date'], (string) $latest['snapshot_date']);
             }

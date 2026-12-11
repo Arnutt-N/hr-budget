@@ -53,7 +53,7 @@ final class RecordKpiActualDto
         return new self(
             kpiTargetId: (int) ($raw['kpi_target_id'] ?? 0),
             actualValue: is_scalar($raw['actual_value'] ?? null) ? trim((string) $raw['actual_value']) : '',
-            recordedDate: trim((string) ($raw['recorded_date'] ?? '')),
+            recordedDate: is_scalar($raw['recorded_date'] ?? null) ? trim((string) $raw['recorded_date']) : '',
             supportingData: is_array($supportingData) ? $supportingData : null,
             sourceReference: self::nullableString($raw['source_reference'] ?? null),
             remarks: self::nullableString($raw['remarks'] ?? null),

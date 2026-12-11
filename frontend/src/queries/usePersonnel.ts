@@ -216,12 +216,26 @@ export function useDeletePersonnelAssignment() {
 
 // ---------- compute ----------
 export function useComputePersonnelBudget() {
+  const qc = useQueryClient()
   return useMutation({
-    mutationFn: async ({ fiscalYearId, dryRun }: { fiscalYearId: number; dryRun: boolean }): Promise<ComputeBudgetResult> => {
-      const res = await computePersonnelBudget(fiscalYearId, dryRun)
+    mutationFn: async ({
+      fiscalYearId,
+      dryRun,
+      confirmEmpty = false,
+    }: {
+      fiscalYearId: number
+      dryRun: boolean
+      confirmEmpty?: boolean
+    }): Promise<ComputeBudgetResult> => {
+      const res = await computePersonnelBudget(fiscalYearId, dryRun, confirmEmpty)
       return requireData(res, 'คำนวณไม่สำเร็จ')
     },
-    // No query currently caches budget-line-items; the compute result is
-    // surfaced through the mutation's return value instead.
+    onSuccess: (data, vars) => {
+      if (!vars.dryRun && !data.requires_confirmation) {
+        void qc.invalidateQueries({ queryKey: ['plan-vs-actual'] })
+        void qc.invalidateQueries({ queryKey: ['budget-documents', 'expenditure-nature'] })
+        void qc.invalidateQueries({ queryKey: ['fiscal-code-reports'] })
+      }
+    },
   })
 }

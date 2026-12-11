@@ -1,1 +1,0 @@
-import{o as t,a1 as r,b as d}from"./vue-vendor-DF4wAcgK.js";function u(){const e=d(!1);if(typeof window>"u"||typeof window.matchMedia!="function")return e;const n=window.matchMedia("(prefers-reduced-motion: reduce)"),o=()=>{e.value=n.matches};return t(()=>{o(),n.addEventListener("change",o)}),r(()=>{n.removeEventListener("change",o)}),e}export{u};
