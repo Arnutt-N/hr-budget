@@ -1,6 +1,6 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
-import type { Ref } from 'vue'
-import { computed } from 'vue'
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
+import type { MaybeRef, Ref } from 'vue'
+import { computed, toValue } from 'vue'
 import type {
   CreateVacancyRecruitment,
   CreatePersonnelBudgetPolicy,
@@ -70,13 +70,17 @@ export function useDeletePositionAllowance() {
 }
 
 // ---------- vacancy recruitment ----------
-export function useVacancyRecruitmentList() {
+export function useVacancyRecruitmentList(page: MaybeRef<number> = 1, perPage = 20) {
   return useQuery({
-    queryKey: ['vacancy-recruitment'],
+    queryKey: ['vacancy-recruitment', page, perPage],
+    placeholderData: keepPreviousData,
     staleTime: 5 * 60 * 1000,
     queryFn: async () => {
-      const res = await fetchVacancyRecruitment()
-      return requireData(res, 'โหลดข้อมูลไม่สำเร็จ')
+      const res = await fetchVacancyRecruitment(toValue(page), perPage)
+      return {
+        rows: requireData(res, 'โหลดข้อมูลไม่สำเร็จ'),
+        total: Number(res.meta?.total ?? 0),
+      }
     },
   })
 }
@@ -147,12 +151,16 @@ export function useUpdatePersonnelBudgetPolicy() {
 }
 
 // ---------- personnel allowances (actuals) ----------
-export function usePersonnelAllowanceList() {
+export function usePersonnelAllowanceList(page: MaybeRef<number> = 1, perPage = 20) {
   return useQuery({
-    queryKey: ['personnel-allowances'],
+    queryKey: ['personnel-allowances', page, perPage],
+    placeholderData: keepPreviousData,
     queryFn: async () => {
-      const res = await fetchPersonnelAllowances()
-      return requireData(res, 'โหลดข้อมูลไม่สำเร็จ')
+      const res = await fetchPersonnelAllowances(toValue(page), perPage)
+      return {
+        rows: requireData(res, 'โหลดข้อมูลไม่สำเร็จ'),
+        total: Number(res.meta?.total ?? 0),
+      }
     },
   })
 }
@@ -181,12 +189,16 @@ export function useDeletePersonnelAllowance() {
 }
 
 // ---------- personnel assignments ----------
-export function usePersonnelAssignmentList() {
+export function usePersonnelAssignmentList(page: MaybeRef<number> = 1, perPage = 20) {
   return useQuery({
-    queryKey: ['personnel-assignments'],
+    queryKey: ['personnel-assignments', page, perPage],
+    placeholderData: keepPreviousData,
     queryFn: async () => {
-      const res = await fetchPersonnelAssignments()
-      return requireData(res, 'โหลดข้อมูลไม่สำเร็จ')
+      const res = await fetchPersonnelAssignments(toValue(page), perPage)
+      return {
+        rows: requireData(res, 'โหลดข้อมูลไม่สำเร็จ'),
+        total: Number(res.meta?.total ?? 0),
+      }
     },
   })
 }

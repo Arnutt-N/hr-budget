@@ -138,6 +138,7 @@ final class ImportBudgetSnapshotDto
             'net_budget' => self::coerce($rawRow['net_budget'] ?? null),
         ];
 
+        $grainProjectId = ($scope === 'activity_item' && $row['activity_id'] !== null) ? null : $row['project_id'];
         $row['grain_key'] = BudgetSnapshotRepository::grainKey(
             (int) $row['fiscal_year'],
             (string) $row['snapshot_scope'],
@@ -145,7 +146,7 @@ final class ImportBudgetSnapshotDto
             (string) $row['snapshot_date'],
             null,
             $row['plan_id'],
-            $row['project_id'],
+            $grainProjectId,
             $row['activity_id'],
             $row['expense_type_id'],
             $row['expense_item_id'],

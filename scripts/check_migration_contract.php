@@ -259,4 +259,34 @@ if ($code !== 0 || trim($out) !== "revision\t0") {
 }
 ok('102 rollback reconciles and a forward run restores the column');
 
+// 7. Rollback 113 and reapply: active_pay_no is dropped, ledger row reconciled,
+// and forward run restores the active-only unique column.
+$rollback113 = (string) file_get_contents($root . '/database/migrations/113_rollback_soft_delete_active_uniques.sql');
+[$code, , $err] = mysqlRun($mysql, $db, $pass, $rollback113);
+if ($code !== 0) {
+    fail('113 rollback failed: ' . trim($err));
+}
+[$code, $out] = mysqlRun($mysql, [...$db, '-N', '-B', '-e',
+    "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
+    . "AND TABLE_NAME = 'positions' AND COLUMN_NAME = 'active_pay_no'"], $pass);
+if ($code !== 0 || trim($out) !== '0') {
+    fail('113 rollback did not drop positions.active_pay_no');
+}
+[$code, $out] = mysqlRun($mysql, [...$db, '-N', '-B', '-e',
+    "SELECT COUNT(*) FROM schema_migrations WHERE filename = '113_soft_delete_active_uniques.sql'"], $pass);
+if ($code !== 0 || trim($out) !== '0') {
+    fail('113 rollback did not reconcile its ledger row');
+}
+[$code, $out] = $run();
+if ($code !== 0 || !str_contains($out, 'Applying 113_soft_delete_active_uniques.sql... SUCCESS')) {
+    fail('forward-after-rollback did not re-apply 113');
+}
+[$code, $out] = mysqlRun($mysql, [...$db, '-N', '-B', '-e',
+    "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
+    . "AND TABLE_NAME = 'positions' AND COLUMN_NAME = 'active_pay_no'"], $pass);
+if ($code !== 0 || trim($out) !== '1') {
+    fail('re-applied 113 did not restore positions.active_pay_no');
+}
+ok('113 rollback reconciles and a forward run restores active-only uniques');
+
 fwrite(STDOUT, "Migration contract holds.\n");

@@ -339,6 +339,19 @@ class BudgetSnapshotRepository
         return Database::query($sql, $params);
     }
 
+    /** @param array<string,mixed> $row */
+    public static function activityReadGrainKey(array $row): string
+    {
+        return implode('|', [
+            $row['organization_id'] ?? -1,
+            $row['plan_id'] ?? -1,
+            $row['activity_id'] === null ? ($row['project_id'] ?? -1) : -1,
+            $row['activity_id'] ?? -1,
+            $row['expense_type_id'] ?? -1,
+            $row['expense_item_id'] ?? -1,
+        ]);
+    }
+
     /**
      * Latest activity/expense-item snapshot per grain (activity_item scope).
      *
@@ -353,19 +366,7 @@ class BudgetSnapshotRepository
     ): array {
         $latest = [];
         foreach ($this->activityRows($fiscalYear, $orgId, $scopeFilter, $asOfDate) as $row) {
-            // The grouping dims are the read grain; allocation_id is not part
-            // of an activity_item breakdown. project_id joins the grain only
-            // when there is no activity to carry the catalog link: a row whose
-            // activity moved project mid-year must stay ONE grain, or the old
-            // and new rows are summed as if they were two activities.
-            $grain = implode('|', [
-                $row['organization_id'] ?? -1,
-                $row['plan_id'] ?? -1,
-                $row['activity_id'] === null ? ($row['project_id'] ?? -1) : -1,
-                $row['activity_id'] ?? -1,
-                $row['expense_type_id'] ?? -1,
-                $row['expense_item_id'] ?? -1,
-            ]);
+            $grain = self::activityReadGrainKey($row);
             if (!isset($latest[$grain]) || (string) $row['snapshot_date'] > (string) $latest[$grain]['snapshot_date']) {
                 $latest[$grain] = $row;
             }

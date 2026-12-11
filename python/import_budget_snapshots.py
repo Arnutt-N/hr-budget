@@ -300,13 +300,14 @@ def write_sql(agg):
     net_budget is a parse-time invariant, not a column: the shipped schema
     (database/hr_budget_only.sql, migration 019's table) has no net_budget
     column, so writing it would fail on every dump-based database."""
-    with open(OUT_SQL, "w", encoding="utf-8") as fh:
+    tmp_path = OUT_SQL + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as fh:
         fh.write("SET NAMES utf8mb4;\nSTART TRANSACTION;\n")
         for (code, fy, snap_date), t in sorted(agg.items()):
             month = int(snap_date[5:7])
             grain = (
                 f"CONCAT_WS('|', {fy}, 'org_total', "
-                f"(SELECT id FROM organizations WHERE code='{code}'), '{snap_date}', "
+                f"id, '{snap_date}', "
                 "-1, -1, -1, -1, -1, -1)"
             )
             fh.write(
@@ -327,6 +328,7 @@ def write_sql(agg):
                 "source='pdf_import';\n"
             )
         fh.write("COMMIT;\n")
+    os.replace(tmp_path, OUT_SQL)
 
 
 def load_org_ids(path):
@@ -336,10 +338,15 @@ def load_org_ids(path):
         raise ValueError("ไฟล์ --org-ids ต้องเป็น JSON object แบบ {\"CODE\": id}")
     org_ids = {}
     for code, value in raw.items():
+        if isinstance(value, bool):
+            raise ValueError(f"รหัสหน่วยงานของ {code} ต้องเป็นตัวเลขจำนวนเต็มบวก")
         try:
-            org_ids[str(code)] = int(value)
+            org_id = int(value)
         except (TypeError, ValueError):
             raise ValueError(f"รหัสหน่วยงานของ {code} ต้องเป็นตัวเลข") from None
+        if org_id <= 0:
+            raise ValueError(f"รหัสหน่วยงานของ {code} ต้องมากกว่า 0")
+        org_ids[str(code)] = org_id
     return org_ids
 
 
@@ -368,9 +375,11 @@ def write_json(agg, path, org_ids):
             "net_budget": f"{t['net_budget']:.2f}",
         })
 
-    with open(path, "w", encoding="utf-8") as fh:
+    tmp_path = f"{path}.tmp"
+    with open(tmp_path, "w", encoding="utf-8") as fh:
         json.dump({"rows": rows}, fh, ensure_ascii=False, indent=2)
         fh.write("\n")
+    os.replace(tmp_path, path)
     return len(rows)
 
 
@@ -400,6 +409,11 @@ def main(argv=None):
     parser.add_argument("--output-json", metavar="PATH", help="write importer JSON rows")
     parser.add_argument("--org-ids", metavar="FILE", help="JSON object mapping organization code -> id")
     parser.add_argument("--check", action="store_true", help="verify the 30 ก.ย. 68 OPS-HR figures")
+    parser.add_argument(
+        "--allow-unmatched",
+        action="store_true",
+        help="allow unmatched PDF organization names without failing",
+    )
     parser.add_argument(
         "--scope",
         choices=("org_total", "activity_item"),
@@ -448,15 +462,16 @@ def main(argv=None):
 
     agg, unmatched = aggregate(results)
 
+    if unmatched and not args.allow_unmatched:
+        print("UNMATCHED units:")
+        for u, c in sorted(unmatched.items(), key=lambda x: -x[1]):
+            print(f"  [{c}] {u}")
+        print("Aborting: no output written (pass --allow-unmatched to override).", flush=True)
+        return 2
+
     if args.check and not run_check(agg):
         print("Aborting: no output written (--check failed).", flush=True)
         return 1
-
-    write_sql(agg)
-    print(
-        f"\nPDFs: {len(pdfs)} | org-date snapshots: {len(agg)} | SQL -> {OUT_SQL}",
-        flush=True,
-    )
 
     if args.output_json:
         try:
@@ -465,6 +480,12 @@ def main(argv=None):
             print(f"--output-json error: {e}", flush=True)
             return 2
         print(f"JSON: {count} rows -> {args.output_json}", flush=True)
+
+    write_sql(agg)
+    print(
+        f"\nPDFs: {len(pdfs)} | org-date snapshots: {len(agg)} | SQL -> {OUT_SQL}",
+        flush=True,
+    )
 
     if unmatched:
         print("UNMATCHED units:")
