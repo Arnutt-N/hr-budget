@@ -143,7 +143,7 @@ class BudgetRequestSecurityTest extends TestCase
         $this->assertNotNull(BudgetRequest::find($requestId));
 
         // ...while the owner can.
-        $this->assertTrue($this->service->delete((int) $user1['id'], 'viewer', $requestId));
+        $this->assertTrue($this->service->delete((int) $user1['id'], 'admin', $requestId));
         $this->assertNull(BudgetRequest::find($requestId));
     }
 }

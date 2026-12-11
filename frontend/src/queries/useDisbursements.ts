@@ -83,6 +83,16 @@ export function useExpenseStructure() {
   })
 }
 
+function invalidateDisbursementDependents(qc: ReturnType<typeof useQueryClient>): void {
+  void qc.invalidateQueries({ queryKey: KEY })
+  void qc.invalidateQueries({ queryKey: ['dashboard'] })
+  void qc.invalidateQueries({ queryKey: ['analytics'] })
+  void qc.invalidateQueries({ queryKey: ['budget-execution'] })
+  void qc.invalidateQueries({ queryKey: ['plan-vs-actual'] })
+  void qc.invalidateQueries({ queryKey: ['budget-documents', 'expenditure-nature'] })
+  void qc.invalidateQueries({ queryKey: ['kpi'] })
+}
+
 export function useCreateSession() {
   const qc = useQueryClient()
   return useMutation({
@@ -101,7 +111,7 @@ export function useDeleteSession() {
       const res = await deleteSession(id)
       requireOk(res, 'ไม่สามารถลบรอบการบันทึกได้')
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+    onSuccess: () => invalidateDisbursementDependents(qc),
   })
 }
 
@@ -127,8 +137,8 @@ export function useSaveRecord() {
       return requireData(res, 'บันทึกไม่สำเร็จ')
     },
     onSuccess: (_data, vars) => {
-      qc.invalidateQueries({ queryKey: KEY })
-      qc.invalidateQueries({ queryKey: [...KEY, 'record', vars.id] })
+      invalidateDisbursementDependents(qc)
+      void qc.invalidateQueries({ queryKey: [...KEY, 'record', vars.id] })
     },
   })
 }

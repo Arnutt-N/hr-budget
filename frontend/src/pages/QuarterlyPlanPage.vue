@@ -15,7 +15,7 @@ import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import ComparisonChart from '@/components/ComparisonChart.vue'
-import { numberFormats } from '@/lib/chart'
+import { numberFormats } from '@/lib/format'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
 import { useSelectedFiscalYear, useFiscalYearOptions } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
@@ -131,13 +131,15 @@ const planOptions = computed(() =>
     .map((p) => ({ label: p.name_th, value: p.id })),
 )
 
-const quarterSum = computed(
+const toSatang = (v: number | null | undefined): number => Math.round((v ?? 0) * 100)
+const quarterSumSatang = computed(
   () =>
-    (form.q1_amount ?? 0) +
-    (form.q2_amount ?? 0) +
-    (form.q3_amount ?? 0) +
-    (form.q4_amount ?? 0),
+    toSatang(form.q1_amount) +
+    toSatang(form.q2_amount) +
+    toSatang(form.q3_amount) +
+    toSatang(form.q4_amount),
 )
+const quarterSum = computed(() => quarterSumSatang.value / 100)
 
 function openCreate(): void {
   editingId.value = null
@@ -188,7 +190,7 @@ async function save(): Promise<void> {
   }
   if (
     form.total_amount !== null &&
-    Math.abs(form.total_amount - quarterSum.value) > 0.05
+    Math.abs(toSatang(form.total_amount) - quarterSumSatang.value) > 5
   ) {
     formError.value = 'ยอดรวมต้องเท่ากับผลรวมไตรมาส 1 ถึง 4 (อนุโลม 0.05 บาท)'
     return

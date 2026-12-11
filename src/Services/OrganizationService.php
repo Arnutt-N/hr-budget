@@ -47,8 +47,23 @@ final class OrganizationService
             return $this->list($page, $perPage);
         }
 
-        $total = count($scope['orgIds']);
-        $data = $this->repo->findByIds($scope['orgIds'], $perPage, ($page - 1) * $perPage);
+        $orgIdSet = [];
+        foreach ($scope['orgIds'] as $oid) {
+            $orgIdSet[(int) $oid] = true;
+        }
+        foreach ($scope['permissions'] as $perm) {
+            $permOrgs = $this->resolver->orgIdsForPermission($actor, $perm);
+            if ($permOrgs === null) {
+                return $this->list($page, $perPage);
+            }
+            foreach ($permOrgs as $oid) {
+                $orgIdSet[(int) $oid] = true;
+            }
+        }
+        $reachableOrgIds = array_keys($orgIdSet);
+
+        $total = count($reachableOrgIds);
+        $data = $this->repo->findByIds($reachableOrgIds, $perPage, ($page - 1) * $perPage);
 
         return [
             'data' => $data,

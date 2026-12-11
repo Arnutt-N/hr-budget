@@ -92,12 +92,12 @@ final class PlanVsActualController
                 return;
             }
 
-            $report = $this->service->summary($dto->fiscalYear, $dto->orgId(), $user, $dto->asOfDate);
+            $report = $this->service->summary($dto->fiscalYear, $dto->orgId(), $user, $dto->asOfDate, $dto->planId());
             if ($report === null) {
                 ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงข้อมูลหน่วยงานนี้', $exit);
                 return;
             }
-            $this->streamXlsx($report['rows'], $dto->fiscalYear);
+            $this->streamXlsx($report['rows'], $dto->fiscalYear, $exit);
         } catch (\Throwable $e) {
             error_log("[PlanVsActualController::export] {$e->getMessage()}");
             ApiResponse::error('สร้างไฟล์ส่งออกไม่สำเร็จ', 500, null, $exit);
@@ -110,7 +110,7 @@ final class PlanVsActualController
      *
      * @param array<int,array<string,mixed>> $rows
      */
-    private function streamXlsx(array $rows, int $fiscalYear): void
+    private function streamXlsx(array $rows, int $fiscalYear, bool $exit = true): void
     {
         $spreadsheet = $this->buildSpreadsheet($rows, $fiscalYear);
         $filename = sprintf('plan_vs_actual_%d.xlsx', $fiscalYear);
@@ -118,10 +118,12 @@ final class PlanVsActualController
             header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
             header('Content-Disposition: attachment; filename="' . $filename . '"');
             header('X-Content-Type-Options: nosniff');
-            header('Cache-Control: max-age=0');
+            header('Cache-Control: no-store, private');
         }
         (new Xlsx($spreadsheet))->save('php://output');
-        exit;
+        if ($exit) {
+            exit;
+        }
     }
 
     /** @param array<int,array<string,mixed>> $rows */

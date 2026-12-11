@@ -195,7 +195,11 @@ final class Jwt
         if (!is_file($path)) {
             return false;
         }
-        $cutoffMs = self::cutoffMs((int) @file_get_contents($path));
+        $raw = @file_get_contents($path);
+        if ($raw === false) {
+            return true;
+        }
+        $cutoffMs = self::cutoffMs((int) $raw);
         $ttl = (int) (self::config()['jwt_ttl'] ?? 86400);
         if ($cutoffMs > 0 && time() >= intdiv($cutoffMs, 1000) + $ttl + 300) {
             @unlink($path);

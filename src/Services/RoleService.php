@@ -42,15 +42,12 @@ final class RoleService
      */
     public function create(array $actor, CreateRoleDto $dto): array
     {
-        if (!$this->resolver->can($actor, 'role.manage')) {
+        if (!$this->hasGlobalRoleManage($actor)) {
             return ['ok' => false, 'error' => 'forbidden'];
         }
 
-        $actorScope = $this->resolver->resolve($actor);
-        if (!$actorScope['isSuperAdmin'] && $dto->permissions !== null) {
-            if (array_diff($dto->permissions, $actorScope['permissions']) !== []) {
-                return ['ok' => false, 'error' => 'forbidden_permissions'];
-            }
+        if ($dto->permissions !== null && !$this->hasAllPermissionsGlobally($actor, $dto->permissions)) {
+            return ['ok' => false, 'error' => 'forbidden_permissions'];
         }
 
         if ($this->roles->findByCode($dto->code) !== null) {
@@ -86,7 +83,7 @@ final class RoleService
      */
     public function update(array $actor, int $id, UpdateRoleDto $dto): array
     {
-        if (!$this->resolver->can($actor, 'role.manage')) {
+        if (!$this->hasGlobalRoleManage($actor)) {
             return ['ok' => false, 'error' => 'forbidden'];
         }
 
@@ -103,13 +100,12 @@ final class RoleService
             return ['ok' => false, 'error' => 'cannot_modify_system_role_permissions'];
         }
 
-        $actorScope = $this->resolver->resolve($actor);
-        if (!$actorScope['isSuperAdmin']) {
+        if (!$this->resolver->resolve($actor)['isSuperAdmin']) {
             $existingPerms = $this->roles->getPermissionCodes($id);
-            if (array_diff($existingPerms, $actorScope['permissions']) !== []) {
+            if (!$this->hasAllPermissionsGlobally($actor, $existingPerms)) {
                 return ['ok' => false, 'error' => 'forbidden_permissions'];
             }
-            if ($dto->permissions !== null && array_diff($dto->permissions, $actorScope['permissions']) !== []) {
+            if ($dto->permissions !== null && !$this->hasAllPermissionsGlobally($actor, $dto->permissions)) {
                 return ['ok' => false, 'error' => 'forbidden_permissions'];
             }
         }
@@ -154,7 +150,7 @@ final class RoleService
      */
     public function delete(array $actor, int $id): array
     {
-        if (!$this->resolver->can($actor, 'role.manage')) {
+        if (!$this->hasGlobalRoleManage($actor)) {
             return ['ok' => false, 'error' => 'forbidden'];
         }
 
@@ -166,12 +162,9 @@ final class RoleService
             return ['ok' => false, 'error' => 'cannot_delete_system_role'];
         }
 
-        $actorScope = $this->resolver->resolve($actor);
-        if (!$actorScope['isSuperAdmin']) {
-            $existingPerms = $this->roles->getPermissionCodes($id);
-            if (array_diff($existingPerms, $actorScope['permissions']) !== []) {
-                return ['ok' => false, 'error' => 'forbidden_permissions'];
-            }
+        $existingPerms = $this->roles->getPermissionCodes($id);
+        if (!$this->hasAllPermissionsGlobally($actor, $existingPerms)) {
+            return ['ok' => false, 'error' => 'forbidden_permissions'];
         }
 
         if ($this->roles->countGrants($id) > 0) {
@@ -193,5 +186,30 @@ final class RoleService
     public function listPermissions(): array
     {
         return $this->permissions->findAll();
+    }
+
+    /** @param array<string,mixed> $actor */
+    private function hasGlobalRoleManage(array $actor): bool
+    {
+        return $this->resolver->can($actor, 'role.manage')
+            && $this->resolver->orgIdsForPermission($actor, 'role.manage') === null;
+    }
+
+    /**
+     * @param array<string,mixed> $actor
+     * @param string[] $perms
+     */
+    private function hasAllPermissionsGlobally(array $actor, array $perms): bool
+    {
+        $scope = $this->resolver->resolve($actor);
+        if ($scope['isSuperAdmin']) {
+            return true;
+        }
+        foreach ($perms as $perm) {
+            if (!$this->resolver->can($actor, $perm) || $this->resolver->orgIdsForPermission($actor, $perm) !== null) {
+                return false;
+            }
+        }
+        return true;
     }
 }

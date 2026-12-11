@@ -69,7 +69,7 @@ final class PersonnelBudgetService
             }
 
             $months = $calcMode === 'snapshot' ? 12 : (int) $v['months_counted'];
-            $ei = $v['occupancy'] === 'occupied' ? self::EI_SALARY_EXISTING : self::EI_SALARY_NEW;
+            $ei = $this->salaryExpenseItemId((string) ($v['employee_category'] ?? 'civil_servant'), $v['occupancy'] === 'occupied');
 
             $salary = $this->projectedSalary($v, $rounds, $progress, $incrementPct, $scales);
             $lines = $this->addLine($lines, $ei, (int) $v['organization_id'], $salary * $months);
@@ -80,6 +80,11 @@ final class PersonnelBudgetService
                 if ($type === null || !(int) $type['is_active']) {
                     continue;
                 }
+                if (($type['scope'] ?? 'position') !== 'position'
+                    || ($type['rate_kind'] ?? 'exact') !== 'exact'
+                    || ($type['budget_basis'] ?? 'establishment') !== 'establishment') {
+                    continue;
+                }
                 if ($v['occupancy'] !== 'occupied' && !(int) $type['vacant_eligible']) {
                     continue;
                 }
@@ -87,7 +92,7 @@ final class PersonnelBudgetService
                     continue; // ไม่มีสะพาน = ไม่รู้จะลงรายการไหน
                 }
 
-                $rate = $this->rate($typeId, $v, $allowanceTypes, $ratesByType, $referenceDate);
+                $rate = $this->rate($typeId, $v, $allowanceTypes, $ratesByType, $referenceDate, $entitlementsByPosition);
                 $lines = $this->addLine(
                     $lines,
                     (int) $type['expense_item_id'],
@@ -167,7 +172,7 @@ final class PersonnelBudgetService
         return $policies;
     }
 
-    /** @return array<int,bool> key = organization_id ที่เลื่อนเสร็จแล้ว (รอบใดรอบหนึ่ง) */
+    /** @return array<int,array<int,bool>> key = round_id => [organization_id => true] */
     private function fetchProgressByOrg(array $rounds): array
     {
         if ($rounds === []) {
@@ -177,11 +182,11 @@ final class PersonnelBudgetService
         $ids = implode(',', array_map('intval', array_keys($rounds)));
         foreach (
             Database::query(
-                "SELECT DISTINCT organization_id FROM salary_raise_progress
+                "SELECT DISTINCT round_id, organization_id FROM salary_raise_progress
                  WHERE round_id IN ($ids) AND status = 'completed' AND deleted_at IS NULL"
             ) as $row
         ) {
-            $completed[(int) $row['organization_id']] = true;
+            $completed[(int) $row['round_id']][(int) $row['organization_id']] = true;
         }
         return $completed;
     }
@@ -250,12 +255,21 @@ final class PersonnelBudgetService
         }
 
         $orgId = (int) $v['organization_id'];
-        if (isset($progress[$orgId])) {
-            return $base; // actual — หน่วยนี้เลื่อนเสร็จแล้ว
+        $uncompletedRounds = 0;
+        foreach ($rounds as $roundId => $_round) {
+            if (!isset($progress[(int) $roundId][$orgId])) {
+                $uncompletedRounds++;
+            }
+        }
+        if ($uncompletedRounds === 0) {
+            return $base; // actual — หน่วยนี้เลื่อนเสร็จแล้วทุกรอบ
         }
 
         $pct = $incrementPct[$v['employee_category']] ?? 0.0;
-        $projected = $base * (1 + $pct / 100);
+        $projected = $base;
+        for ($i = 0; $i < $uncompletedRounds; $i++) {
+            $projected *= (1 + $pct / 100);
+        }
 
         $key = $v['employee_category'] . '|' . $v['level_code'];
         if ($v['level_code'] !== null && isset($scales[$key])) {
@@ -271,7 +285,7 @@ final class PersonnelBudgetService
         $byPosition = [];
         foreach (
             Database::query(
-                "SELECT position_id, allowance_type_id FROM position_allowances
+                "SELECT DISTINCT position_id, allowance_type_id FROM position_allowances
                  WHERE deleted_at IS NULL
                    AND effective_from <= ?
                    AND (effective_to IS NULL OR effective_to >= ?)",
@@ -296,6 +310,7 @@ final class PersonnelBudgetService
         array $allowanceTypes,
         array $ratesByType,
         string $referenceDate,
+        array $entitlementsByPosition = [],
         int $depth = 0
     ): float {
         if ($depth > 5) {
@@ -308,9 +323,14 @@ final class PersonnelBudgetService
         }
 
         if ($rate['derives_from_type_id'] !== null) {
-            $x = $this->rate((int) $rate['derives_from_type_id'], $version, $allowanceTypes, $ratesByType, $referenceDate, $depth + 1);
-            if ($x > 0) {
-                return $x;
+            $parentId = (int) $rate['derives_from_type_id'];
+            $parentType = $allowanceTypes[$parentId] ?? null;
+            $posEntitlements = $entitlementsByPosition[(int) $version['position_id']] ?? [];
+            if ($parentType !== null && (int) ($parentType['is_active'] ?? 0) === 1 && in_array($parentId, $posEntitlements, true)) {
+                $x = $this->rate($parentId, $version, $allowanceTypes, $ratesByType, $referenceDate, $entitlementsByPosition, $depth + 1);
+                if ($x > 0) {
+                    return $x;
+                }
             }
             return $rate['fallback_amount'] !== null ? (float) $rate['fallback_amount'] : 0.0;
         }
@@ -322,10 +342,10 @@ final class PersonnelBudgetService
         return $rate['amount'] !== null ? (float) $rate['amount'] : 0.0;
     }
 
-    /** หาแถวอัตราที่ตรงระดับ/สาย และมีผล ณ วันอ้างอิง (เฉพาะเจาะจงก่อน — แถว NULL level/line ใช้รอง) */
     private function matchRate(int $typeId, array $version, array $ratesByType, string $referenceDate): ?array
     {
         $candidates = $ratesByType[$typeId] ?? [];
+        $oneDim = null;
         $generic = null;
         foreach ($candidates as $r) {
             if ($r['effective_from'] > $referenceDate) {
@@ -338,14 +358,26 @@ final class PersonnelBudgetService
             $levelMatch = $r['level_code'] === null || $r['level_code'] === $version['level_code'];
             $lineMatch = $r['line_code'] === null || $r['line_code'] === $version['line_code'];
             if ($levelMatch && $lineMatch) {
+                if ($r['level_code'] !== null && $r['line_code'] !== null) {
+                    return $r;
+                }
                 if ($r['level_code'] === null && $r['line_code'] === null) {
-                    $generic = $r; // เก็บไว้เป็นตัวรอง
+                    $generic ??= $r;
                 } else {
-                    return $r; // เฉพาะเจาะจงชนะ
+                    $oneDim ??= $r;
                 }
             }
         }
-        return $generic;
+        return $oneDim ?? $generic;
+    }
+
+    private function salaryExpenseItemId(string $employeeCategory, bool $occupied): int
+    {
+        return match ($employeeCategory) {
+            'permanent_employee' => $occupied ? 23 : 24,
+            'government_employee' => $occupied ? 30 : 31,
+            default => $occupied ? self::EI_SALARY_EXISTING : self::EI_SALARY_NEW,
+        };
     }
 
     /** @return array<int,bool> key = position_id ที่ผ่านเกณฑ์ vacancy_rule ของปีงบ (ไม่มีเกณฑ์ = ไม่นับเลย) */

@@ -295,19 +295,24 @@ if ($code !== 0) {
 }
 
 if ($needsBaseline) {
-    $baselineSql = '';
+    $baselineSql = "START TRANSACTION;\n";
+    $baselineNames = [];
     foreach ($entries as $migration) {
         if (str_starts_with($migration, '094_')) {
             break;
         }
         $baselineSql .= "INSERT IGNORE INTO schema_migrations (filename) VALUES ('" . $migration . "');\n";
-        fwrite(STDOUT, "BASELINE {$migration}\n");
+        $baselineNames[] = $migration;
     }
-    if ($baselineSql !== '') {
-        [$code] = runMysql($mysql, $connect, $dbPass, $baselineSql);
+    if ($baselineNames !== []) {
+        $baselineSql .= "COMMIT;\n";
+        [$code, , $err] = runMysql($mysql, $connect, $dbPass, $baselineSql);
         if ($code !== 0) {
-            fwrite(STDERR, "Error: cannot baseline pre-094 migrations\n");
+            fwrite(STDERR, "Error: cannot baseline pre-094 migrations\n" . trim($err) . "\n");
             exit(1);
+        }
+        foreach ($baselineNames as $migration) {
+            fwrite(STDOUT, "BASELINE {$migration}\n");
         }
     }
 }

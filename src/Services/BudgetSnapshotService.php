@@ -448,9 +448,18 @@ final class BudgetSnapshotService
     /** Round a numeric string to scale 2; non-numeric becomes "0.00". */
     private function scale(mixed $value): string
     {
+        if (is_float($value) || is_int($value)) {
+            return bcadd(number_format((float) $value, self::MONEY_SCALE, '.', ''), '0', self::MONEY_SCALE);
+        }
         $str = trim((string) $value);
+        if (!is_numeric($str)) {
+            return '0.00';
+        }
+        if (stripos($str, 'e') !== false) {
+            $str = number_format((float) $str, self::MONEY_SCALE, '.', '');
+        }
 
-        return is_numeric($str) ? bcadd($str, '0', self::MONEY_SCALE) : '0.00';
+        return bcadd($str, '0', self::MONEY_SCALE);
     }
 
     private function newBatchId(): string

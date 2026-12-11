@@ -41,24 +41,24 @@ describe('canActOnChain', () => {
   const approve = ['request.approve']
 
   test('true only when permitted, pending, and sitting on a level', () => {
-    expect(canActOnChain(approve, { request_status: 'pending', current_level: 1 })).toBe(true)
+    expect(canActOnChain(approve, { request_status: 'pending', current_level: 1 }, 'request.approve')).toBe(true)
   })
 
   test('false without the request.approve permission', () => {
-    expect(canActOnChain(['request.view'], { request_status: 'pending', current_level: 1 })).toBe(
+    expect(canActOnChain(['request.view'], { request_status: 'pending', current_level: 1 }, 'request.approve')).toBe(
       false,
     )
   })
 
   test('false when not pending', () => {
-    expect(canActOnChain(approve, { request_status: 'approved', current_level: null })).toBe(false)
+    expect(canActOnChain(approve, { request_status: 'approved', current_level: null }, 'request.approve')).toBe(false)
   })
 
   test('false when not on a level', () => {
-    expect(canActOnChain(approve, { request_status: 'pending', current_level: null })).toBe(false)
+    expect(canActOnChain(approve, { request_status: 'pending', current_level: null }, 'request.approve')).toBe(false)
   })
 
   test('false when status is null', () => {
-    expect(canActOnChain(approve, null)).toBe(false)
+    expect(canActOnChain(approve, null, 'request.approve')).toBe(false)
   })
 })

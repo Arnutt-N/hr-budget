@@ -101,5 +101,6 @@ export interface ComputeBudgetResult {
   lines: Record<string, number>
   written?: number
   dry_run?: boolean
+  requires_confirmation?: boolean
   message?: string
 }

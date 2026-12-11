@@ -100,6 +100,7 @@ final class AuthController
             }
         }
         AuthCookie::clear();
+        \App\Core\Auth::logout();
         if ($revokeFailed) {
             ApiResponse::error('ออกจากระบบแล้ว แต่การเพิกถอนโทเค็นไม่สำเร็จ กรุณาแจ้งผู้ดูแลระบบ', 500);
         }

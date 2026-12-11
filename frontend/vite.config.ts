@@ -17,7 +17,7 @@ export default defineConfig(({ mode }) => {
   // so always pass BOTH vars explicitly for a production deploy build:
   //   Local Laragon smoke:  VITE_BASE=/hr_budget/public/app/ VITE_API_BASE_URL=/hr_budget/public npm run build
   //   Production (Plesk):   VITE_BASE=/hr-budget/public/app/ VITE_API_BASE_URL=/hr-budget/public npm run build
-  const deployBase = env.VITE_BASE || ''
+  const deployBase = env.VITE_BASE && env.VITE_BASE !== '/' ? env.VITE_BASE : ''
   const base = deployBase || '/'
 
   return {

@@ -30,7 +30,7 @@ const schema = z.object({
     .trim()
     .min(1, 'กรุณาระบุผลการดำเนินงาน')
     .refine(
-      (value) => Number.isFinite(Number(value)) && Number(value) >= 0,
+      (value) => /^\d+(\.\d+)?$/.test(value) && Number.isFinite(Number(value)),
       'ต้องเป็นตัวเลขตั้งแต่ 0 ขึ้นไป',
     ),
   recorded_date: z.date({

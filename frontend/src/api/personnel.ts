@@ -112,9 +112,14 @@ export async function deletePersonnelAssignment(id: number): Promise<ApiResponse
 export async function computePersonnelBudget(
   fiscalYearId: number,
   dryRun: boolean,
+  confirmEmpty = false,
 ): Promise<ApiResponse<ComputeBudgetResult>> {
   return apiFetch<ComputeBudgetResult>('/personnel-budget/compute', {
     method: 'POST',
-    body: JSON.stringify({ fiscal_year_id: fiscalYearId, dry_run: dryRun }),
+    body: JSON.stringify({
+      fiscal_year_id: fiscalYearId,
+      dry_run: dryRun,
+      ...(confirmEmpty ? { confirm_empty: true } : {}),
+    }),
   })
 }

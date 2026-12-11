@@ -209,7 +209,7 @@ const conflictMsg = ref('')
 // amounts have been seeded for that record id (no stale cross-record map).
 const detailSeeded = computed(
   () =>
-    !!recordDetail &&
+    !!recordDetail.value &&
     seededRecordId.value === recordId.value &&
     seededRevision.value !== null,
 )

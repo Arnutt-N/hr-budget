@@ -22,12 +22,16 @@ final class Request
         }
 
         if (self::trustProxy()) {
-            // The header may be a comma-separated chain ("https, http") — the
-            // left-most value is the original client-facing scheme.
-            $raw = (string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '');
-            $first = strtolower(trim(explode(',', $raw)[0]));
-            if ($first === 'https') {
-                return true;
+            $trusted = self::trustedProxyCidrs();
+            $remote = $_SERVER['REMOTE_ADDR'] ?? '';
+            if ($trusted === [] || ($remote !== '' && self::ipInCidrs($remote, $trusted))) {
+                // The header may be a comma-separated chain ("https, http") — the
+                // left-most value is the original client-facing scheme.
+                $raw = (string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '');
+                $first = strtolower(trim(explode(',', $raw)[0]));
+                if ($first === 'https') {
+                    return true;
+                }
             }
         }
 

@@ -92,7 +92,7 @@ final class KpiRepository
      */
     public function definitionCodeExists(int $sourceId, string $code, int $fiscalYear, ?int $excludeId = null): bool
     {
-        $sql = 'SELECT id FROM kpi_definitions WHERE kpi_source_id = ? AND code = ? AND fiscal_year = ?';
+        $sql = 'SELECT id FROM kpi_definitions WHERE kpi_source_id = ? AND code = ? AND fiscal_year = ? AND deleted_at IS NULL';
         $params = [$sourceId, $code, $fiscalYear];
         if ($excludeId !== null) {
             $sql .= ' AND id <> ?';
@@ -398,16 +398,20 @@ final class KpiRepository
         }
         $placeholders = implode(',', array_fill(0, count($targetIds), '?'));
         $rows = Database::query(
-            "SELECT * FROM kpi_actuals
-              WHERE kpi_target_id IN ({$placeholders})
-              ORDER BY kpi_target_id, recorded_date DESC, id DESC",
+            "SELECT * FROM (
+                SELECT a.*,
+                       ROW_NUMBER() OVER (PARTITION BY a.kpi_target_id ORDER BY a.recorded_date DESC, a.id DESC) AS rn
+                FROM kpi_actuals a
+                WHERE a.kpi_target_id IN ({$placeholders})
+            ) ranked
+            WHERE ranked.rn = 1",
             $targetIds
         );
 
         $latest = [];
         foreach ($rows as $row) {
-            $targetId = (int) $row['kpi_target_id'];
-            $latest[$targetId] ??= $row;
+            unset($row['rn']);
+            $latest[(int) $row['kpi_target_id']] = $row;
         }
 
         return $latest;

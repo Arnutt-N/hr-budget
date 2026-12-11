@@ -60,8 +60,8 @@ Composer dependencies installed first. Run, in order:
 3. Run the migration with the same `.env` the app uses — it resolves the
    target from exported `DB_HOST` / `DB_PORT` / `DB_DATABASE` /
    `DB_USERNAME` / `DB_PASSWORD` first, then from the app `.env` when those
-   are not exported. The manifest currently lists 97 files, through
-   `110_create_budget_quarterly_plans.sql` (`111_...` is gated, not listed):
+   are not exported. The manifest currently lists 99 files, through
+   `113_soft_delete_active_uniques.sql` (`111_...` is gated, not listed):
 
    ```
    CONFIRM=yes php scripts/apply_migrations.php

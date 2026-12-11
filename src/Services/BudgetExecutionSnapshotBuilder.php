@@ -154,14 +154,7 @@ final class BudgetExecutionSnapshotBuilder
     {
         $latest = [];
         foreach ($history as $row) {
-            $grain = implode('|', [
-                $row['organization_id'] ?? -1,
-                $row['plan_id'] ?? -1,
-                $row['activity_id'] === null ? ($row['project_id'] ?? -1) : -1,
-                $row['activity_id'] ?? -1,
-                $row['expense_type_id'] ?? -1,
-                $row['expense_item_id'] ?? -1,
-            ]);
+            $grain = BudgetSnapshotRepository::activityReadGrainKey($row);
             if (!isset($latest[$grain]) || (string) $row['snapshot_date'] > (string) $latest[$grain]['snapshot_date']) {
                 $latest[$grain] = $row;
             }
@@ -223,6 +216,8 @@ final class BudgetExecutionSnapshotBuilder
             [$grain] = $this->reportGrain($row, $names);
             $lowerGrain = implode('|', [
                 $row['plan_id'] ?? -1,
+                $row['activity_id'] === null ? ($row['project_id'] ?? -1) : -1,
+                $row['activity_id'] ?? -1,
                 $row['expense_type_id'] ?? -1,
                 $row['expense_item_id'] ?? -1,
             ]);
@@ -257,7 +252,11 @@ final class BudgetExecutionSnapshotBuilder
                         }
                     }
                     if ($latest !== null) {
-                        $ytd += (float) $latest['disbursed'];
+                        $ytd = (float) bcadd(
+                            number_format($ytd, 2, '.', ''),
+                            number_format((float) ($latest['disbursed'] ?? 0), 2, '.', ''),
+                            2
+                        );
                     }
                 }
                 $ytdByMonth[(int) $month] = $ytd;

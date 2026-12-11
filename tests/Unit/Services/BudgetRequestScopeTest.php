@@ -19,6 +19,23 @@ class BudgetRequestScopeTest extends BudgetRequestScopeTestCase
 {
     private BudgetRequestService $service;
 
+    public function test_request_view_scope_matches_list_and_detail_without_budget_view(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $outside = $this->makeOrg(null, 0);
+        $actor = $this->makeUser();
+        $owner = $this->makeUser();
+        $role = \App\Core\Database::insert('roles', ['code' => 'request_reader', 'name_th' => 'Reader']);
+        $permission = \App\Core\Database::queryOne("SELECT id FROM permissions WHERE code = 'request.view'");
+        \App\Core\Database::insert('role_permissions', ['role_id' => $role, 'permission_id' => $permission['id']]);
+        $this->grant($actor['id'], 'request_reader', 'organization', $org);
+        $visible = $this->makeRequest($org, $owner['id']);
+        $hidden = $this->makeRequest($outside, $owner['id']);
+        $this->assertContains($visible, $this->visibleIds($actor));
+        $this->assertNotNull($this->service->findById($actor['id'], 'viewer', $visible));
+        $this->assertNull($this->service->findById($actor['id'], 'viewer', $hidden));
+    }
+
     protected function setUp(): void
     {
         parent::setUp();

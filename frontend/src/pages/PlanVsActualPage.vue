@@ -15,7 +15,7 @@ import { useOrganizationList } from '@/queries/useOrganizations'
 import { useSnapshotDates } from '@/queries/useBudgetSnapshots'
 import { usePlanVsActualHierarchy, usePlanVsActualSummary } from '@/queries/usePlanVsActual'
 import { planVsActualExportUrl } from '@/api/planVsActual'
-import { numberFormats } from '@/lib/chart'
+import { numberFormats } from '@/lib/format'
 import type {
   PlanVsActualActivityNode,
   PlanVsActualNodeTotals,

@@ -50,14 +50,14 @@ final class BudgetRequestService
         $role = $user['role'] ?? 'staff';
 
         if ($role !== 'admin') {
-            $scope = $this->scopeResolver->resolve($user);
-            if ($scope['hasAll']) {
+            $canView = $this->scopeResolver->can($user, 'request.view');
+            $allowedOrgs = $canView ? $this->scopeResolver->orgIdsForPermission($user, 'request.view') : [];
+            if ($canView && $allowedOrgs === null) {
                 // Org-wide grant (scope=all): no ownership restriction.
-            } elseif (!empty($scope['orgIds'])) {
+            } elseif ($canView && !empty($allowedOrgs)) {
                 // Own requests OR requests within the granted org subtree.
-                $filters['owner_or_orgs'] = ['user_id' => $userId, 'org_ids' => $scope['orgIds']];
+                $filters['owner_or_orgs'] = ['user_id' => $userId, 'org_ids' => $allowedOrgs];
             } else {
-                // No grants → legacy behaviour: only the user's own requests.
                 $filters['created_by'] = $userId;
             }
         }
@@ -182,12 +182,16 @@ final class BudgetRequestService
         if ((int) $request['created_by'] === $userId) {
             return true;
         }
-        $scope = $this->scopeResolver->resolve(['id' => $userId, 'role' => $role]);
-        if ($scope['hasAll']) {
+        $user = ['id' => $userId, 'role' => $role];
+        if (!$this->scopeResolver->can($user, 'request.view')) {
+            return false;
+        }
+        $allowedOrgs = $this->scopeResolver->orgIdsForPermission($user, 'request.view');
+        if ($allowedOrgs === null) {
             return true;
         }
         $orgId = isset($request['org_id']) && $request['org_id'] !== null ? (int) $request['org_id'] : null;
-        return $orgId !== null && in_array($orgId, $scope['orgIds'], true);
+        return $orgId !== null && in_array($orgId, $allowedOrgs, true);
     }
 
     /**

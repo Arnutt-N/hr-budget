@@ -26,7 +26,12 @@ import { useOrganizationList } from '@/queries/useOrganizations'
 const toast = useToast()
 const confirmDeletePrompt = useDeleteConfirm()
 
-const { data: items, isLoading, isError, error } = usePersonnelAssignmentList()
+const page = ref(1)
+const perPage = 20
+const { data: listData, isLoading, isError, error, refetch } = usePersonnelAssignmentList(page, perPage)
+const items = computed(() => listData.value?.rows ?? [])
+const totalItems = computed(() => listData.value?.total ?? 0)
+const onPage = (e: { page: number }) => { page.value = e.page + 1 }
 const createMutation = useCreatePersonnelAssignment()
 const deleteMutation = useDeletePersonnelAssignment()
 const { data: positions } = usePositionList(ref({}))
@@ -100,12 +105,18 @@ function confirmDelete(id: number): void {
       <Button label="เพิ่มการไปช่วย" @click="openCreate" ><template #icon><Plus aria-hidden="true" class="h-4 w-4 shrink-0" /></template></Button>
     </PageHeader>
 
-    <QueryErrorState v-if="isError" :error="error" />
+    <QueryErrorState v-if="isError" :error="error" :retry="() => refetch()" />
 
     <div class="table-scroll" v-else>
     <DataTable
-      :value="items ?? []"
+      :value="items"
       :loading="isLoading"
+      lazy
+      paginator
+      :rows="perPage"
+      :first="(page - 1) * perPage"
+      :total-records="totalItems"
+      @page="onPage"
       data-key="id"
       class="overflow-hidden rounded-lg border border-dark-border shadow"
     >

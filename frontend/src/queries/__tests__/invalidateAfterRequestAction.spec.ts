@@ -16,6 +16,7 @@ describe('invalidateAfterRequestAction', () => {
       ['budget-requests'],
       ['notifications'],
       ['requests', 42, 'approval'],
+      ['analytics'],
     ])
   })
 })

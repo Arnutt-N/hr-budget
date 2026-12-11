@@ -4,7 +4,7 @@
  */
 
 /** Which read path produced a payroll/aggregate payload. */
-export type BudgetDataSource = 'snapshot' | 'tracking'
+export type BudgetDataSource = 'snapshot' | 'tracking' | 'mixed'
 
 /** Org_total summary at the selected close-of-period date. */
 export interface SnapshotSummary {

@@ -17,7 +17,7 @@ import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import CommitmentSchedulesTimeline from '@/components/CommitmentSchedulesTimeline.vue'
-import { numberFormats } from '@/lib/chart'
+import { numberFormats } from '@/lib/format'
 import { queryClient } from '@/lib/queryClient'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
 import { useSelectedFiscalYear, useFiscalYearOptions } from '@/queries/useFiscalYears'
@@ -287,7 +287,7 @@ async function save(): Promise<void> {
       return
     }
     seenYears.add(schedule.schedule_fiscal_year)
-    if (schedule.amount < 0) {
+    if (schedule.amount === null || schedule.amount < 0) {
       formError.value = 'จำนวนเงินในรายการผูกพันต้องไม่ติดลบ'
       return
     }
@@ -300,8 +300,9 @@ async function save(): Promise<void> {
     formError.value = 'ปีสิ้นสุดต้องไม่น้อยกว่าปีเริ่มต้น'
     return
   }
-  const scheduleTotal = scheduleRows.value.reduce((sum, schedule) => sum + schedule.amount, 0)
-  if (scheduleTotal > (form.total_ceiling ?? 0)) {
+  const toSatang = (v: number | null | undefined): number => Math.round((v ?? 0) * 100)
+  const scheduleTotalSatang = scheduleRows.value.reduce((sum, schedule) => sum + toSatang(schedule.amount), 0)
+  if (scheduleTotalSatang > toSatang(form.total_ceiling)) {
     formError.value = 'ยอดรวมงวดผูกพันต้องไม่เกินวงเงินทั้งสิ้น'
     return
   }

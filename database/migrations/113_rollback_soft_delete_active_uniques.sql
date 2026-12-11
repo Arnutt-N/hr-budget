@@ -5,6 +5,9 @@
 -- a plain UNIQUE fails with ERROR 1062 — that is the correct refusal;
 -- resolve duplicates before rolling back.
 
+SET @fk_saved_113 = @@FOREIGN_KEY_CHECKS;
+SET FOREIGN_KEY_CHECKS = 0;
+
 SET @sql = (SELECT IF(EXISTS (SELECT 1 FROM information_schema.COLUMNS
       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'positions' AND COLUMN_NAME = 'active_pay_no'),
     'ALTER TABLE positions DROP INDEX uk_positions_active_pay_no, DROP COLUMN active_pay_no, ADD UNIQUE KEY uk_positions_pay_no (pay_no)', 'DO 0'));
@@ -29,6 +32,8 @@ SET @sql = (SELECT IF(EXISTS (SELECT 1 FROM information_schema.COLUMNS
       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'salary_raise_rounds' AND COLUMN_NAME = 'active_key'),
     'ALTER TABLE salary_raise_rounds DROP INDEX uk_salary_raise_rounds_active, DROP COLUMN active_key', 'DO 0'));
 PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET FOREIGN_KEY_CHECKS = @fk_saved_113;
 
 -- Reconcile the runner ledger so a forward run re-applies 113 after rollback.
 SET @sql = (SELECT IF(COUNT(*) > 0,

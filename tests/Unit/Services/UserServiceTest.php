@@ -12,6 +12,40 @@ use App\Services\UserService;
 
 final class UserServiceTest extends RbacSqliteTestCase
 {
+    public function test_list_applies_each_permission_scope_before_pagination(): void
+    {
+        $orgA = $this->makeOrg(null, 0);
+        $orgB = $this->makeOrg(null, 0);
+        $actor = $this->makeUser();
+        $target = $this->makeUser();
+        $managerRole = Database::insert('roles', ['code' => 'scoped_manager', 'name_th' => 'Manager']);
+        $readerRole = Database::insert('roles', ['code' => 'scoped_request_reader', 'name_th' => 'Reader']);
+        foreach ([$managerRole => 'user.manage', $readerRole => 'request.view'] as $roleId => $permission) {
+            $id = Database::queryOne('SELECT id FROM permissions WHERE code = ?', [$permission])['id'];
+            Database::insert('role_permissions', ['role_id' => $roleId, 'permission_id' => $id]);
+        }
+        $this->grant($actor['id'], 'scoped_manager', 'organization', $orgA);
+        $this->grant($actor['id'], 'scoped_request_reader', 'organization', $orgB);
+        $this->grant($target['id'], 'scoped_request_reader', 'organization', $orgA);
+        $page = $this->service()->list($actor, 1, 1);
+        $this->assertSame(1, $page['meta']['total']);
+        $this->assertSame($actor['id'], (int) $page['data'][0]['id']);
+        $this->assertNull($this->service()->findByIdForActor($actor, $target['id']));
+    }
+
+    public function test_all_scope_manager_does_not_list_unsupported_grant_scope(): void
+    {
+        $actor = $this->makeUser();
+        $this->grant($actor['id'], 'org_admin', 'all', null);
+        $target = $this->makeUser();
+        Database::insert('roles', ['code' => 'empty_role', 'name_th' => 'Empty']);
+        $this->grant($target['id'], 'empty_role', 'region', 1);
+
+        $page = $this->service()->list($actor);
+        $this->assertSame(1, $page['meta']['total']);
+        $this->assertNotContains($target['id'], array_map('intval', array_column($page['data'], 'id')));
+        $this->assertNull($this->service()->findByIdForActor($actor, $target['id']));
+    }
     private string $jwtDir;
 
     protected function setUp(): void

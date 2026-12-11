@@ -27,7 +27,12 @@ import { useFiscalYearList } from '@/queries/useFiscalYears'
 const toast = useToast()
 const confirmDeletePrompt = useDeleteConfirm()
 
-const { data: items, isLoading, isError, error } = useVacancyRecruitmentList()
+const page = ref(1)
+const perPage = 20
+const { data: listData, isLoading, isError, error, refetch } = useVacancyRecruitmentList(page, perPage)
+const items = computed(() => listData.value?.rows ?? [])
+const totalItems = computed(() => listData.value?.total ?? 0)
+const onPage = (e: { page: number }) => { page.value = e.page + 1 }
 const createMutation = useCreateVacancyRecruitment()
 const deleteMutation = useDeleteVacancyRecruitment()
 const { data: positions } = usePositionList(ref({}))
@@ -88,12 +93,18 @@ function confirmDelete(item: { id: number; pay_no: string | null }): void {
       <Button label="เพิ่มหลักฐาน" @click="openCreate" ><template #icon><Plus aria-hidden="true" class="h-4 w-4 shrink-0" /></template></Button>
     </PageHeader>
 
-    <QueryErrorState v-if="isError" :error="error" />
+    <QueryErrorState v-if="isError" :error="error" :retry="() => refetch()" />
 
     <div class="table-scroll" v-else>
     <DataTable
-      :value="items ?? []"
+      :value="items"
       :loading="isLoading"
+      lazy
+      paginator
+      :rows="perPage"
+      :first="(page - 1) * perPage"
+      :total-records="totalItems"
+      @page="onPage"
       data-key="id"
       class="overflow-hidden rounded-lg border border-dark-border shadow"
     >

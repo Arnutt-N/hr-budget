@@ -50,8 +50,12 @@ final class UserService
         } else {
             $manageScope = $this->visibility->resolveManageScope($actor);
             $orgIds = $manageScope['hasAll'] ? null : $manageScope['orgIds'];
-            $total = $this->repo->countManageable($orgIds, $actorId, $scope['permissions']);
-            $data = $this->repo->findManageable($orgIds, $actorId, $scope['permissions'], $perPage, $offset);
+            $permissionScopes = [];
+            foreach ($scope['permissions'] as $permission) {
+                $permissionScopes[$permission] = $this->resolver->orgIdsForPermission($actor, $permission);
+            }
+            $total = $this->repo->countManageable($orgIds, $actorId, $permissionScopes);
+            $data = $this->repo->findManageable($orgIds, $actorId, $permissionScopes, $perPage, $offset);
         }
 
         return [

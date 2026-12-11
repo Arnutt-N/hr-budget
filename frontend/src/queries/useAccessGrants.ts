@@ -30,6 +30,7 @@ export function useCreateGrant(userId: MaybeRef<number>) {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: userGrantsKey(id.value) })
       void qc.invalidateQueries({ queryKey: ['me', 'permissions'] })
+      void qc.invalidateQueries({ queryKey: ['vault', 'capabilities'] })
     },
   })
 }
@@ -45,6 +46,7 @@ export function useDeleteGrant(userId: MaybeRef<number>) {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: userGrantsKey(id.value) })
       void qc.invalidateQueries({ queryKey: ['me', 'permissions'] })
+      void qc.invalidateQueries({ queryKey: ['vault', 'capabilities'] })
     },
   })
 }

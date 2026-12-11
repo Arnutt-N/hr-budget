@@ -63,7 +63,7 @@ final class RoleServiceTest extends RbacSqliteTestCase
         Database::insert('role_permissions', ['role_id' => $delegatedRoleId, 'permission_id' => $budgetViewPid]);
 
         $actor = $this->makeUser('editor');
-        $this->grant($actor['id'], 'role_mgr', 'organization', $org);
+        $this->grant($actor['id'], 'role_mgr', 'all', null);
 
         $service = new RoleService();
 

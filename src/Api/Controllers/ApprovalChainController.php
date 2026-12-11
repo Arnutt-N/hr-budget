@@ -65,8 +65,9 @@ final class ApprovalChainController
     private function act(string $id, string $decision): void
     {
         $user = AuthMiddleware::require();
-        if (!$this->resolver->can($user, 'request.approve')) {
-            ApiResponse::forbidden('ไม่มีสิทธิ์อนุมัติ');
+        $requiredPerm = $decision === 'reject' ? 'request.reject' : 'request.approve';
+        if (!$this->resolver->can($user, $requiredPerm)) {
+            ApiResponse::forbidden($decision === 'reject' ? 'ไม่มีสิทธิ์ปฏิเสธคำขอ' : 'ไม่มีสิทธิ์อนุมัติ');
             return;
         }
         try {

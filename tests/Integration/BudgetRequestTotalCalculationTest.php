@@ -37,6 +37,7 @@ class BudgetRequestTotalCalculationTest extends TestCase
         $requestId = $this->service->create(
             $userId,
             new CreateBudgetRequestDto('Test Request', 2568, null, $dtos),
+            'admin',
         );
         $this->assertNotNull($requestId, 'service create() failed');
 
@@ -67,7 +68,7 @@ class BudgetRequestTotalCalculationTest extends TestCase
 
         $ok = $this->service->update(
             (int) $user['id'],
-            'viewer',
+            'admin',
             $requestId,
             new UpdateBudgetRequestDto(items: [new BudgetRequestItemDto('Item 2', '3', '200')]),
         );
@@ -88,7 +89,7 @@ class BudgetRequestTotalCalculationTest extends TestCase
 
         $ok = $this->service->update(
             (int) $user['id'],
-            'viewer',
+            'admin',
             $requestId,
             new UpdateBudgetRequestDto(items: []),
         );

@@ -14,7 +14,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import GroupedBarChart from '@/components/GroupedBarChart.vue'
-import { numberFormats } from '@/lib/chart'
+import { numberFormats } from '@/lib/format'
 import { useSelectedFiscalYear, useFiscalYearOptions } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
 import {

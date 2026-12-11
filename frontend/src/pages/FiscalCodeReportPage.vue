@@ -7,7 +7,7 @@ import ListEmptyState from '@/components/ListEmptyState.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import { useFiscalCodeReportYears, useFiscalCodeReports } from '@/queries/fiscalCodeReports'
-import { numberFormats } from '@/lib/chart'
+import { numberFormats } from '@/lib/format'
 
 const yearsQuery = useFiscalCodeReportYears()
 const selectedYear = ref<number | undefined>(undefined)

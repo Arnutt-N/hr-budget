@@ -30,17 +30,18 @@ export function approvalActionLabel(action: string): string {
 }
 
 /**
- * Whether the viewer may act on the chain right now: holds request.approve and
+ * Whether the viewer may perform the requested action on the chain:
  * the request is pending + sitting on a level. The backend still enforces the
  * per-level role + scope — this only governs button visibility.
  */
 export function canActOnChain(
   permissions: string[],
   status: { request_status: string | null; current_level: number | null } | null,
+  permission: 'request.approve' | 'request.reject',
 ): boolean {
   if (!status) return false
   return (
-    permissions.includes('request.approve') &&
+    permissions.includes(permission) &&
     status.request_status === 'pending' &&
     status.current_level !== null
   )

@@ -20,6 +20,13 @@ class ApprovalChainServiceTest extends ApprovalSqliteTestCase
     {
         parent::setUp();
         $this->service = new ApprovalChainService();
+        $role = Database::queryOne("SELECT id FROM roles WHERE code = 'approver_division'");
+        $perm = Database::queryOne("SELECT id FROM permissions WHERE code = 'request.reject'");
+        if ($role !== null && $perm !== null) {
+            $this->pdo->exec(
+                "INSERT OR IGNORE INTO role_permissions (role_id, permission_id) VALUES ({$role['id']}, {$perm['id']})"
+            );
+        }
     }
 
     /** Approver of a given level over an org. */

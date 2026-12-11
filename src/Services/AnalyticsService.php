@@ -72,7 +72,9 @@ final class AnalyticsService
     {
         $scope = $this->trackingsScope($user);
         $orgIds = AccessScopeResolver::orgIdsFromFilter($scope['filter']);
-        $useSnapshots = $this->snapshotService->shouldUseSnapshots($fiscalYear, $orgIds, $source);
+        $useSnapshots = $dimension === 'year'
+            ? false
+            : $this->snapshotService->shouldUseSnapshots($fiscalYear, $orgIds, $source);
 
         $rows = match ($dimension) {
             'quarter' => $this->quarterRows($fiscalYear, $scope['filter'], $orgIds, $useSnapshots),
@@ -80,12 +82,30 @@ final class AnalyticsService
             default   => $this->yearRows($scope['filter'], $orgIds, $source),
         };
 
+        if ($dimension === 'year') {
+            $sources = array_unique(array_filter(array_map(
+                static fn (array $r): ?string => isset($r['data_source']) ? (string) $r['data_source'] : null,
+                $rows
+            )));
+            $dataSource = count($sources) > 1 ? 'mixed' : ($sources[0] ?? 'tracking');
+            $asOfDate = null;
+            foreach ($rows as $r) {
+                $d = isset($r['as_of_date']) ? (string) $r['as_of_date'] : '';
+                if ($d !== '' && ($asOfDate === null || $d > $asOfDate)) {
+                    $asOfDate = $d;
+                }
+            }
+        } else {
+            $dataSource = $useSnapshots ? 'snapshot' : 'tracking';
+            $asOfDate = $useSnapshots ? $this->snapshotRepo->latestDate($fiscalYear, $orgIds) : null;
+        }
+
         return [
             'dimension' => $dimension,
             'scope' => $scope['label'],
             'rows' => $rows,
-            'data_source' => $useSnapshots ? 'snapshot' : 'tracking',
-            'as_of_date' => $useSnapshots ? $this->snapshotRepo->latestDate($fiscalYear, $orgIds) : null,
+            'data_source' => $dataSource,
+            'as_of_date' => $asOfDate,
         ];
     }
 

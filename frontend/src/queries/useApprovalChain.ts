@@ -44,9 +44,10 @@ export function useApprovalStatus(requestId: MaybeRef<number>) {
  * refreshes because acting dispatches notifications server-side.
  */
 function invalidateRequest(qc: ReturnType<typeof useQueryClient>, id: number): void {
-  qc.invalidateQueries({ queryKey: statusKey(id) })
-  qc.invalidateQueries({ queryKey: ['budget-requests'] })
-  qc.invalidateQueries({ queryKey: ['notifications'] })
+  void qc.invalidateQueries({ queryKey: statusKey(id) })
+  void qc.invalidateQueries({ queryKey: ['budget-requests'] })
+  void qc.invalidateQueries({ queryKey: ['notifications'] })
+  void qc.invalidateQueries({ queryKey: ['analytics'] })
 }
 
 export function useApproveStep(requestId: MaybeRef<number>) {

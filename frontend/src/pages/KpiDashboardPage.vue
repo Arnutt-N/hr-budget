@@ -15,7 +15,7 @@ import KpiActualEntryModal from '@/components/KpiActualEntryModal.vue'
 import { useSelectedFiscalYear, useFiscalYearOptions } from '@/queries/useFiscalYears'
 import { useKpiDashboard } from '@/queries/useKpi'
 import { useMyPermissions } from '@/queries/usePermissions'
-import { numberFormats } from '@/lib/chart'
+import { numberFormats } from '@/lib/format'
 import type { KpiDashboardRow, KpiLevel, KpiStatus } from '@/types/kpi'
 
 const { selected: selectedYear } = useSelectedFiscalYear()

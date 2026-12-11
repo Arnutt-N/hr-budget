@@ -28,7 +28,13 @@ const validCount = computed(() => {
 })
 const invalidCount = computed(() => rows.value.length - validCount.value)
 const canConfirm = computed(
-  () => rows.value.length > 0 && errors.value.length === 0 && dryRun.value !== null && saved.value === null && !busy.value,
+  () =>
+    rows.value.length > 0 &&
+    errors.value.length === 0 &&
+    requestError.value === '' &&
+    dryRun.value !== null &&
+    saved.value === null &&
+    !busy.value,
 )
 
 function resetState(): void {
@@ -197,13 +203,15 @@ async function runDryRun(): Promise<void> {
       errors.value = normalizeErrors(res.data.errors)
     } else {
       errors.value = normalizeErrors(res.details)
-      dryRun.value = {
-        valid_count: validCount.value,
-        errors: errors.value,
-        inserted: 0,
-        updated: 0,
-        dry_run: true,
-      }
+      dryRun.value = errors.value.length > 0
+        ? {
+            valid_count: validCount.value,
+            errors: errors.value,
+            inserted: 0,
+            updated: 0,
+            dry_run: true,
+          }
+        : null
       requestError.value = res.error ?? 'ตรวจสอบข้อมูลไม่สำเร็จ'
     }
   } catch (e) {

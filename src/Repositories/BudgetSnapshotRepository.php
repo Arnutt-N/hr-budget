@@ -94,7 +94,7 @@ class BudgetSnapshotRepository
 
         return ' AND organization_id IS NOT NULL'
             . ' AND plan_id IS NULL AND project_id IS NULL AND activity_id IS NULL'
-            . ' AND expense_type_id IS NULL AND expense_item_id IS NULL';
+            . ' AND expense_type_id IS NULL AND expense_item_id IS NULL AND allocation_id IS NULL';
     }
 
     public function latestDate(
@@ -169,9 +169,9 @@ class BudgetSnapshotRepository
         // a dim-bearing row that shares the org's latest date (insertable today
         // because the DTO accepts dims on any scope) is summed into the headline.
         $dimensionlessSql = ' AND plan_id IS NULL AND project_id IS NULL AND activity_id IS NULL'
-            . ' AND expense_type_id IS NULL AND expense_item_id IS NULL';
+            . ' AND expense_type_id IS NULL AND expense_item_id IS NULL AND allocation_id IS NULL';
         $outerDimensionlessSql = ' AND s.plan_id IS NULL AND s.project_id IS NULL AND s.activity_id IS NULL'
-            . ' AND s.expense_type_id IS NULL AND s.expense_item_id IS NULL';
+            . ' AND s.expense_type_id IS NULL AND s.expense_item_id IS NULL AND s.allocation_id IS NULL';
         $params = array_merge(
             [$fiscalYear, $asOfDate, $asOfDate],
             $scopeParams,
@@ -287,7 +287,15 @@ class BudgetSnapshotRepository
                     continue;
                 }
                 foreach (self::AMOUNT_COLUMNS as $column) {
-                    $series[$month][$column] += (float) ($latest[$column] ?? 0);
+                    $val = $latest[$column] ?? 0;
+                    $numStr = is_numeric((string) $val) && stripos((string) $val, 'e') === false
+                        ? (string) $val
+                        : number_format((float) $val, 2, '.', '');
+                    $series[$month][$column] = (float) bcadd(
+                        number_format((float) $series[$month][$column], 2, '.', ''),
+                        $numStr,
+                        2
+                    );
                 }
                 $series[$month]['as_of_date'] = max($series[$month]['as_of_date'], (string) $latest['snapshot_date']);
             }
@@ -331,6 +339,19 @@ class BudgetSnapshotRepository
         return Database::query($sql, $params);
     }
 
+    /** @param array<string,mixed> $row */
+    public static function activityReadGrainKey(array $row): string
+    {
+        return implode('|', [
+            $row['organization_id'] ?? -1,
+            $row['plan_id'] ?? -1,
+            $row['activity_id'] === null ? ($row['project_id'] ?? -1) : -1,
+            $row['activity_id'] ?? -1,
+            $row['expense_type_id'] ?? -1,
+            $row['expense_item_id'] ?? -1,
+        ]);
+    }
+
     /**
      * Latest activity/expense-item snapshot per grain (activity_item scope).
      *
@@ -345,19 +366,7 @@ class BudgetSnapshotRepository
     ): array {
         $latest = [];
         foreach ($this->activityRows($fiscalYear, $orgId, $scopeFilter, $asOfDate) as $row) {
-            // The grouping dims are the read grain; allocation_id is not part
-            // of an activity_item breakdown. project_id joins the grain only
-            // when there is no activity to carry the catalog link: a row whose
-            // activity moved project mid-year must stay ONE grain, or the old
-            // and new rows are summed as if they were two activities.
-            $grain = implode('|', [
-                $row['organization_id'] ?? -1,
-                $row['plan_id'] ?? -1,
-                $row['activity_id'] === null ? ($row['project_id'] ?? -1) : -1,
-                $row['activity_id'] ?? -1,
-                $row['expense_type_id'] ?? -1,
-                $row['expense_item_id'] ?? -1,
-            ]);
+            $grain = self::activityReadGrainKey($row);
             if (!isset($latest[$grain]) || (string) $row['snapshot_date'] > (string) $latest[$grain]['snapshot_date']) {
                 $latest[$grain] = $row;
             }

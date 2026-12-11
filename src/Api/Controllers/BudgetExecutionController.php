@@ -90,7 +90,7 @@ final class BudgetExecutionController
                 ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงข้อมูลหน่วยงานนี้', $exit);
                 return;
             }
-            $this->streamXlsx($rows, $fiscalYear);
+            $this->streamXlsx($rows, $fiscalYear, $exit);
         } catch (\Throwable $e) {
             error_log("[BudgetExecutionController::export] {$e->getMessage()}");
             ApiResponse::error('สร้างไฟล์ส่งออกไม่สำเร็จ', 500, null, $exit);
@@ -103,7 +103,7 @@ final class BudgetExecutionController
      *
      * @param array<int,array<string,mixed>> $rows
      */
-    private function streamXlsx(array $rows, int $fiscalYear): void
+    private function streamXlsx(array $rows, int $fiscalYear, bool $exit = true): void
     {
         $spreadsheet = $this->buildSpreadsheet($rows, $fiscalYear);
         $filename = sprintf('budget_execution_%d.xlsx', $fiscalYear);
@@ -111,10 +111,12 @@ final class BudgetExecutionController
             header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
             header('Content-Disposition: attachment; filename="' . $filename . '"');
             header('X-Content-Type-Options: nosniff');
-            header('Cache-Control: max-age=0');
+            header('Cache-Control: no-store, private');
         }
         (new Xlsx($spreadsheet))->save('php://output');
-        exit;
+        if ($exit) {
+            exit;
+        }
     }
 
     /** @param array<int,array<string,mixed>> $rows */

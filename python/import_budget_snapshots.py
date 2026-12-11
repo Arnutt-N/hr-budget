@@ -44,7 +44,7 @@ TITLE_RE = re.compile(r"รายละเอียดงบประมาณ�
 TOTAL_RE = re.compile(r"^รวมงบประมาณทั้งสิ้น")
 # The month token carries Thai vowels/tone marks (มี.ค., เม.ย., มิ.ย.) that a
 # ก-ฮ class misses, so match any non-space, non-digit run instead.
-DATE_RE = re.compile(r"วันที่\s*(\d{1,2})\s*([^\s\d]+?)\s*(\d{2})")
+DATE_RE = re.compile(r"วันที่\s*(\d{1,2})\s*([^\s\d]+?)\s*(\d{4}|\d{2})(?!\d)")
 
 TH_MONTH = {
     "ม.ค.": 1, "ก.พ.": 2, "มี.ค.": 3, "เม.ย.": 4, "พ.ค.": 5, "มิ.ย.": 6,
@@ -119,8 +119,13 @@ def parse_date(filename):
     mon = TH_MONTH.get(m.group(2).strip())
     if not mon:
         return None
-    be_year = 2500 + int(m.group(3))
+    yr_raw = int(m.group(3))
+    be_year = yr_raw if yr_raw >= 2400 else 2500 + yr_raw
     ce_year = be_year - 543
+    try:
+        datetime.date(ce_year, mon, day)
+    except ValueError:
+        return None
     fy = be_year + 1 if mon >= 10 else be_year
     return f"{ce_year:04d}-{mon:02d}-{day:02d}", fy
 
@@ -194,7 +199,7 @@ def parse_total_line(line):
     disbursed = _pos(net_index + 1)
     pending = _pos(net_index + 2)
     po = _pos(net_index + 3)
-    total_used_tok = _num(toks[net_index + 4])
+    total_used_tok = _pos(net_index + 4)
     if disbursed is None or pending is None or po is None or total_used_tok is None:
         return None
     if abs((disbursed + pending + po) - total_used_tok) > CHECK_TOLERANCE:
@@ -295,13 +300,14 @@ def write_sql(agg):
     net_budget is a parse-time invariant, not a column: the shipped schema
     (database/hr_budget_only.sql, migration 019's table) has no net_budget
     column, so writing it would fail on every dump-based database."""
-    with open(OUT_SQL, "w", encoding="utf-8") as fh:
+    tmp_path = OUT_SQL + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as fh:
         fh.write("SET NAMES utf8mb4;\nSTART TRANSACTION;\n")
         for (code, fy, snap_date), t in sorted(agg.items()):
             month = int(snap_date[5:7])
             grain = (
                 f"CONCAT_WS('|', {fy}, 'org_total', "
-                f"(SELECT id FROM organizations WHERE code='{code}'), '{snap_date}', "
+                f"id, '{snap_date}', "
                 "-1, -1, -1, -1, -1, -1)"
             )
             fh.write(
@@ -322,6 +328,7 @@ def write_sql(agg):
                 "source='pdf_import';\n"
             )
         fh.write("COMMIT;\n")
+    os.replace(tmp_path, OUT_SQL)
 
 
 def load_org_ids(path):
@@ -331,10 +338,15 @@ def load_org_ids(path):
         raise ValueError("ไฟล์ --org-ids ต้องเป็น JSON object แบบ {\"CODE\": id}")
     org_ids = {}
     for code, value in raw.items():
+        if isinstance(value, bool):
+            raise ValueError(f"รหัสหน่วยงานของ {code} ต้องเป็นตัวเลขจำนวนเต็มบวก")
         try:
-            org_ids[str(code)] = int(value)
+            org_id = int(value)
         except (TypeError, ValueError):
             raise ValueError(f"รหัสหน่วยงานของ {code} ต้องเป็นตัวเลข") from None
+        if org_id <= 0:
+            raise ValueError(f"รหัสหน่วยงานของ {code} ต้องมากกว่า 0")
+        org_ids[str(code)] = org_id
     return org_ids
 
 
@@ -363,9 +375,11 @@ def write_json(agg, path, org_ids):
             "net_budget": f"{t['net_budget']:.2f}",
         })
 
-    with open(path, "w", encoding="utf-8") as fh:
+    tmp_path = f"{path}.tmp"
+    with open(tmp_path, "w", encoding="utf-8") as fh:
         json.dump({"rows": rows}, fh, ensure_ascii=False, indent=2)
         fh.write("\n")
+    os.replace(tmp_path, path)
     return len(rows)
 
 
@@ -395,6 +409,11 @@ def main(argv=None):
     parser.add_argument("--output-json", metavar="PATH", help="write importer JSON rows")
     parser.add_argument("--org-ids", metavar="FILE", help="JSON object mapping organization code -> id")
     parser.add_argument("--check", action="store_true", help="verify the 30 ก.ย. 68 OPS-HR figures")
+    parser.add_argument(
+        "--allow-unmatched",
+        action="store_true",
+        help="allow unmatched PDF organization names without failing",
+    )
     parser.add_argument(
         "--scope",
         choices=("org_total", "activity_item"),
@@ -443,15 +462,16 @@ def main(argv=None):
 
     agg, unmatched = aggregate(results)
 
+    if unmatched and not args.allow_unmatched:
+        print("UNMATCHED units:")
+        for u, c in sorted(unmatched.items(), key=lambda x: -x[1]):
+            print(f"  [{c}] {u}")
+        print("Aborting: no output written (pass --allow-unmatched to override).", flush=True)
+        return 2
+
     if args.check and not run_check(agg):
         print("Aborting: no output written (--check failed).", flush=True)
         return 1
-
-    write_sql(agg)
-    print(
-        f"\nPDFs: {len(pdfs)} | org-date snapshots: {len(agg)} | SQL -> {OUT_SQL}",
-        flush=True,
-    )
 
     if args.output_json:
         try:
@@ -460,6 +480,12 @@ def main(argv=None):
             print(f"--output-json error: {e}", flush=True)
             return 2
         print(f"JSON: {count} rows -> {args.output_json}", flush=True)
+
+    write_sql(agg)
+    print(
+        f"\nPDFs: {len(pdfs)} | org-date snapshots: {len(agg)} | SQL -> {OUT_SQL}",
+        flush=True,
+    )
 
     if unmatched:
         print("UNMATCHED units:")

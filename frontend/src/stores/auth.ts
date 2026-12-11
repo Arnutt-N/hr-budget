@@ -94,6 +94,8 @@ export const useAuthStore = defineStore('auth', () => {
     // Drop every cached query (notifications, requests, permissions, ...) so
     // the next login on this tab can never render the previous user's data.
     queryClient.clear()
+    const { useDisbursementWizard } = await import('@/stores/disbursementWizard')
+    useDisbursementWizard().reset()
   }
 
   return { user, initialized, isAuthenticated, bootstrap, login, logout }
