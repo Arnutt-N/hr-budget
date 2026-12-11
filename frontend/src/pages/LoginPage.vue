@@ -14,8 +14,14 @@ import { useAuthStore } from '@/stores/auth'
 import { fetchThaidStatus, fetchThaidFlash, thaidLoginUrl } from '@/api/auth'
 
 // "จดจำฉัน" remembers the email only — the session token stays in the
-// httpOnly cookie and is never readable from JS.
+// httpOnly cookie and is never readable from JS. The password field stays
+// empty here: browsers autofill it from their own password manager once the
+// form actually submits as a credential form (see the autocomplete/pt note
+// on the inputs below).
 const REMEMBER_EMAIL_KEY = 'hr_budget.login.email'
+
+const emailPt = { root: { autocomplete: 'email' } }
+const passwordPt = { root: { autocomplete: 'current-password' } }
 
 const router = useRouter()
 const route = useRoute()
@@ -113,16 +119,18 @@ const onSubmit = handleSubmit(async (values) => {
         <form class="space-y-5" @submit.prevent="onSubmit">
           <FormField id="login-email" label="อีเมล" :error="errors.email">
             <div class="relative">
+              <!-- PrimeVue InputText forwards only pt root attrs to the inner
+                   <input>; id/autocomplete on the component never reach it, so
+                   the label `for` and browser autofill were both dead. -->
               <Mail
                 class="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-dark-muted"
                 aria-hidden="true"
               />
               <InputText
-                id="login-email"
+                :pt="emailPt"
                 v-model.trim="email"
                 type="email"
                 name="email"
-                autocomplete="email"
                 placeholder="กรุณากรอกอีเมลของคุณ"
                 :invalid="!!errors.email"
                 :aria-describedby="errors.email ? 'login-email-error' : undefined"
@@ -139,11 +147,10 @@ const onSubmit = handleSubmit(async (values) => {
                 aria-hidden="true"
               />
               <InputText
-                id="login-password"
+                :pt="passwordPt"
                 v-model="password"
                 :type="showPassword ? 'text' : 'password'"
                 name="password"
-                autocomplete="current-password"
                 placeholder="กรุณากรอกรหัสผ่านของคุณ"
                 :invalid="!!errors.password"
                 :aria-describedby="errors.password ? 'login-password-error' : undefined"
