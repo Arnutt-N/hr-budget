@@ -72,9 +72,9 @@ class AllowanceRateRepository
         $result = Database::query(
             "SELECT COUNT(*) AS total FROM allowance_rates
              WHERE derives_from_type_id = ? AND deleted_at IS NULL AND id <> ?
-               AND (level_code IS NULL OR level_code = ?)
-               AND (line_code IS NULL OR line_code = ?)",
-            [$allowanceTypeId, $excludeRateId, $levelCode, $lineCode]
+               AND (? IS NULL OR level_code IS NULL OR level_code = ?)
+               AND (? IS NULL OR line_code IS NULL OR line_code = ?)",
+            [$allowanceTypeId, $excludeRateId, $levelCode, $levelCode, $lineCode, $lineCode]
         );
         return (int) ($result[0]['total'] ?? 0);
     }

@@ -332,21 +332,6 @@ function sqlChecksum(string $sql): string
     return hash('sha256', canonicalSql($sql));
 }
 
-[$code, $historyOut, $err] = runMysql($mysql, [...$connect, '-N', '-B', '-e',
-    'SELECT filename, COALESCE(checksum, \'\') FROM schema_migrations'], $dbPass);
-if ($code !== 0) {
-    fwrite(STDERR, "Error: cannot read migration history\n" . trim($err) . "\n");
-    exit(1);
-}
-$applied = [];
-foreach (explode("\n", trim($historyOut)) as $line) {
-    if ($line === '') {
-        continue;
-    }
-    $parts = explode("\t", $line, 2);
-    $applied[$parts[0]] = $parts[1] ?? '';
-}
-
 foreach ($entries as $migration) {
     $file = $dir . '/' . $migration;
     if (!is_file($file)) {
@@ -354,10 +339,17 @@ foreach ($entries as $migration) {
         exit(1);
     }
 
-    if (array_key_exists($migration, $applied)) {
+    [$code, $out] = runMysql($mysql, [...$connect, '-N', '-B', '-e',
+        "SELECT COUNT(*), COALESCE(MAX(checksum), '') FROM schema_migrations WHERE filename = '" . $migration . "'"], $dbPass);
+    if ($code !== 0) {
+        fwrite(STDERR, "Error: cannot read migration history\n");
+        exit(1);
+    }
+    $history = explode("\t", trim($out));
+    if ((int) ($history[0] ?? '0') !== 0) {
         $sql = (string) file_get_contents($file);
         $checksum = sqlChecksum($sql);
-        $stored = $applied[$migration];
+        $stored = $history[1] ?? '';
         if ($stored !== '' && $stored !== $checksum) {
             // Ledgers written before M4 hashed raw bytes. Accept the raw-byte
             // hash only when it is exactly this SQL's LF or CRLF form, so a
@@ -381,16 +373,12 @@ foreach ($entries as $migration) {
         exit(1);
     }
     $checksum = sqlChecksum($sql);
+    $sql .= "\nINSERT INTO schema_migrations (filename, checksum) VALUES ('" . $migration
+        . "', '" . $checksum . "');\n";
     [$code, , $err] = runMysql($mysql, $connect, $dbPass, $sql);
     if ($code !== 0) {
         fwrite(STDERR, "FAILED\n" . trim($err) . "\n");
         fwrite(STDERR, "Migration stopped at {$migration}; earlier migrations remain applied.\n");
-        exit(1);
-    }
-    $ledgerSql = "INSERT INTO schema_migrations (filename, checksum) VALUES ('" . $migration . "', '" . $checksum . "');";
-    [$code, , $err] = runMysql($mysql, [...$connect, '-e', $ledgerSql], $dbPass);
-    if ($code !== 0) {
-        fwrite(STDERR, "FAILED recording ledger\n" . trim($err) . "\n");
         exit(1);
     }
     fwrite(STDOUT, "SUCCESS\n");

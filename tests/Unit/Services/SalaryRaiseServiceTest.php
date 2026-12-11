@@ -30,7 +30,8 @@ class SalaryRaiseServiceTest extends TestCase
         $this->pdo->exec("
             CREATE TABLE organizations (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name_th TEXT NOT NULL
+                name_th TEXT NOT NULL,
+                is_active INTEGER NOT NULL DEFAULT 1
             )
         ");
         $this->pdo->exec("INSERT INTO organizations (name_th) VALUES ('กอง ก'), ('กอง ข'), ('กอง ค')");

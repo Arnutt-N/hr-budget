@@ -134,6 +134,7 @@ class FileScopeTest extends RbacSqliteTestCase
     {
         $org = $this->makeOrg(null, 0);
         $owner = $this->makeUser('viewer');
+        $this->grant($owner['id'], 'org_admin', 'organization', $org);
         $req = $this->makeReq($org, $owner['id']);
         $f = $this->makeFile($req);
 
@@ -174,6 +175,7 @@ class FileScopeTest extends RbacSqliteTestCase
     {
         $org = $this->makeOrg(null, 0);
         $owner = $this->makeUser('viewer');
+        $this->grant($owner['id'], 'org_admin', 'organization', $org);
         $req = $this->makeReq($org, $owner['id']);
         $f = $this->makeFile($req);
 
@@ -185,6 +187,7 @@ class FileScopeTest extends RbacSqliteTestCase
     {
         $org = $this->makeOrg(null, 0);
         $owner = $this->makeUser('viewer');
+        $this->grant($owner['id'], 'org_admin', 'organization', $org);
         $req = $this->makeReq($org, $owner['id']);
         $f = $this->makeFile($req);
         Database::update('budget_requests', ['request_status' => 'approved'], 'id = ?', [$req]);
@@ -198,6 +201,7 @@ class FileScopeTest extends RbacSqliteTestCase
     {
         $org = $this->makeOrg(null, 0);
         $owner = $this->makeUser('viewer');
+        $this->grant($owner['id'], 'org_admin', 'organization', $org);
         $req = $this->makeReq($org, $owner['id']);
         $f = $this->makeFile($req);
         Database::update('budget_requests', ['request_status' => 'approved'], 'id = ?', [$req]);

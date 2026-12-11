@@ -118,7 +118,7 @@ final class SalaryRaiseService
                 "INSERT INTO salary_raise_progress (round_id, organization_id, status, is_active)
                  SELECT ?, o.id, 'pending', 1
                  FROM organizations o
-                 WHERE NOT EXISTS (
+                 WHERE o.is_active = 1 AND NOT EXISTS (
                      SELECT 1 FROM salary_raise_progress p
                      WHERE p.round_id = ? AND p.organization_id = o.id AND p.deleted_at IS NULL
                  )"

@@ -110,7 +110,7 @@ final class PlanVsActualController
      *
      * @param array<int,array<string,mixed>> $rows
      */
-    private function streamXlsx(array $rows, int $fiscalYear): void
+    private function streamXlsx(array $rows, int $fiscalYear, bool $exit = true): void
     {
         $spreadsheet = $this->buildSpreadsheet($rows, $fiscalYear);
         $filename = sprintf('plan_vs_actual_%d.xlsx', $fiscalYear);
@@ -118,10 +118,12 @@ final class PlanVsActualController
             header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
             header('Content-Disposition: attachment; filename="' . $filename . '"');
             header('X-Content-Type-Options: nosniff');
-            header('Cache-Control: max-age=0');
+            header('Cache-Control: no-store, private');
         }
         (new Xlsx($spreadsheet))->save('php://output');
-        exit;
+        if ($exit) {
+            exit;
+        }
     }
 
     /** @param array<int,array<string,mixed>> $rows */

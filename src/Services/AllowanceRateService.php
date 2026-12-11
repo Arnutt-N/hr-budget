@@ -156,20 +156,26 @@ final class AllowanceRateService
             if ($excludeRateId !== null && (int) $row['id'] === $excludeRateId) {
                 continue;
             }
-            $edges[(int) $row['allowance_type_id']] = (int) $row['derives_from_type_id'];
+            $edges[(int) $row['allowance_type_id']][] = (int) $row['derives_from_type_id'];
         }
-        // เส้นขอบใหม่ที่กำลังจะเพิ่ม
-        $edges[$childTypeId] = $parentTypeId;
+        $edges[$childTypeId][] = $parentTypeId;
 
-        $current = $parentTypeId;
-        $depth = 0;
-        while (isset($edges[$current])) {
-            $current = $edges[$current];
+        $visited = [];
+        $stack = [[$parentTypeId, 0]];
+        while ($stack !== []) {
+            [$current, $depth] = array_pop($stack);
             if ($current === $childTypeId) {
                 return true;
             }
-            if (++$depth > self::MAX_DERIVE_DEPTH) {
-                return true; // ลึกเกินไป = มีวงจรอยู่แล้วในกราฟ
+            if ($depth > self::MAX_DERIVE_DEPTH) {
+                return true;
+            }
+            if (isset($visited[$current])) {
+                continue;
+            }
+            $visited[$current] = true;
+            foreach ($edges[$current] ?? [] as $next) {
+                $stack[] = [$next, $depth + 1];
             }
         }
 

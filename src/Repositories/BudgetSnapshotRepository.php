@@ -169,9 +169,9 @@ class BudgetSnapshotRepository
         // a dim-bearing row that shares the org's latest date (insertable today
         // because the DTO accepts dims on any scope) is summed into the headline.
         $dimensionlessSql = ' AND plan_id IS NULL AND project_id IS NULL AND activity_id IS NULL'
-            . ' AND expense_type_id IS NULL AND expense_item_id IS NULL';
+            . ' AND expense_type_id IS NULL AND expense_item_id IS NULL AND allocation_id IS NULL';
         $outerDimensionlessSql = ' AND s.plan_id IS NULL AND s.project_id IS NULL AND s.activity_id IS NULL'
-            . ' AND s.expense_type_id IS NULL AND s.expense_item_id IS NULL';
+            . ' AND s.expense_type_id IS NULL AND s.expense_item_id IS NULL AND s.allocation_id IS NULL';
         $params = array_merge(
             [$fiscalYear, $asOfDate, $asOfDate],
             $scopeParams,
