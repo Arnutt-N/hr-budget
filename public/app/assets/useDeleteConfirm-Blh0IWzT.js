@@ -1,1 +1,0 @@
-import{h as t}from"./index-CcCYKdzX.js";function c(){const e=t();return function(r){e.require({header:"ยืนยันการลบ",acceptLabel:"ลบ",rejectLabel:"ยกเลิก",acceptClass:"p-button-danger",...r})}}export{c as u};
