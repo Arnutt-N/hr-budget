@@ -51,7 +51,7 @@ class SalaryRaiseProgressRepository
 
     public function countOrganizations(): int
     {
-        $result = Database::query("SELECT COUNT(*) AS total FROM organizations");
+        $result = Database::query("SELECT COUNT(*) AS total FROM organizations WHERE is_active = 1");
         return (int) ($result[0]['total'] ?? 0);
     }
 }

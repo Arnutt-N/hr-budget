@@ -29,7 +29,7 @@ final class FiscalCodeReportServiceTest extends TestCase
              );
              CREATE TABLE plans (id INTEGER PRIMARY KEY, fiscal_year INTEGER,
                 activity_code TEXT, name_th TEXT, deleted_at TEXT);
-             CREATE TABLE divisions (id INTEGER PRIMARY KEY, code TEXT, name_th TEXT);
+             CREATE TABLE divisions (id INTEGER PRIMARY KEY, code TEXT, name_th TEXT, is_active INTEGER DEFAULT 1);
              CREATE TABLE budget_line_items (id INTEGER PRIMARY KEY, fiscal_year INTEGER,
                 expense_type_id INTEGER, allocated_pba REAL, deleted_at TEXT,
                 ministry_id INTEGER, department_id INTEGER, division_id INTEGER, section_id INTEGER);

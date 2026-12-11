@@ -97,7 +97,7 @@ final class PlanVsActualController
                 ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงข้อมูลหน่วยงานนี้', $exit);
                 return;
             }
-            $this->streamXlsx($report['rows'], $dto->fiscalYear);
+            $this->streamXlsx($report['rows'], $dto->fiscalYear, $exit);
         } catch (\Throwable $e) {
             error_log("[PlanVsActualController::export] {$e->getMessage()}");
             ApiResponse::error('สร้างไฟล์ส่งออกไม่สำเร็จ', 500, null, $exit);

@@ -74,7 +74,7 @@ final class FiscalCodeReportService
                     COUNT(*) AS count
                FROM budget_categories child
                LEFT JOIN budget_categories parent
-                 ON parent.fiscal_code = child.fiscal_code_parent
+                 ON parent.fiscal_code = child.fiscal_code_parent AND parent.is_active = 1
               WHERE LENGTH(child.fiscal_code) = 20
                 AND child.fiscal_code_parent <> ''
                 AND child.is_active = 1
@@ -92,7 +92,7 @@ final class FiscalCodeReportService
                     COUNT(*) AS count
                FROM budget_categories child
                LEFT JOIN divisions d
-                 ON d.code = SUBSTR(child.fiscal_code, 1, 5)
+                 ON d.code = SUBSTR(child.fiscal_code, 1, 5) AND d.is_active = 1
               WHERE LENGTH(child.fiscal_code) = 20
                 AND child.expense_cat_code IS NOT NULL
                 AND child.is_active = 1
