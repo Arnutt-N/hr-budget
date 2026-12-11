@@ -17,6 +17,22 @@ class FileScopeTest extends RbacSqliteTestCase
 {
     private FileService $service;
 
+    public function test_scoped_owner_can_delete_legacy_unassigned_attachment(): void
+    {
+        $org = $this->makeOrg(null, 0);
+        $owner = $this->makeUser();
+        $this->grant($owner['id'], 'budget_editor', 'organization', $org);
+        $requestId = Database::insert('budget_requests', ['created_by' => $owner['id'], 'org_id' => null]);
+        $this->assertTrue($this->service->delete($this->makeFile($requestId), $owner['id'], 'viewer'));
+    }
+
+    public function test_ungranted_owner_cannot_delete_legacy_unassigned_attachment(): void
+    {
+        $owner = $this->makeUser();
+        $requestId = Database::insert('budget_requests', ['created_by' => $owner['id'], 'org_id' => null]);
+        $this->assertFalse($this->service->delete($this->makeFile($requestId), $owner['id'], 'viewer'));
+    }
+
     /** @var list<string> disk files created by tests, removed in tearDown */
     private array $tempPaths = [];
 

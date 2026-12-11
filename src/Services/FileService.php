@@ -65,7 +65,7 @@ final class FileService
             }
             $allowedOrgs = $this->scopeResolver->orgIdsForPermission($user, 'request.create');
             $orgId = isset($request['org_id']) && $request['org_id'] !== null ? (int) $request['org_id'] : null;
-            if ($allowedOrgs !== null && ($orgId === null || !in_array($orgId, $allowedOrgs, true))) {
+            if ($allowedOrgs !== null && ($orgId === null ? $allowedOrgs === [] : !in_array($orgId, $allowedOrgs, true))) {
                 return ['success' => false, 'error' => 'ไม่มีสิทธิ์แนบไฟล์'];
             }
         }
@@ -200,7 +200,7 @@ final class FileService
             }
             $allowedOrgs = $this->scopeResolver->orgIdsForPermission($user, 'request.create');
             $orgId = isset($request['org_id']) && $request['org_id'] !== null ? (int) $request['org_id'] : null;
-            if ($allowedOrgs !== null && ($orgId === null || !in_array($orgId, $allowedOrgs, true))) {
+            if ($allowedOrgs !== null && ($orgId === null ? $allowedOrgs === [] : !in_array($orgId, $allowedOrgs, true))) {
                 return false;
             }
         }

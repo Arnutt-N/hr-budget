@@ -182,12 +182,16 @@ final class BudgetRequestService
         if ((int) $request['created_by'] === $userId) {
             return true;
         }
-        $scope = $this->scopeResolver->resolve(['id' => $userId, 'role' => $role]);
-        if ($scope['hasAll']) {
+        $user = ['id' => $userId, 'role' => $role];
+        if (!$this->scopeResolver->can($user, 'request.view')) {
+            return false;
+        }
+        $allowedOrgs = $this->scopeResolver->orgIdsForPermission($user, 'request.view');
+        if ($allowedOrgs === null) {
             return true;
         }
         $orgId = isset($request['org_id']) && $request['org_id'] !== null ? (int) $request['org_id'] : null;
-        return $orgId !== null && in_array($orgId, $scope['orgIds'], true);
+        return $orgId !== null && in_array($orgId, $allowedOrgs, true);
     }
 
     /**

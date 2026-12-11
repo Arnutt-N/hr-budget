@@ -28,11 +28,11 @@ class UserRepository
      * Non-admin users the actor can manage. $orgIds is the actor's user.manage
      * organization subtree, or null for an all-organization reach. A user is
      * listed only when every active grant sits inside $orgIds and no active grant
-     * carries a system role or a permission outside $actorPerms, so the list
-     * never shows a user that show/update/delete would then refuse.
+     * carries a system role or a permission outside $actorPerms. Each permission
+     * maps to its own organization reach, with null representing all organizations.
      *
      * @param array<int,int>|null $orgIds
-     * @param array<int,string> $actorPerms
+     * @param array<string,array<int,int>|null> $actorPerms
      */
     public function findManageable(?array $orgIds, int $actorId, array $actorPerms, int $limit = 100, int $offset = 0): array
     {
@@ -50,7 +50,7 @@ class UserRepository
 
     /**
      * @param array<int,int>|null $orgIds
-     * @param array<int,string> $actorPerms
+     * @param array<string,array<int,int>|null> $actorPerms
      */
     public function countManageable(?array $orgIds, int $actorId, array $actorPerms): int
     {
@@ -61,14 +61,26 @@ class UserRepository
 
     /**
      * @param array<int,int>|null $orgIds
-     * @param array<int,string> $actorPerms
+     * @param array<string,array<int,int>|null> $actorPerms
      * @return array{0:string,1:array<int,int|string>}
      */
     private function manageableWhere(?array $orgIds, int $actorId, array $actorPerms): array
     {
-        $actorPerms = array_values(array_unique($actorPerms));
-        $permPlaceholders = $actorPerms === [] ? null : implode(',', array_fill(0, count($actorPerms), '?'));
-        $outsidePerm = $permPlaceholders === null ? 'p4.code IS NOT NULL' : "p4.code NOT IN ({$permPlaceholders})";
+        $allowedPermissions = [];
+        $permissionParams = [];
+        foreach ($actorPerms as $permission => $permissionOrgs) {
+            if ($permissionOrgs === null) {
+                $allowedPermissions[] = "(p4.code = ? AND g4.scope_type IN ('all', 'organization'))";
+                $permissionParams[] = $permission;
+            } elseif ($permissionOrgs !== []) {
+                $permissionOrgs = array_values(array_unique(array_map('intval', $permissionOrgs)));
+                $placeholders = implode(',', array_fill(0, count($permissionOrgs), '?'));
+                $allowedPermissions[] = "(p4.code = ? AND g4.scope_type = 'organization' AND g4.scope_ref_id IN ({$placeholders}))";
+                $permissionParams[] = $permission;
+                array_push($permissionParams, ...$permissionOrgs);
+            }
+        }
+        $outsidePerm = $allowedPermissions === [] ? '1 = 1' : 'NOT COALESCE((' . implode(' OR ', $allowedPermissions) . '), 0)';
 
         $guards = "NOT EXISTS (
                     SELECT 1 FROM user_access_grants g3
@@ -85,8 +97,14 @@ class UserRepository
 
         if ($orgIds === null) {
             return [
-                "u.role != 'admin' AND (u.id = ? OR ({$guards}))",
-                array_merge([$actorId], $actorPerms),
+                "u.role != 'admin' AND (u.id = ? OR (
+                    NOT EXISTS (
+                        SELECT 1 FROM user_access_grants g2
+                        JOIN roles r2 ON r2.id = g2.role_id AND r2.is_active = 1
+                        WHERE g2.user_id = u.id AND g2.is_active = 1
+                          AND g2.scope_type NOT IN ('organization', 'all')
+                    ) AND {$guards}))",
+                array_merge([$actorId], $permissionParams),
             ];
         }
 
@@ -114,7 +132,7 @@ class UserRepository
                 AND {$guards}
             )
         )";
-        return [$sql, array_merge([$actorId], $orgIds, $orgIds, $actorPerms)];
+        return [$sql, array_merge([$actorId], $orgIds, $orgIds, $permissionParams)];
     }
 
     public function findById(int $id): ?array
