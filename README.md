@@ -2,49 +2,107 @@
 
 โปรเจค HR Budget - ระบบจัดการงบประมาณทรัพยากรบุคคล
 
+ระบบจัดการงบประมาณสำหรับกองทรัพยากรบุคคล: Backend เป็น PHP 8.3 custom MVC
+เปิดเฉพาะ JSON API (`/api/v1/*`) และ Frontend เป็น Vue 3 SPA
+(PrimeVue + TanStack Query, JWT-cookie auth) ที่อยู่ใต้ `frontend/` เสิร์ฟผ่าน
+bundle ที่ track ใน `public/app/`
+
 ## 📁 โครงสร้างโปรเจค
 
 ```
 hr_budget/
-├── .agents/workflows/    # AI workflows สำหรับการทำงานร่วมกับ AI
-├── archives/            # ไฟล์เก่าที่ไม่ใช้งานแล้ว
-│   ├── backup/          # สำรองไฟล์สำคัญ
-│   ├── data/            # ข้อมูลเก่า
-│   ├── test/            # ไฟล์ทดสอบเก่า
-│   └── unused/          # ไฟล์/โค้ดที่ไม่ใช้แล้ว
-├── assets/              # ไฟล์ static (รูปภาพ, ฟอนต์, ไอคอน)
-│   ├── images/          # รูปภาพ
-│   ├── fonts/           # ฟอนต์
-│   └── icons/           # ไอคอน
-├── config/              # ไฟล์ configuration
+├── frontend/            # Vue 3 SPA (Vite, PrimeVue, TanStack Query)
+├── public/app/          # SPA bundle ที่ build ไว้สำหรับ production (tracked)
+├── src/                 # PHP backend: Api/Controllers -> Services -> Repositories + Dtos
+├── routes/              # routes/web.php (API ทั้งหมด)
+├── config/              # config ของแอป (อ่านค่าจาก .env)
+├── database/
+│   ├── migrations/      # SQL migrations แบบ numbered + manifest (ถึง 113, 111 gated)
+│   └── hr_budget_only.sql  # snapshot สำหรับ import บนเครื่องใหม่/CI
+├── python/              # ETL scripts (stdlib อย่างเดียว) + unittest
+├── scripts/             # migration runners และ checkers
+├── tests/               # PHPUnit (Unit/UnitCI/Integration) และ Playwright e2e
 ├── docs/                # เอกสารโปรเจค
-├── examples/            # ตัวอย่างอ้างอิง, UI references
 ├── PRPs/                # แผนงานก่อนลงมือทำ (Pre-work Plans)
-├── project-log-md/      # บันทึกการทำงาน
-├── scripts/             # Scripts สำหรับรันงานต่างๆ
-└── src/                 # Source code หลัก
+├── project-log-md/      # บันทึกการทำงาน (git-ignored)
+├── archives/            # ไฟล์เก่าที่ไม่ใช้งานแล้ว (git-ignored)
+└── examples/            # ตัวอย่างอ้างอิง (ไฟล์สแกนรายงานจริงไม่ track ใน Git)
 ```
 
 ## 🏗️ สถาปัตยกรรม (Architecture)
 
 ตั้งแต่ Phase 6 cutover (2026-06-15) ระบบมี frontend เดียว:
 
-- **Frontend** = Vue 3 SPA ใน `frontend/` (PrimeVue + TanStack Query, auth ผ่าน JWT cookie)
+- **Frontend** = Vue 3 SPA ใน `frontend/`
   - dev: `cd frontend && npm run dev` (Vite dev server ที่ `:5174`)
   - build (CI/default): `cd frontend && npm run build` → `frontend/dist` (base `/`)
-  - build (deploy): `cd frontend && VITE_BASE=/hr_budget/public/app/ npm run build` → `public/app/` (tracked, เสิร์ฟโดย PHP)
+  - build (deploy): PowerShell ตั้ง `VITE_BASE=/hr-budget/public/app/` และ
+    `VITE_API_BASE_URL=/hr-budget/public` แล้ว `npm run build` → `public/app/`
+    (tracked, เสิร์ฟโดย PHP) ห้าม rebuild บนเซิร์ฟเวอร์ production
 - **Backend** = PHP 8.3 custom MVC เปิดเฉพาะ **`/api/v1/*`** (JSON API) + เสิร์ฟ SPA shell
   (`public/app/index.html`) ผ่าน catch-all ใน `Router::notFound()` สำหรับทุก path ที่ไม่ใช่ API
 - **Legacy web remnant** ที่เหลือ: alias ThaID login (`/thaid/login`) — SPA มีการเข้าสู่ระบบ
   ด้วย ThaID ครบแล้ว (ปุ่มเข้าสู่ระบบ + แจ้งเตือน error) เหลือ alias ไว้เป็น 302 convenience
-  สำหรับลิงก์ภายนอก; รายงานการเบิกจ่าย (`/budgets`, `/budgets/export`), document vault
-  (`/files`, `/folders`)
-- หน้าเว็บ/คอนโทรลเลอร์เดิมที่ถูกปลดระวางกู้คืนได้จาก git tag `pre-spa-cutover`
+  สำหรับลิงก์ภายนอก รายงานการเบิกจ่ายและ document vault แบบเว็บเดิมถูกปลดระวางแล้ว
+  (SPA มี parity ครบ) กู้คืนได้จาก git tag `pre-budgets-retire` / `pre-files-retire`
+- **Authorization** = RBAC ผ่าน `user_access_grants` (role + scope) โมดูลหลัก:
+  budget requests + approval chain, disbursements/trackings + snapshots,
+  KPI (multi-owner targets), quarterly plans, commitments, MTEF, strategic links,
+  fiscal-code reports, document vault และ master-data CRUD
+- **Fiscal year** ใช้ปี พ.ศ. (ตุลาคม–กันยายน) แหล่งข้อมูลรายงานสลับระหว่าง
+  snapshots แบบสะสม (YTD) กับ trackings ตามปี/scope อัตโนมัติ
 
 ## 🚀 เริ่มต้นใช้งาน
 
-<!-- เพิ่มคำแนะนำการติดตั้งและใช้งานที่นี่ -->
+ต้องการ PHP 8.3+, Composer, Node 20+ และ MySQL/MariaDB
+
+```powershell
+# 1. ติดตั้ง dependencies
+composer install
+cd frontend; npm ci; cd ..
+
+# 2. ตั้งค่า environment (root ของโปรเจค)
+Copy-Item .env.example .env   # แล้วใส่ DB_* และ JWT_SECRET (>= 32 bytes)
+
+# 3. สร้าง database แล้ว import snapshot (สำหรับเครื่องใหม่)
+mysql -e "CREATE DATABASE hr_budget CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+mysql hr_budget < database/hr_budget_only.sql
+
+# 4. รัน migrations ผ่าน manifest runner (หลัง composer install)
+$env:CONFIRM='yes'; php scripts/apply_migrations.php
+
+# 5. รัน dev servers
+#    Backend ใต้ Laragon: http://hr_budget.test/hr_budget/public/
+#    SPA dev (proxy API ไป backend): จาก frontend/
+$env:VITE_API_URL='http://hr_budget.test/hr_budget/public'; npm run dev
+```
+
+## ✅ การตรวจสอบก่อนส่งงาน (Verification)
+
+GitHub Actions ถูกปิดไว้ (`disabled_manually`) การ gate จริงรันในเครื่อง:
+
+```powershell
+composer verify                    # PHPStan + PHPUnit Unit (root)
+cd frontend; npm run verify        # vue-tsc + Vitest + build (frontend/)
+cd ..; python -m unittest discover -s python -p "test_etl_*.py"
+
+# migration-only diff: ต้องผ่าน contract gate บน disposable schema
+$env:MYSQL_BIN='C:\path\to\mysql.exe'; php scripts/check_migration_contract.php
+
+# ตรวจ SPA bundle สำหรับ deploy ก่อน push
+node scripts/check-deploy-artifact.mjs --git <full-sha>
+```
+
+pre-push hook ที่ track ใน `.githooks/pre-push` จะรันชุดเดียวกันนี้
+(เปิดใช้ด้วย `git config core.hooksPath .githooks`) และบล็อก push ตรงเข้า `main`
+
+## 📦 Deploy
+
+ดู `DEPLOY.md` สำหรับลำดับบน Plesk (production ที่ `topzlab.com/hr-budget`):
+บันทึก live SHA → pull → `composer install` → apply migrations ภายใน
+maintenance window เดียวกัน แล้ว smoke ที่
+`https://topzlab.com/hr-budget/public/app/` ห้าม rebuild SPA บนเซิร์ฟเวอร์
 
 ## 📝 License
 
-<!-- เพิ่ม license ที่นี่ -->
+โปรเจคภายในของหน่วยงาน ไม่มี license สาธารณะ
