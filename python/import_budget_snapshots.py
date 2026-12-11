@@ -25,6 +25,7 @@ No Python DB driver required (org id resolved by code in SQL; JSON mode takes an
 explicit code -> id map and refuses to guess).
 """
 import argparse
+import datetime
 import glob
 import json
 import os
