@@ -41,6 +41,17 @@ final class BudgetSnapshotServiceTest extends TestCase
         // Import validation checks the org exists before the FK would fire.
         $this->pdo->exec('CREATE TABLE organizations (id INTEGER PRIMARY KEY)');
         $this->pdo->exec('INSERT INTO organizations (id) VALUES (1), (2)');
+        // PR-03 batch manifest (migration 114 shape).
+        $this->pdo->exec(
+            "CREATE TABLE budget_snapshot_batches (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                import_batch_id TEXT NOT NULL,
+                grain_key TEXT NOT NULL,
+                imported_json TEXT NOT NULL,
+                prior_json TEXT,
+                created_at TEXT
+            )"
+        );
         // Dimension tables probed by reconcile() (migration 103 FKs).
         foreach (['plans', 'projects', 'activities', 'expense_types', 'expense_items'] as $dimensionTable) {
             $this->pdo->exec("CREATE TABLE {$dimensionTable} (id INTEGER PRIMARY KEY)");
@@ -339,5 +350,140 @@ final class BudgetSnapshotServiceTest extends TestCase
         $this->assertSame(75.0, $summary['remaining']);
         $this->assertSame('2025-09-30', $summary['as_of_date']);
         $this->assertSame(100.0, $summary['allocated']);
+    }
+
+    // --- PR-03 (R03) batch integrity ---
+
+    /** @param array<string,mixed> $overrides @return array<string,mixed> */
+    private function importRow(array $overrides = []): array
+    {
+        $row = array_merge([
+            'organization_id' => 1, 'fiscal_year' => 2568, 'snapshot_scope' => 'org_total',
+            'snapshot_date' => '2025-09-30', 'fiscal_month' => 9,
+            'plan_id' => null, 'project_id' => null, 'activity_id' => null,
+            'expense_type_id' => null, 'expense_item_id' => null,
+            'allocated_pba' => '1000.00', 'allocated_received' => '1000.00', 'transfer' => '0.00',
+            'disbursed' => '100.00', 'pending' => '0.00', 'po_commitment' => '0.00',
+            'remaining' => '900.00', 'net_budget' => '1000.00',
+        ], $overrides);
+        $row['grain_key'] = \App\Repositories\BudgetSnapshotRepository::grainKey(
+            (int) $row['fiscal_year'], (string) $row['snapshot_scope'],
+            (int) $row['organization_id'], (string) $row['snapshot_date']
+        );
+
+        return $row;
+    }
+
+    public function test_same_file_reimport_is_noop_and_hash_is_stable(): void
+    {
+        $rows = [$this->importRow(), $this->importRow(['snapshot_date' => '2024-10-31', 'fiscal_month' => 10, 'disbursed' => '10.00', 'remaining' => '990.00'])];
+
+        $first = $this->service()->import($rows, false);
+        $this->assertSame(2, $first['inserted']);
+        $this->assertFalse($first['unchanged']);
+        $this->assertSame(64, strlen($first['content_hash']));
+
+        $again = $this->service()->import($rows, false);
+        $this->assertTrue($again['unchanged']);
+        $this->assertSame(0, $again['inserted']);
+        $this->assertSame(0, $again['updated']);
+        $this->assertSame($first['content_hash'], $again['content_hash']);
+        $this->assertSame($first['content_hash'], $again['batch_id']);
+        $this->assertSame(2, (int) $this->pdo->query('SELECT COUNT(*) FROM budget_monthly_snapshots')->fetchColumn());
+    }
+
+    public function test_changed_file_hashes_differently_and_forces_preview(): void
+    {
+        $a = BudgetSnapshotService::contentHash([$this->importRow()]);
+        $b = BudgetSnapshotService::contentHash([$this->importRow(['disbursed' => '101.00', 'remaining' => '899.00'])]);
+
+        $this->assertNotSame($a, $b);
+
+        $preview = $this->service()->previewBatch([$this->importRow()]);
+        $this->assertSame($a, $preview['content_hash']);
+        $this->assertFalse($preview['unchanged']);
+    }
+
+    public function test_mid_batch_failure_leaves_no_partial_rows(): void
+    {
+        // Row 1 writes cleanly, row 2 trips a CHECK constraint mid-batch: the
+        // whole batch must roll back (single transaction), leaving zero rows.
+        // A duplicate grain would NOT prove this — the upsert's ON CONFLICT
+        // clause absorbs it as an update instead of failing.
+        $this->pdo->exec(
+            "CREATE TABLE budget_monthly_snapshots_checked (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                allocation_id INTEGER, organization_id INTEGER,
+                fiscal_year INTEGER NOT NULL,
+                snapshot_scope TEXT NOT NULL DEFAULT 'org_total',
+                snapshot_date TEXT NOT NULL, fiscal_month INTEGER,
+                plan_id INTEGER, project_id INTEGER, activity_id INTEGER,
+                expense_type_id INTEGER, expense_item_id INTEGER,
+                import_batch_id TEXT, updated_at TEXT,
+                allocated_pba REAL DEFAULT 0 CHECK (allocated_pba < 5000),
+                allocated_received REAL DEFAULT 0, transfer REAL DEFAULT 0,
+                disbursed REAL DEFAULT 0, pending REAL DEFAULT 0,
+                po_commitment REAL DEFAULT 0, remaining REAL DEFAULT 0,
+                grain_key TEXT NOT NULL UNIQUE
+            )"
+        );
+        $this->pdo->exec('ALTER TABLE budget_monthly_snapshots RENAME TO budget_monthly_snapshots_plain');
+        $this->pdo->exec('ALTER TABLE budget_monthly_snapshots_checked RENAME TO budget_monthly_snapshots');
+
+        $rows = [
+            $this->importRow(['allocated_pba' => '100.00', 'allocated_received' => '100.00', 'net_budget' => '100.00', 'remaining' => '0.00', 'disbursed' => '100.00']),
+            $this->importRow(['organization_id' => 2, 'allocated_pba' => '99999.00']),
+        ];
+
+        $threw = false;
+        try {
+            $this->service()->import($rows, false);
+        } catch (\Throwable) {
+            $threw = true;
+        }
+
+        $this->assertTrue($threw);
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM budget_monthly_snapshots')->fetchColumn());
+    }
+
+    public function test_rollback_deletes_inserted_rows_and_restores_updated(): void
+    {
+        $this->seed([
+            'organization_id' => 1, 'fiscal_year' => 2568, 'snapshot_date' => '2025-09-30',
+            'allocated_pba' => 1000, 'allocated_received' => 1000, 'disbursed' => 50, 'remaining' => 950,
+        ]);
+
+        $rows = [
+            $this->importRow(),
+            $this->importRow(['organization_id' => 2, 'disbursed' => '10.00', 'remaining' => '990.00']),
+        ];
+        $result = $this->service()->import($rows, false);
+        $this->assertSame(1, $result['inserted']);
+        $this->assertSame(1, $result['updated']);
+
+        $rolled = $this->service()->rollbackBatch($result['batch_id']);
+        $this->assertSame(1, $rolled['deleted']);
+        $this->assertSame(1, $rolled['restored']);
+        $this->assertSame(0, $rolled['skipped']);
+
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM budget_monthly_snapshots WHERE organization_id = 2')->fetchColumn());
+        $disbursed = (float) $this->pdo->query('SELECT disbursed FROM budget_monthly_snapshots WHERE organization_id = 1')->fetchColumn();
+        $this->assertSame(50.0, $disbursed);
+    }
+
+    public function test_rollback_keeps_a_row_edited_after_import(): void
+    {
+        $rows = [$this->importRow(), $this->importRow(['organization_id' => 2])];
+        $result = $this->service()->import($rows, false);
+        $this->assertSame(2, $result['inserted']);
+
+        $this->pdo->exec("UPDATE budget_monthly_snapshots SET disbursed = 999 WHERE organization_id = 2");
+
+        $rolled = $this->service()->rollbackBatch($result['batch_id']);
+        $this->assertSame(1, $rolled['deleted']);
+        $this->assertSame(1, $rolled['skipped']);
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM budget_monthly_snapshots WHERE organization_id = 1')->fetchColumn());
+        $kept = (float) $this->pdo->query('SELECT disbursed FROM budget_monthly_snapshots WHERE organization_id = 2')->fetchColumn();
+        $this->assertSame(999.0, $kept);
     }
 }

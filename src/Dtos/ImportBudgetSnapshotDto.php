@@ -29,6 +29,8 @@ final class ImportBudgetSnapshotDto
         public readonly array $rows,
         public readonly bool $dryRun = true,
         private readonly array $rawErrors = [],
+        /** PR-03: client file sha256 echoed by the dialog; preview binds to it. */
+        public readonly string $contentHash = '',
     ) {}
 
     /** @return array<string,string> field => Thai message (empty = valid) */
@@ -97,7 +99,17 @@ final class ImportBudgetSnapshotDto
             && filter_var($dryRunValue, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) === false
         );
 
-        return new self(rows: $rows, dryRun: $dryRun, rawErrors: $rawErrors);
+        $contentHashRaw = $raw['content_hash'] ?? '';
+        $contentHash = is_string($contentHashRaw)
+            ? strtolower(trim($contentHashRaw))
+            : '';
+
+        return new self(
+            rows: $rows,
+            dryRun: $dryRun,
+            rawErrors: $rawErrors,
+            contentHash: $contentHash,
+        );
     }
 
     /**

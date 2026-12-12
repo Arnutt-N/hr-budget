@@ -59,6 +59,18 @@ export interface ImportResult {
   inserted: number
   updated: number
   dry_run: boolean
+  /** PR-03: sha256 of the canonical rows; also the batch id for rollback. */
+  content_hash: string
+  batch_id: string | null
+  /** PR-03: every row already holds these exact values; re-import is a no-op. */
+  unchanged: boolean
+}
+
+export interface RollbackResult {
+  batch_id: string
+  deleted: number
+  skipped: number
+  restored: number
 }
 
 export interface ImportError {
@@ -70,4 +82,6 @@ export interface ImportError {
 export interface ImportBody {
   rows: ImportRow[]
   dry_run: boolean
+  /** PR-03: client sha256 of the file bytes, echoed back after preview. */
+  content_hash?: string
 }

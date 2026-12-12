@@ -463,6 +463,298 @@ class BudgetSnapshotRepository
     }
 
     /**
+     * PR-03: true when every candidate row already holds identical values.
+     *
+     * One read per batch: fetch the persisted row for each candidate grain and
+     * compare the amount columns with bc-scaled equality. The batch hash only
+     * labels provenance; this compare is what makes a re-import a no-op even
+     * when the row was last written by another batch with the same values.
+     *
+     * @param array<int,array<string,mixed>> $rows canonical candidate rows
+     */
+    public function batchUnchanged(array $rows, string $batchId): bool
+    {
+        if ($rows === [] || $batchId === '') {
+            return false;
+        }
+        $keys = array_map(
+            static fn (array $r): string => (string) ($r['grain_key'] ?? ''),
+            $rows
+        );
+        $placeholders = implode(',', array_fill(0, count($keys), '?'));
+        // net_budget is derived (allocated_received + transfer), never a
+        // persisted column, so it cannot diverge once the amounts match.
+        $existing = Database::query(
+            "SELECT grain_key" . $this->amountSelect()
+            . " FROM budget_monthly_snapshots WHERE grain_key IN ({$placeholders})",
+            $keys
+        );
+        $byGrain = [];
+        foreach ($existing as $row) {
+            $byGrain[(string) $row['grain_key']] = $row;
+        }
+        foreach ($rows as $row) {
+            $grain = (string) ($row['grain_key'] ?? '');
+            if (!isset($byGrain[$grain])) {
+                return false;
+            }
+            $persisted = $byGrain[$grain];
+            foreach (['allocated_pba', 'allocated_received', 'transfer', 'disbursed', 'pending', 'po_commitment', 'remaining'] as $column) {
+                if (self::scale2($persisted[$column] ?? '0') !== self::scale2($row[$column] ?? '0')) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * PR-03 rollback by batch id (content hash).
+     *
+     * The batch manifest (migration 114) recorded every row the batch wrote
+     * together with its prior persisted values (empty = insert). Rollback
+     * replays the manifest in reverse, but only while the live row still
+     * hashes to the batch hash; a row edited after import carries different
+     * values and is kept, so rollback never overwrites a later edit.
+     * Restores priors for updated rows, deletes rows the batch inserted.
+     *
+     * ponytail: without migration 114 there is no manifest and rollback is
+     * a reported no-op (skipped = labelled rows) rather than a guess.
+     *
+     * @return array{batch_id:string, deleted:int, skipped:int, restored:int}
+     */
+    public function rollbackBatch(string $batchId): array
+    {
+        $deleted = 0;
+        $skipped = 0;
+        $restored = 0;
+
+        Database::beginTransaction();
+        try {
+            $manifest = $this->batchManifest($batchId);
+
+            if ($manifest === []) {
+                // No manifest for this batch (pre-114 import): count the
+                // labelled rows as skipped so the caller sees nothing moved.
+                $labelled = Database::queryOne(
+                    'SELECT COUNT(*) AS n FROM budget_monthly_snapshots WHERE import_batch_id = ?',
+                    [$batchId]
+                );
+                $skipped = (int) ($labelled['n'] ?? 0);
+                Database::commit();
+
+                return [
+                    'batch_id' => $batchId,
+                    'deleted' => 0,
+                    'skipped' => $skipped,
+                    'restored' => 0,
+                ];
+            }
+
+            foreach ($manifest as $entry) {
+                $grain = (string) ($entry['grain_key'] ?? '');
+                $live = Database::queryOne(
+                    'SELECT id, grain_key, organization_id, fiscal_year, snapshot_scope,
+                            snapshot_date, allocated_pba, allocated_received, transfer,
+                            disbursed, pending, po_commitment, remaining,
+                            plan_id, project_id, activity_id, expense_type_id, expense_item_id
+                     FROM budget_monthly_snapshots WHERE grain_key = ?',
+                    [$grain]
+                );
+                if ($live === null) {
+                    // Already gone (deleted by hand): nothing to roll back.
+                    $skipped++;
+                    continue;
+                }
+                if (!self::rowMatchesImported($live, $entry['imported'])) {
+                    // Edited after import: keep the later edit.
+                    $skipped++;
+                    continue;
+                }
+                $prior = is_array($entry['prior'] ?? null) ? $entry['prior'] : null;
+                if ($prior === null) {
+                    Database::query(
+                        'DELETE FROM budget_monthly_snapshots WHERE grain_key = ?',
+                        [$grain]
+                    );
+                    $deleted++;
+                    continue;
+                }
+                $this->restorePrior($prior);
+                $restored++;
+            }
+
+            Database::query(
+                'DELETE FROM budget_snapshot_batches WHERE import_batch_id = ?',
+                [$batchId]
+            );
+            Database::commit();
+        } catch (\Throwable $e) {
+            Database::rollback();
+            throw $e;
+        }
+
+        return [
+            'batch_id' => $batchId,
+            'deleted' => $deleted,
+            'skipped' => $skipped,
+            'restored' => $restored,
+        ];
+    }
+
+    /**
+     * The batch manifest recorded at import time (migration 114): one entry
+     * per grain with the imported row and its prior persisted values (null
+     * prior = the batch inserted this grain). Empty when the table does not
+     * exist yet.
+     *
+     * @return list<array{grain_key:string, imported:array<string,mixed>, prior:?array<string,mixed>}>
+     */
+    private function batchManifest(string $batchId): array
+    {
+        try {
+            $rows = Database::query(
+                'SELECT grain_key, imported_json, prior_json
+                 FROM budget_snapshot_batches WHERE import_batch_id = ? ORDER BY grain_key',
+                [$batchId]
+            );
+        } catch (\Throwable) {
+            return [];
+        }
+        $out = [];
+        foreach ($rows as $row) {
+            $imported = json_decode((string) ($row['imported_json'] ?? ''), true);
+            $priorRaw = $row['prior_json'] ?? null;
+            $prior = ($priorRaw === null || $priorRaw === '')
+                ? null
+                : json_decode((string) $priorRaw, true);
+            $out[] = [
+                'grain_key' => (string) ($row['grain_key'] ?? ''),
+                'imported' => is_array($imported) ? $imported : [],
+                'prior' => is_array($prior) ? $prior : null,
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * PR-03 rollback guard: true when the live row still holds exactly the
+     * values this batch imported. Any later edit changes an amount, so the
+     * grain is skipped and the newer value survives. Compared per column
+     * with bc-scaled equality — no whole-batch hash re-derivation.
+     *
+     * @param array<string,mixed> $live persisted row
+     * @param array<string,mixed> $imported imported row from the manifest
+     */
+    private static function rowMatchesImported(array $live, array $imported): bool
+    {
+        foreach (['allocated_pba', 'allocated_received', 'transfer', 'disbursed', 'pending', 'po_commitment', 'remaining'] as $column) {
+            if (self::scale2($live[$column] ?? '0') !== self::scale2($imported[$column] ?? '0')) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static function scale2(mixed $value): string
+    {
+        if (is_float($value) || is_int($value)) {
+            return bcadd(number_format((float) $value, 2, '.', ''), '0', 2);
+        }
+        $str = trim((string) $value);
+        if (!is_numeric($str)) {
+            return '0.00';
+        }
+        if (stripos($str, 'e') !== false) {
+            $str = number_format((float) $str, 2, '.', '');
+        }
+
+        return bcadd($str, '0', 2);
+    }
+
+    /**
+     * Record the batch manifest (migration 114) inside the import
+     * transaction: every row this batch wrote, plus the values it replaced
+     * (null prior = insert) so rollback can restore them. A missing table
+     * (pre-114) skips the manifest; rollback then reports a no-op.
+     *
+     * @param array<int,array<string,mixed>> $rows imported (canonical) rows
+     * @param array<string,array<string,mixed>|null> $priors grain => prior row or null
+     */
+    public function recordBatchManifest(string $batchId, array $rows, array $priors): void
+    {
+        try {
+            foreach ($rows as $row) {
+                $grain = (string) ($row['grain_key'] ?? '');
+                $prior = $priors[$grain] ?? null;
+                Database::query(
+                    'INSERT INTO budget_snapshot_batches
+                        (import_batch_id, grain_key, imported_json, prior_json)
+                     VALUES (?, ?, ?, ?)',
+                    [
+                        $batchId,
+                        $grain,
+                        json_encode($row),
+                        $prior === null ? null : json_encode($prior),
+                    ]
+                );
+            }
+        } catch (\Throwable) {
+            // ponytail: pre-114 databases have no manifest table; the import
+            // itself must still succeed, rollback degrades to a no-op.
+        }
+    }
+
+    /**
+     * Persisted rows for the given grains, keyed by grain_key. Used by the
+     * service to capture priors before an upsert overwrites them.
+     *
+     * @param list<string> $grainKeys
+     * @return array<string,array<string,mixed>>
+     */
+    public function rowsByGrain(array $grainKeys): array
+    {
+        if ($grainKeys === []) {
+            return [];
+        }
+        $placeholders = implode(',', array_fill(0, count($grainKeys), '?'));
+        $rows = Database::query(
+            "SELECT grain_key" . $this->amountSelect()
+            . " FROM budget_monthly_snapshots WHERE grain_key IN ({$placeholders})",
+            $grainKeys
+        );
+        $out = [];
+        foreach ($rows as $row) {
+            $out[(string) $row['grain_key']] = $row;
+        }
+
+        return $out;
+    }
+
+    /** @param array<string,mixed> $prior */
+    private function restorePrior(array $prior): void
+    {
+        $columns = [
+            'allocated_pba', 'allocated_received', 'transfer', 'disbursed',
+            'pending', 'po_commitment', 'remaining',
+        ];
+        $sets = [];
+        $params = [];
+        foreach ($columns as $column) {
+            $sets[] = "{$column} = ?";
+            $params[] = $prior[$column] ?? null;
+        }
+        $params[] = $prior['grain_key'] ?? null;
+        Database::query(
+            'UPDATE budget_monthly_snapshots SET ' . implode(', ', $sets) . ' WHERE grain_key = ?',
+            $params
+        );
+    }
+
+    /**
      * @param list<string> $keys
      * @return array<string,true>
      */

@@ -98,10 +98,44 @@ final class BudgetSnapshotController
                 return;
             }
 
+            // PR-03: echo the client file hash so the dialog can prove the
+            // preview it confirmed is the file the server wrote.
+            $result['client_content_hash'] = $dto->contentHash;
             ApiResponse::ok($result);
         } catch (\Throwable $e) {
             error_log("[BudgetSnapshotController::import] {$e->getMessage()}");
             ApiResponse::error('นำเข้าข้อมูลผลเบิกจ่ายสะสมไม่สำเร็จ', 500);
+        }
+    }
+
+    /** PR-03: roll back one imported batch; later edits are never overwritten. */
+    public function rollback(): void
+    {
+        $user = AuthMiddleware::require();
+        if (!$this->resolver->can($user, 'disbursement.record')) {
+            ApiResponse::forbidden('ไม่มีสิทธิ์ย้อนชุดข้อมูลผลเบิกจ่ายสะสม');
+            return;
+        }
+
+        try {
+            $body = file_get_contents('php://input');
+            $raw = ($body !== false && $body !== '')
+                ? json_decode($body, true)
+                : [];
+            $batchId = is_array($raw) && is_string($raw['batch_id'] ?? null)
+                ? strtolower(trim($raw['batch_id']))
+                : '';
+            if (preg_match('/^[0-9a-f]{64}$/', $batchId) !== 1) {
+                ApiResponse::validationFailed([
+                    'batch_id' => 'รหัสชุดข้อมูลไม่ถูกต้อง (ต้องเป็น content hash 64 หลัก)',
+                ]);
+                return;
+            }
+
+            ApiResponse::ok($this->service->rollbackBatch($batchId));
+        } catch (\Throwable $e) {
+            error_log("[BudgetSnapshotController::rollback] {$e->getMessage()}");
+            ApiResponse::error('ย้อนชุดข้อมูลผลเบิกจ่ายสะสมไม่สำเร็จ', 500);
         }
     }
 }

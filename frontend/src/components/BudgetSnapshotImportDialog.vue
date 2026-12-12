@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import Dialog from 'primevue/dialog'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
-import { importSnapshots } from '@/api/budgetSnapshots'
+import { importSnapshots, importSnapshotsRollback } from '@/api/budgetSnapshots'
 import type { ImportError, ImportResult, ImportRow } from '@/types/budget-snapshot'
 
 const visible = defineModel<boolean>('visible', { default: false })
@@ -17,6 +17,12 @@ const errors = ref<ImportError[]>([])
 const dryRun = ref<ImportResult | null>(null)
 const saved = ref<ImportResult | null>(null)
 const busy = ref(false)
+// PR-03: sha256 of the selected file bytes. Bound to the dry-run preview —
+// picking a different file (different hash) always re-runs the preview, and
+// the confirm step sends the hash the server previews against.
+const fileHash = ref('')
+const rollingBack = ref(false)
+const rollbackResult = ref<{ deleted: number; skipped: number; restored: number } | null>(null)
 
 const validCount = computed(() => {
   if (dryRun.value && dryRun.value.errors.length === 0) return dryRun.value.valid_count
@@ -46,6 +52,26 @@ function resetState(): void {
   dryRun.value = null
   saved.value = null
   busy.value = false
+  fileHash.value = ''
+  rollingBack.value = false
+  rollbackResult.value = null
+}
+
+async function sha256OfFile(file: File): Promise<string> {
+  // ponytail: crypto.subtle needs a secure context and File.arrayBuffer in
+  // every host; fall back to '' (server hashes canonical rows anyway).
+  try {
+    if (typeof crypto === 'undefined' || !crypto.subtle || typeof file.arrayBuffer !== 'function') {
+      return ''
+    }
+    const buffer = await file.arrayBuffer()
+    const digest = await crypto.subtle.digest('SHA-256', buffer)
+    return Array.from(new Uint8Array(digest))
+      .map((byte) => byte.toString(16).padStart(2, '0'))
+      .join('')
+  } catch {
+    return ''
+  }
 }
 
 watch(visible, (open) => {
@@ -179,6 +205,7 @@ async function onFile(event: Event): Promise<void> {
   fileName.value = file.name
 
   try {
+    fileHash.value = await sha256OfFile(file)
     const text = await file.text()
     rows.value = file.name.toLowerCase().endsWith('.json')
       ? parseJsonRows(text)
@@ -197,7 +224,7 @@ async function runDryRun(): Promise<void> {
   busy.value = true
   requestError.value = ''
   try {
-    const res = await importSnapshots({ rows: rows.value, dry_run: true })
+    const res = await importSnapshots({ rows: rows.value, dry_run: true, content_hash: fileHash.value || undefined })
     if (res.success && res.data) {
       dryRun.value = res.data
       errors.value = normalizeErrors(res.data.errors)
@@ -210,6 +237,9 @@ async function runDryRun(): Promise<void> {
             inserted: 0,
             updated: 0,
             dry_run: true,
+            content_hash: '',
+            batch_id: null,
+            unchanged: false,
           }
         : null
       requestError.value = res.error ?? 'ตรวจสอบข้อมูลไม่สำเร็จ'
@@ -227,7 +257,7 @@ async function confirmImport(): Promise<void> {
   busy.value = true
   requestError.value = ''
   try {
-    const res = await importSnapshots({ rows: rows.value, dry_run: false })
+    const res = await importSnapshots({ rows: rows.value, dry_run: false, content_hash: fileHash.value || undefined })
     if (!res.success || !res.data) {
       const details = normalizeErrors(res.details)
       if (details.length > 0) errors.value = details
@@ -241,6 +271,26 @@ async function confirmImport(): Promise<void> {
     requestError.value = e instanceof Error ? e.message : 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ'
   } finally {
     busy.value = false
+  }
+}
+
+async function rollbackSaved(): Promise<void> {
+  const batchId = saved.value?.batch_id
+  if (!batchId || rollingBack.value) return
+  rollingBack.value = true
+  requestError.value = ''
+  try {
+    const res = await importSnapshotsRollback(batchId)
+    if (res.success && res.data) {
+      rollbackResult.value = res.data
+      emit('imported')
+    } else {
+      requestError.value = res.error ?? 'ย้อนชุดไม่สำเร็จ'
+    }
+  } catch (e) {
+    requestError.value = e instanceof Error ? e.message : 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ'
+  } finally {
+    rollingBack.value = false
   }
 }
 </script>
@@ -276,6 +326,26 @@ async function confirmImport(): Promise<void> {
         <p v-if="saved" class="mt-1 text-emerald-400">
           บันทึกสำเร็จ: เพิ่ม {{ saved.inserted }} รายการ, อัปเดต {{ saved.updated }} รายการ
         </p>
+        <p v-if="saved?.unchanged" class="mt-1 text-sky-400">
+          ไฟล์นี้เคยนำเข้าแล้วด้วยค่าเดิม ระบบข้ามการบันทึกซ้ำ (ยอดไม่เปลี่ยนแปลง)
+        </p>
+        <p v-if="dryRun?.unchanged && !saved" class="mt-1 text-sky-400">
+          ค่าทั้งหมดในไฟล์ตรงกับข้อมูลปัจจุบัน การยืนยันจะไม่เปลี่ยนยอดเดิม
+        </p>
+        <div v-if="saved?.batch_id" class="mt-3 flex items-center gap-3">
+          <Button
+            label="ย้อนชุดนี้"
+            severity="secondary"
+            text
+            :disabled="rollingBack || rollbackResult !== null"
+            :loading="rollingBack"
+            @click="rollbackSaved"
+          />
+          <span v-if="rollbackResult" class="text-amber-300">
+            ย้อนชุดแล้ว: ลบ {{ rollbackResult.deleted }} รายการ, คืนค่าเดิม {{ rollbackResult.restored }} รายการ,
+            คงค่าใหม่ที่แก้ภายหลัง {{ rollbackResult.skipped }} รายการ
+          </span>
+        </div>
       </div>
 
       <div v-if="errors.length > 0" class="rounded-lg border border-red-900 bg-red-950/40 px-4 py-3">

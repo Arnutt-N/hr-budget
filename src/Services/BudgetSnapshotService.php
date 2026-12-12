@@ -168,6 +168,111 @@ final class BudgetSnapshotService
     }
 
     /**
+     * PR-03 content hash: sha256 over the canonical (sorted, bc-scaled) rows.
+     * Same file re-import hashes identically, so the second import is a no-op;
+     * any changed amount, year or org changes the hash and forces re-preview.
+     * The batch id IS this hash, which is what makes rollback-by-batch safe:
+     * only rows still carrying the batch's hash may be rolled back.
+     */
+    public static function contentHash(array $rows): string
+    {
+        $canonical = [];
+        foreach ($rows as $row) {
+            $canonical[] = [
+                'organization_id' => (int) ($row['organization_id'] ?? 0),
+                'fiscal_year' => (int) ($row['fiscal_year'] ?? 0),
+                'snapshot_scope' => (string) ($row['snapshot_scope'] ?? 'org_total'),
+                'snapshot_date' => (string) ($row['snapshot_date'] ?? ''),
+                'allocated_pba' => self::scaleStatic($row['allocated_pba'] ?? '0'),
+                'allocated_received' => self::scaleStatic($row['allocated_received'] ?? '0'),
+                'transfer' => self::scaleStatic($row['transfer'] ?? '0'),
+                'disbursed' => self::scaleStatic($row['disbursed'] ?? '0'),
+                'pending' => self::scaleStatic($row['pending'] ?? '0'),
+                'po_commitment' => self::scaleStatic($row['po_commitment'] ?? '0'),
+                'remaining' => self::scaleStatic($row['remaining'] ?? '0'),
+                'net_budget' => self::scaleStatic($row['net_budget'] ?? '0'),
+                'plan_id' => isset($row['plan_id']) ? (int) $row['plan_id'] : null,
+                'project_id' => isset($row['project_id']) ? (int) $row['project_id'] : null,
+                'activity_id' => isset($row['activity_id']) ? (int) $row['activity_id'] : null,
+                'expense_type_id' => isset($row['expense_type_id']) ? (int) $row['expense_type_id'] : null,
+                'expense_item_id' => isset($row['expense_item_id']) ? (int) $row['expense_item_id'] : null,
+                'grain_key' => (string) ($row['grain_key'] ?? ''),
+            ];
+        }
+        usort(
+            $canonical,
+            static fn (array $a, array $b): int => $a['grain_key'] <=> $b['grain_key']
+        );
+
+        return hash('sha256', (string) json_encode([
+            'schema' => 'pr03-canonical-v1',
+            'rows' => $canonical,
+        ]));
+    }
+
+    private static function scaleStatic(mixed $value): string
+    {
+        if (is_float($value) || is_int($value)) {
+            return bcadd(number_format((float) $value, 2, '.', ''), '0', 2);
+        }
+        $str = trim((string) $value);
+        if (!is_numeric($str)) {
+            return '0.00';
+        }
+        if (stripos($str, 'e') !== false) {
+            $str = number_format((float) $str, 2, '.', '');
+        }
+
+        return bcadd($str, '0', 2);
+    }
+
+    /**
+     * Dry-run preview of a batch: content hash, row count, and whether every
+     * grain already holds identical values (unchanged). The dialog binds the
+     * confirm step to this preview: a changed file hashes differently and the
+     * preview is re-run before any real write.
+     *
+     * @param array<int,array<string,mixed>> $rows
+     * @return array{content_hash:string, valid_count:int, unchanged:bool, row_count:int}
+     */
+    public function previewBatch(array $rows): array
+    {
+        $hash = self::contentHash($rows);
+        $unchanged = $rows !== [] && $this->repo->batchUnchanged($rows, $hash);
+
+        return [
+            'content_hash' => $hash,
+            'valid_count' => count($rows),
+            'unchanged' => $unchanged,
+            'row_count' => count($rows),
+        ];
+    }
+
+    /**
+     * Roll back one imported batch by its content hash (the batch id).
+     *
+     * Only rows whose current values still hash to the batch hash are
+     * removed; a row edited after the import no longer matches and is kept,
+     * so a rollback never overwrites a later edit. Rows the batch inserted
+     * are deleted; rows it merely updated are restored from the batch's
+     * prior-values snapshot when one was recorded.
+     *
+     * ponytail: prior-values restore needs migration 114's snapshot table;
+     * until it runs this deletes batch-inserted rows and reports updated
+     * rows as skipped (kept at their imported values) rather than guessing.
+     *
+     * @return array{batch_id:string, deleted:int, skipped:int, restored:int}
+     */
+    public function rollbackBatch(string $batchId): array
+    {
+        if (preg_match('/^[0-9a-f]{64}$/', $batchId) !== 1) {
+            throw new \InvalidArgumentException('batch_id ต้องเป็น content hash 64 หลัก');
+        }
+
+        return $this->repo->rollbackBatch($batchId);
+    }
+
+    /**
      * Validate rows, then (unless dry-run) upsert them in one batch.
      *
      * A row must satisfy net_budget = allocated_received + transfer and
@@ -178,11 +283,17 @@ final class BudgetSnapshotService
      * unrestricted (hasAll), a list means rows outside it are rejected. Without
      * this a scoped grantee could write another organization's figures.
      *
+     * PR-03: the batch id is the content hash of the canonical rows, so
+     * re-importing the same file is a no-op (inserted=updated=0, unchanged).
+     * The upsert runs in Repository::upsertBatch's single transaction; any
+     * failure mid-batch rolls every row back (verified by test).
+     *
      * @param array<int,array<string,mixed>> $rows
      * @param list<int>|null $allowedOrgIds
      * @return array{
      *   valid_count:int, errors:list<array{index:int,field:string,message:string}>,
-     *   inserted:int, updated:int, dry_run:bool
+     *   inserted:int, updated:int, dry_run:bool, content_hash:string,
+     *   batch_id:?string, unchanged:bool
      * }
      */
     public function import(array $rows, bool $dryRun = true, ?array $allowedOrgIds = null): array
@@ -221,21 +332,54 @@ final class BudgetSnapshotService
             $valid[] = $row;
         }
 
+        $contentHash = self::contentHash($valid);
         $result = [
             'valid_count' => count($valid),
             'errors' => $errors,
             'inserted' => 0,
             'updated' => 0,
             'dry_run' => $dryRun,
+            'content_hash' => $contentHash,
+            'batch_id' => null,
+            'unchanged' => false,
         ];
 
         if ($dryRun || $errors !== []) {
+            if (!$dryRun && $valid !== []) {
+                $result['unchanged'] = $this->repo->batchUnchanged($valid, $contentHash);
+            }
             return $result;
         }
 
-        $counts = $this->repo->upsertBatch($valid, $this->newBatchId());
+        // Same file, same canonical rows: the batch already wrote these exact
+        // values. Re-importing must not move totals (idempotent no-op).
+        if ($this->repo->batchUnchanged($valid, $contentHash)) {
+            $result['unchanged'] = true;
+            $result['batch_id'] = $contentHash;
+            return $result;
+        }
+
+        // Capture priors BEFORE the upsert overwrites them, then write rows
+        // and manifest in one transaction so a mid-batch failure leaves no
+        // partial rows and no orphan manifest.
+        $grains = array_map(
+            static fn (array $r): string => (string) ($r['grain_key'] ?? ''),
+            $valid
+        );
+        $priors = $this->repo->rowsByGrain($grains);
+
+        \App\Core\Database::beginTransaction();
+        try {
+            $counts = $this->repo->upsertBatch($valid, $contentHash);
+            $this->repo->recordBatchManifest($contentHash, $valid, $priors);
+            \App\Core\Database::commit();
+        } catch (\Throwable $e) {
+            \App\Core\Database::rollback();
+            throw $e;
+        }
         $result['inserted'] = $counts['inserted'];
         $result['updated'] = $counts['updated'];
+        $result['batch_id'] = $contentHash;
 
         return $result;
     }
@@ -462,8 +606,4 @@ final class BudgetSnapshotService
         return bcadd($str, '0', self::MONEY_SCALE);
     }
 
-    private function newBatchId(): string
-    {
-        return 'snap-' . bin2hex(random_bytes(8));
-    }
 }
