@@ -351,6 +351,37 @@ class AnalyticsServiceTest extends RbacSqliteTestCase
         $this->assertSame(0.0, $result['requested']);
         $this->assertSame(0.0, $result['approved']);
         $this->assertSame(0.0, $result['approval_rate']);
+        $this->assertSame('unavailable', $result['approval_rate_status']);
+        $this->assertSame('tracking', $result['data_source']);
+        $this->assertNull($result['as_of_date']);
+    }
+
+    /** @test */
+    public function request_vs_approved_tiny_positive_rate_is_below_threshold(): void
+    {
+        $orgA = $this->makeOrg(null, 0);
+        $this->seedRequest(2569, 'approved', 1.0, $orgA);
+        $this->seedRequest(2569, 'pending', 999999.0, $orgA);
+
+        $result = $this->service->requestVsApproved($this->makeAdmin(), 2569);
+
+        $this->assertSame(0.0, $result['approval_rate']);
+        $this->assertSame('below_threshold', $result['approval_rate_status']);
+    }
+
+    /** @test */
+    public function forecast_and_comparison_carry_provenance(): void
+    {
+        $this->seedTracking(2569, 10, 1, 1200.0, 0.0, 100.0);
+
+        $forecast = $this->service->forecast($this->makeAdmin(), 2569);
+        $this->assertSame(2569, $forecast['fiscal_year']);
+        $this->assertSame('tracking', $forecast['grain']);
+        $this->assertSame('ทุกหน่วยงาน', $forecast['organization_label']);
+
+        $comparison = $this->service->comparison($this->makeAdmin(), 2569, 'month');
+        $this->assertSame(2569, $comparison['fiscal_year']);
+        $this->assertSame('tracking', $comparison['grain']);
     }
 
     // ---------------------------------------------------------------------

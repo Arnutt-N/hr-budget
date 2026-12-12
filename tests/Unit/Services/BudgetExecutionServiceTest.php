@@ -316,6 +316,46 @@ final class BudgetExecutionServiceTest extends TestCase
     }
 
     /** @test */
+    public function zero_net_budget_marks_used_percent_unavailable_and_keeps_negative_balance(): void
+    {
+        $this->pdo->exec("INSERT INTO disbursement_sessions (id, organization_id, fiscal_year, record_month) VALUES (9, 1, 2571, 10)");
+        $this->pdo->exec("INSERT INTO disbursement_records (id, session_id, activity_id) VALUES (9, 9, 1)");
+        $this->pdo->exec("INSERT INTO budget_trackings (id, disbursement_record_id, allocated, transfer, disbursed, po, pending) VALUES (9, 9, 0, 0, 5, 0, 0)");
+
+        $report = $this->service()->report(2571, null);
+
+        $this->assertSame('unavailable', $report['stats']['used_percent_status']);
+        $this->assertTrue($report['stats']['remaining_negative']);
+        $this->assertSame(-5.0, $report['stats']['remaining']);
+        $activity = $report['projects'][0]['activities'][0];
+        $this->assertSame('unavailable', $activity['used_percent_status']);
+        $this->assertTrue($activity['balance_negative']);
+        $this->assertSame(-5.0, $activity['balance']);
+    }
+
+    /** @test */
+    public function tiny_positive_used_percent_is_below_threshold(): void
+    {
+        $this->pdo->exec("INSERT INTO disbursement_sessions (id, organization_id, fiscal_year, record_month) VALUES (10, 1, 2571, 10)");
+        $this->pdo->exec("INSERT INTO disbursement_records (id, session_id, activity_id) VALUES (10, 10, 1)");
+        $this->pdo->exec("INSERT INTO budget_trackings (id, disbursement_record_id, allocated, transfer, disbursed, po, pending) VALUES (10, 10, 1000000, 0, 1, 0, 0)");
+
+        $report = $this->service()->report(2571, null);
+
+        $this->assertSame(0.0, $report['stats']['used_percent']);
+        $this->assertSame('below_threshold', $report['stats']['used_percent_status']);
+    }
+
+    /** @test */
+    public function report_carries_grain_and_organization_label_provenance(): void
+    {
+        $report = $this->service()->report(2569, 1);
+
+        $this->assertSame('activity', $report['grain']);
+        $this->assertSame('กองการเจ้าหน้าที่', $report['organization_label']);
+    }
+
+    /** @test */
     public function available_years_are_distinct_and_descending(): void
     {
         $years = array_map(static fn ($r) => (int) $r['fiscal_year'], $this->service()->availableYears());

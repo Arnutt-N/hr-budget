@@ -58,6 +58,12 @@ const stats = computed(() => reportQuery.data.value?.stats)
 const projects = computed<ExecutionProject[]>(() => reportQuery.data.value?.projects ?? [])
 const hasData = computed(() => projects.value.length > 0)
 
+function formatPercent(value: number, status?: string): string {
+  if (status === 'unavailable') return 'คำนวณไม่ได้'
+  if (status === 'below_threshold') return '< 0.01%'
+  return `${value}%`
+}
+
 const cards = computed(() => {
   const s = stats.value
   if (!s) return []
@@ -70,8 +76,14 @@ const cards = computed(() => {
       icon: Banknote,
       sub: `เบิกจริง ${baht.format(s.disbursed)} · PO ${baht.format(s.po)}`,
     },
-    { label: 'คงเหลือ', value: baht.format(s.remaining), accent: 'amber' as const, icon: Wallet },
-    { label: 'อัตราการใช้จ่าย', value: `${s.used_percent}%`, accent: 'violet' as const, icon: Percent },
+    {
+      label: 'คงเหลือ',
+      value: baht.format(s.remaining),
+      accent: 'amber' as const,
+      icon: Wallet,
+      sub: s.remaining_negative ? 'คงเหลือติดลบ — เกินวงเงินที่ได้รับ' : undefined,
+    },
+    { label: 'อัตราการใช้จ่าย', value: formatPercent(s.used_percent, s.used_percent_status), accent: 'violet' as const, icon: Percent },
   ]
 })
 
@@ -198,6 +210,15 @@ watch(selectedYear, () => {
       <span class="text-dark-muted">
         {{ isSnapshot ? 'รายงานสะสม' : 'บันทึกเบิกจ่ายรายเดือน' }}
       </span>
+      <span v-if="reportQuery.data.value?.organization_label" class="text-dark-muted">
+        {{ reportQuery.data.value.organization_label }} · ปีงบ พ.ศ. {{ selectedYear }}
+      </span>
+      <span
+        v-if="stats?.remaining_negative"
+        class="rounded-full border border-red-800 bg-red-950/40 px-3 py-1 text-xs font-medium text-red-300"
+      >
+        คงเหลือติดลบ — เกินวงเงินที่ได้รับ
+      </span>
     </div>
 
     <QueryErrorState v-if="reportQuery.isError.value" :error="reportQuery.error.value" :retry="() => reportQuery.refetch()" />
@@ -291,7 +312,10 @@ watch(selectedYear, () => {
             <template #body="{ data }">{{ num.format(data.total_used) }}</template>
           </Column>
           <Column header="คงเหลือ" class="text-right">
-            <template #body="{ data }">{{ num.format(data.balance) }}</template>
+            <template #body="{ data }">
+              <span :class="data.balance_negative ? 'text-red-400' : ''">{{ num.format(data.balance) }}</span>
+              <span v-if="data.balance_negative" class="block text-xs text-red-300">คงเหลือติดลบ</span>
+            </template>
           </Column>
           <Column header="% ใช้ไป" class="text-right">
             <template #body="{ data }">
@@ -303,7 +327,7 @@ watch(selectedYear, () => {
                     ? 'bg-amber-500/15 text-amber-400'
                     : 'bg-slate-500/15 text-slate-300'"
               >
-                {{ data.used_percent }}%
+                {{ formatPercent(data.used_percent, data.used_percent_status) }}
               </span>
             </template>
           </Column>
@@ -330,10 +354,13 @@ watch(selectedYear, () => {
                   <template #body="{ data: a }">{{ num.format(a.total_used) }}</template>
                 </Column>
                 <Column header="คงเหลือ" class="text-right">
-                  <template #body="{ data: a }">{{ num.format(a.balance) }}</template>
+                  <template #body="{ data: a }">
+                    <span :class="a.balance_negative ? 'text-red-400' : ''">{{ num.format(a.balance) }}</span>
+                    <span v-if="a.balance_negative" class="block text-xs text-red-300">คงเหลือติดลบ</span>
+                  </template>
                 </Column>
                 <Column header="% ใช้ไป" class="text-right">
-                  <template #body="{ data: a }">{{ a.used_percent }}%</template>
+                  <template #body="{ data: a }">{{ formatPercent(a.used_percent, a.used_percent_status) }}</template>
                 </Column>
               </DataTable>
               </div>

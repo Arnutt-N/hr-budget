@@ -188,6 +188,9 @@ class DashboardServiceTest extends TestCase
         $this->assertSame(900.0, $summary['allocated_pba']);
         $this->assertSame(1000.0, $summary['allocated_received']);
         $this->assertSame('snapshot', $summary['data_source']);
+        $this->assertSame('org_total', $summary['grain']);
+        $this->assertSame('ok', $summary['used_percent_status']);
+        $this->assertFalse($summary['remaining_negative']);
         $this->assertSame('2025-09-30', $summary['as_of_date']);
     }
 
@@ -247,6 +250,41 @@ class DashboardServiceTest extends TestCase
         $this->assertSame($summary['disbursed'], $chart['cumulative_data'][11]);
         $this->assertSame($summary['disbursed'], array_sum($chart['data']));
         $this->assertFalse($chart['has_negative_adjustment']);
+    }
+
+    /** @test */
+    public function summary_zero_budget_marks_percent_unavailable_and_keeps_negative_remaining(): void
+    {
+        $this->seedTracking(2569, 0.0, 0.0, 5.0, 0.0, 0.0);
+
+        $summary = (new DashboardService())->summary(2569);
+
+        $this->assertSame(0.0, $summary['used_percent']);
+        $this->assertSame('unavailable', $summary['used_percent_status']);
+        $this->assertSame(-5.0, $summary['remaining']);
+        $this->assertTrue($summary['remaining_negative']);
+        $this->assertSame('tracking', $summary['grain']);
+    }
+
+    /** @test */
+    public function summary_tiny_positive_percent_is_marked_below_threshold(): void
+    {
+        $this->seedTracking(2569, 1000000.0, 0.0, 1.0, 0.0, 0.0);
+
+        $summary = (new DashboardService())->summary(2569);
+
+        $this->assertSame(0.0, $summary['used_percent']);
+        $this->assertSame('below_threshold', $summary['used_percent_status']);
+    }
+
+    /** @test */
+    public function monthly_expenditure_carries_fiscal_year_and_grain_provenance(): void
+    {
+        $chart = (new DashboardService())->monthlyExpenditure(2569);
+
+        $this->assertSame(2569, $chart['fiscal_year']);
+        $this->assertSame('tracking', $chart['grain']);
+        $this->assertSame('tracking', $chart['data_source']);
     }
 
     /** @test */

@@ -64,6 +64,7 @@ final class AnalyticsService
      *
      * @param array<string,mixed> $user
      * @return array{
+     *   fiscal_year:int, organization_label:string, grain:string,
      *   dimension:string, scope:string, rows: array<int,array<string,mixed>>,
      *   data_source:string, as_of_date:?string
      * }
@@ -101,6 +102,9 @@ final class AnalyticsService
         }
 
         return [
+            'fiscal_year' => $fiscalYear,
+            'organization_label' => $scope['label'] === 'all' ? 'ทุกหน่วยงาน' : 'เฉพาะหน่วยงานตามสิทธิ์',
+            'grain' => $dataSource === 'snapshot' || $dataSource === 'mixed' ? 'org_total' : 'tracking',
             'dimension' => $dimension,
             'scope' => $scope['label'],
             'rows' => $rows,
@@ -119,6 +123,7 @@ final class AnalyticsService
      *
      * @param array<string,mixed> $user
      * @return array{
+     *   fiscal_year:int, organization_label:string, grain:string,
      *   scope:string, total_allocated:float, labels: list<string>,
      *   forecast_monthly: list<float>, actual_monthly: list<float>,
      *   forecast_cumulative: list<float>, actual_cumulative: list<float>,
@@ -142,6 +147,9 @@ final class AnalyticsService
             );
 
             return [
+                'fiscal_year' => $fiscalYear,
+                'organization_label' => $scope['label'] === 'all' ? 'ทุกหน่วยงาน' : 'เฉพาะหน่วยงานตามสิทธิ์',
+                'grain' => 'org_total',
                 'scope' => $scope['label'],
                 'total_allocated' => $totalAllocated,
                 'labels' => self::MONTH_LABELS,
@@ -163,6 +171,9 @@ final class AnalyticsService
         $actualMonthly = $this->bucketByFiscalMonth($data['monthly'], 'disbursed');
 
         return [
+            'fiscal_year' => $fiscalYear,
+            'organization_label' => $scope['label'] === 'all' ? 'ทุกหน่วยงาน' : 'เฉพาะหน่วยงานตามสิทธิ์',
+            'grain' => 'tracking',
             'scope' => $scope['label'],
             'total_allocated' => $totalAllocated,
             'labels' => self::MONTH_LABELS,
@@ -180,8 +191,10 @@ final class AnalyticsService
      *
      * @param array<string,mixed> $user
      * @return array{
-     *   scope:string, fiscal_year:int,
+     *   scope:string, fiscal_year:int, organization_label:string, grain:string,
+     *   data_source:string, as_of_date:null,
      *   requested:float, approved:float, approval_rate:float,
+     *   approval_rate_status:string,
      *   by_org: array<int,array{org_name:string, requested:float, approved:float}>
      * }
      */
@@ -205,9 +218,14 @@ final class AnalyticsService
         return [
             'scope' => $scope['label'],
             'fiscal_year' => $fiscalYear,
+            'organization_label' => $scope['label'] === 'all' ? 'ทุกหน่วยงาน' : 'เฉพาะหน่วยงานตามสิทธิ์',
+            'grain' => 'request',
+            'data_source' => 'tracking',
+            'as_of_date' => null,
             'requested' => $requested,
             'approved' => $approved,
             'approval_rate' => $requested > 0 ? round($approved / $requested * 100, 1) : 0.0,
+            'approval_rate_status' => self::percentStatus($requested, $approved),
             'by_org' => $byOrg,
         ];
     }
@@ -366,6 +384,15 @@ final class AnalyticsService
         }
 
         return $data;
+    }
+
+    private static function percentStatus(float $denominator, float $numerator): string
+    {
+        if ($denominator <= 0) {
+            return 'unavailable';
+        }
+
+        return $numerator > 0 && ($numerator / $denominator * 100) < 0.01 ? 'below_threshold' : 'ok';
     }
 
     /**

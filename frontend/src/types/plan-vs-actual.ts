@@ -13,6 +13,8 @@ export interface PlanVsActualQueryParams {
 }
 
 /** Money and derived figures shared by summary, rows and tree nodes. */
+export type PercentStatus = 'ok' | 'unavailable' | 'below_threshold'
+
 export interface PlanVsActualTotals {
   plan_allocated_pba: number
   plan_computed_pba: number
@@ -25,8 +27,12 @@ export interface PlanVsActualTotals {
   remaining: number
   actual_total_used: number
   plan_vs_received_diff: number
+  remaining_negative?: boolean
+  rate_suppressed?: boolean
   plan_execution_pct: number
   net_execution_pct: number
+  plan_execution_pct_status?: PercentStatus
+  net_execution_pct_status?: PercentStatus
 }
 
 export interface PlanVsActualSummaryTotals extends PlanVsActualTotals {
@@ -83,6 +89,8 @@ export interface PlanVsActualActivityNode extends PlanVsActualNodeTotals {
 export interface PlanVsActualEnvelope {
   fiscal_year: number
   organization_id: number | null
+  organization_label?: string
+  grain?: string
   scope: 'all' | 'subtree'
   data_source: 'snapshot' | 'none'
   /** activity = per-grain actuals exist; org_only = org-level fallback year. */

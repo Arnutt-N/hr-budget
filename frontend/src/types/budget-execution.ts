@@ -1,5 +1,7 @@
 import type { BudgetDataSource } from './budget-snapshot'
 
+export type PercentStatus = 'ok' | 'unavailable' | 'below_threshold'
+
 /** Money + quarter figures shared by execution projects and activities. */
 export interface ExecutionMoney {
   allocated: number
@@ -16,7 +18,10 @@ export interface ExecutionMoney {
   net_budget: number
   total_used: number
   balance: number
+  balance_negative?: boolean
+  remaining_negative?: boolean
   used_percent: number
+  used_percent_status?: PercentStatus
 }
 
 export interface ExecutionActivity extends ExecutionMoney {
@@ -50,7 +55,9 @@ export interface ExecutionStats {
   po: number
   total_used: number
   remaining: number
+  remaining_negative?: boolean
   used_percent: number
+  used_percent_status?: PercentStatus
 }
 
 /** Ranked name → amount series for a chart. */
@@ -62,6 +69,8 @@ export interface RankedChart {
 export interface ExecutionReport {
   fiscal_year: number
   organization_id: number | null
+  organization_label?: string
+  grain?: string
   data_source: BudgetDataSource
   as_of_date: string | null
   stats: ExecutionStats

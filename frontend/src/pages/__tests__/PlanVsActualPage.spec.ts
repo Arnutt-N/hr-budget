@@ -24,6 +24,8 @@ const summaryData = ref({
     plan_vs_received_diff: -100,
     plan_execution_pct: 50,
     net_execution_pct: 75,
+    plan_execution_pct_status: 'ok',
+    net_execution_pct_status: 'ok',
     unmatched_plan_count: 1,
     unmatched_actual_count: 0,
     row_count: 1,
@@ -96,6 +98,33 @@ describe('PlanVsActualPage', () => {
     // Σ allocated_received 900 + transfer -100
     expect(text).toContain('800.00')
     // Σ disbursed 500 / Σ plan_allocated_pba 1000
-    expect(text).toContain('50.0%')
+    expect(text).toContain('50%')
+  })
+
+  test('shows unavailable text when the summary denominator is missing', () => {
+    summaryData.value = {
+      ...summaryData.value,
+      summary: {
+        ...summaryData.value.summary,
+        plan_allocated_pba: 0,
+        plan_execution_pct: 0,
+        plan_execution_pct_status: 'unavailable',
+      },
+    }
+    const wrapper = mountPage()
+    expect(wrapper.text()).toContain('คำนวณไม่ได้')
+  })
+
+  test('shows below-threshold text for a tiny positive summary rate', () => {
+    summaryData.value = {
+      ...summaryData.value,
+      summary: {
+        ...summaryData.value.summary,
+        plan_execution_pct: 0,
+        plan_execution_pct_status: 'below_threshold',
+      },
+    }
+    const wrapper = mountPage()
+    expect(wrapper.text()).toContain('< 0.01%')
   })
 })
