@@ -101,6 +101,34 @@ final class FiscalImportPreflightTest extends TestCase
         ], $report['findings'][0]);
     }
 
+    public function testOrphanChildStopsInsertAndNeverReachesPlannedRows(): void
+    {
+        $rows = [
+            self::budgetRow(2, self::PARENT_CODE, 'งบบุคลากร', 'parent', null),
+            self::budgetRow(3, self::ORPHAN_CODE, 'ลูกไม่มีแม่', 'child', null),
+        ];
+
+        $report = buildFiscalImportDecisions(
+            $rows,
+            ['categories' => [self::PARENT_CODE => ['id' => 1, 'is_active' => true]], 'activities' => []],
+            self::config()
+        );
+
+        $this->assertSame(1, $report['summary']['finding_counts']['ORPHAN_CHILD']);
+        $this->assertSame(
+            [],
+            array_values(array_filter(
+                $report['planned_rows'],
+                static fn (array $row): bool => $row['code'] === self::ORPHAN_CODE
+            ))
+        );
+        $this->assertSame(
+            self::ORPHAN_CODE,
+            $report['findings'][0]['code']
+        );
+        $this->assertSame('ORPHAN_CHILD', $report['findings'][0]['reason_code']);
+    }
+
     public function testCountsParserRejectionsWithoutDoubleCountingOrphans(): void
     {
         $rows = [

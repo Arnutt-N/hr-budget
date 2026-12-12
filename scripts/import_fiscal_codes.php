@@ -108,7 +108,11 @@ function readSheet(string $file, string $sheetName): array
 try {
     $activitySheetRows = readSheet($config['activity_file'], $config['activity_sheet']);
     $sourceYear = fiscalImportSourceYear($activitySheetRows);
-    if ($sourceYear !== null && $sourceYear !== (int) $config['fiscal_year']) {
+    if ($sourceYear === null) {
+        fwrite(STDERR, "[ERROR] FISCAL_YEAR_UNREADABLE: activity file year unreadable.\n");
+        exit(FISCAL_IMPORT_EXIT_VALIDATION);
+    }
+    if ($sourceYear !== (int) $config['fiscal_year']) {
         fwrite(STDERR, sprintf(
             "[ERROR] FISCAL_YEAR_MISMATCH: activity file year %d, configured year %d.\n",
             $sourceYear,
@@ -117,8 +121,23 @@ try {
         exit(FISCAL_IMPORT_EXIT_VALIDATION);
     }
 
+    $budgetSheetRows = readSheet($config['budget_file'], $config['budget_sheet']);
+    $budgetSourceYear = fiscalImportBudgetSourceYear($budgetSheetRows);
+    if ($budgetSourceYear === null) {
+        fwrite(STDERR, "[ERROR] FISCAL_YEAR_UNREADABLE: budget file year unreadable.\n");
+        exit(FISCAL_IMPORT_EXIT_VALIDATION);
+    }
+    if ($budgetSourceYear !== (int) $config['fiscal_year']) {
+        fwrite(STDERR, sprintf(
+            "[ERROR] FISCAL_YEAR_MISMATCH: budget file year %d, configured year %d.\n",
+            $budgetSourceYear,
+            (int) $config['fiscal_year']
+        ));
+        exit(FISCAL_IMPORT_EXIT_VALIDATION);
+    }
+
     $budget = parseBudgetRows(
-        readSheet($config['budget_file'], $config['budget_sheet']),
+        $budgetSheetRows,
         (string) $config['budget_file'],
         (string) $config['budget_sheet']
     );
