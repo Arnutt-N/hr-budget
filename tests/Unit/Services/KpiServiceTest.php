@@ -730,6 +730,69 @@ final class KpiServiceTest extends RbacSqliteTestCase
         $this->assertNull($this->service()->actuals($viewA, $targetB, null));
     }
 
+    /** @test */
+    public function publish_gate_blocks_quarterly_target_without_period_value(): void
+    {
+        // PR-07: a KPI row missing its period stops publish. The DTO would
+        // 422 at the controller, but the service gate must also refuse so a
+        // direct caller cannot write an unperioded quarterly target.
+        $source = $this->seedSource();
+        $definition = $this->seedDefinition($source);
+        $orgA = $this->makeOrg(null, 0);
+
+        $result = $this->service()->createTarget(self::ADMIN, new UpsertKpiTargetDto(
+            kpiDefinitionId: $definition,
+            fiscalYear: 2570,
+            targetValue: '100',
+            periodType: 'quarterly',
+            periodValue: null,
+            organizations: [['organization_id' => $orgA, 'ownership_role' => 'lead', 'sub_target_value' => null, 'sub_target_note' => null]],
+        ));
+        $this->assertFalse($result['ok']);
+        $this->assertSame('unpublishable_period', $result['error']);
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM kpi_targets')->fetchColumn());
+
+        $gate = KpiService::publishGate(new UpsertKpiTargetDto(
+            kpiDefinitionId: $definition, fiscalYear: 2570, targetValue: '100',
+            periodType: 'quarterly', periodValue: 5,
+        ));
+        $this->assertNotEmpty($gate);
+
+        $yearly = KpiService::publishGate(new UpsertKpiTargetDto(
+            kpiDefinitionId: $definition, fiscalYear: 2570, targetValue: '100',
+            periodType: 'yearly', periodValue: null,
+        ));
+        $this->assertSame([], $yearly);
+    }
+
+    /** @test */
+    public function bridge_owners_are_the_publish_source_of_truth(): void
+    {
+        // PR-07: ownership comes from kpi_target_organizations, not the
+        // legacy single-owner column. A target published with bridge rows
+        // must read back through the bridge for every co-owner.
+        $orgA = $this->makeOrg(null, 0);
+        $orgB = $this->makeOrg(null, 0);
+        $source = $this->seedSource();
+        $definition = $this->seedDefinition($source);
+
+        $created = $this->service()->createTarget(self::ADMIN, new UpsertKpiTargetDto(
+            kpiDefinitionId: $definition,
+            fiscalYear: 2570,
+            targetValue: '100',
+            periodType: 'quarterly',
+            periodValue: 2,
+            organizations: [
+                ['organization_id' => $orgA, 'ownership_role' => 'lead', 'sub_target_value' => '60', 'sub_target_note' => null],
+                ['organization_id' => $orgB, 'ownership_role' => 'co_owner', 'sub_target_value' => '40', 'sub_target_note' => 'ร่วม'],
+            ],
+        ));
+        $this->assertTrue($created['ok']);
+        $rows = $this->ownerRows((int) $created['id']);
+        $this->assertCount(2, $rows);
+        $this->assertSame([$orgA, $orgB], array_map(static fn (array $r): int => (int) $r['organization_id'], $rows));
+    }
+
     /** @return array{id:int,role:string} */
     private function grantedUser(string $roleCode, int $orgId): array
     {

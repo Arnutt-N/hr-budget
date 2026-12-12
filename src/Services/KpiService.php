@@ -190,9 +190,34 @@ final class KpiService
         ));
     }
 
+    /**
+     * PR-07 publish gate: a target row is not publishable without an
+     * organization and a period. Full-scope callers may still create the
+     * legacy global (owner-less) target, but a null period_value on a
+     * non-yearly target is never publishable.
+     *
+     * @return array<string,string> field => message, empty when publishable
+     */
+    public static function publishGate(UpsertKpiTargetDto $dto): array
+    {
+        $errors = [];
+        if ($dto->periodType === 'quarterly'
+            && ($dto->periodValue === null || $dto->periodValue < 1 || $dto->periodValue > 4)) {
+            $errors['period_value'] = 'ไตรมาสต้องอยู่ระหว่าง 1 ถึง 4 ก่อนเผยแพร่';
+        }
+        if ($dto->periodType === 'yearly' && $dto->periodValue !== null) {
+            $errors['period_value'] = 'เป้าหมายรายปีต้องไม่ระบุ period_value ก่อนเผยแพร่';
+        }
+
+        return $errors;
+    }
+
     /** @param array<string,mixed> $user @return array{ok:bool,id?:int,error?:string} */
     public function createTarget(array $user, UpsertKpiTargetDto $dto): array
     {
+        if (self::publishGate($dto) !== []) {
+            return ['ok' => false, 'error' => 'unpublishable_period'];
+        }
         if (!$this->repo->definitionExists($dto->kpiDefinitionId)) {
             return ['ok' => false, 'error' => 'definition_not_found'];
         }
@@ -231,6 +256,9 @@ final class KpiService
     /** @param array<string,mixed> $user @return array{ok:bool,error?:string} */
     public function updateTarget(array $user, int $id, UpsertKpiTargetDto $dto): array
     {
+        if (self::publishGate($dto) !== []) {
+            return ['ok' => false, 'error' => 'unpublishable_period'];
+        }
         $target = $this->repo->findTarget($id);
         if ($target === null) {
             return ['ok' => false, 'error' => 'not_found'];
