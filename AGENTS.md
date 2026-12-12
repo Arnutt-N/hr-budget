@@ -356,7 +356,7 @@ supported surface.
 
 - **No migration framework.** Files in `database/migrations/` are hand-written SQL applied via
   the runners in that directory (`run_migrations.bat` / `run_migrations.sh`, shell out to
-  `mysql` CLI). Range currently `001`–`113` in the manifest (111 gated).
+  `mysql` CLI). Range currently `001`–`115` in the manifest (111 gated).
 - **ขาว-แดง/แผนปฏิบัติการฯ schema (PR 3A, migrations 106–110).** `strategic_nodes` +
   `plan_strategic_links` (strategy tree and plan links), `mtef_projections` (deduped by
   `grain_key`; `MtefRepository::grainKey()` is the PHP mirror), `multi_year_commitments` +

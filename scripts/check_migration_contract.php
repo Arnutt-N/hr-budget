@@ -112,6 +112,23 @@ if ($code !== 0) {
 }
 ok('pre-102 record seeded without a revision column');
 
+// 115 gets the same treatment: the pre-115 schema has no revision,
+// idempotency_key or content_hash, and one known request row must exist before
+// the forward run so the revision backfill is observable.
+[$code, $out] = mysqlRun($mysql, [...$db, '-N', '-B', '-e',
+    "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
+    . "AND TABLE_NAME = 'budget_requests' AND COLUMN_NAME IN ('revision', 'idempotency_key', 'content_hash')"], $pass);
+if ($code !== 0 || trim($out) !== '0') {
+    fail('the snapshot already carries a 115 column; the pre-115 fixture is invalid');
+}
+[$code, , $err] = mysqlRun($mysql, [...$db, '-e',
+    "INSERT INTO budget_requests (fiscal_year, request_title, created_by) "
+    . "SELECT 2569, 'contract-pre-115', MIN(id) FROM users"], $pass);
+if ($code !== 0) {
+    fail('could not seed a pre-115 request: ' . trim($err));
+}
+ok('pre-115 request seeded without revision, idempotency_key or content_hash');
+
 // 2. Forward run through the real runner.
 $runEnv = [
     'PATH' => getenv('PATH'),
@@ -126,6 +143,12 @@ $runEnv = [
     'DB_PASSWORD' => $pass,
     'CONFIRM' => 'yes',
 ];
+// Pass ENV_FILE through when the caller set it, so a run pointed at a missing
+// file keeps the app .env out of the runner.
+$envFileOverride = getenv('ENV_FILE');
+if ($envFileOverride !== false && $envFileOverride !== '') {
+    $runEnv['ENV_FILE'] = $envFileOverride;
+}
 // Windows: a slim child env needs SystemRoot, or Winsock cannot open a socket
 // (10106) and the mysql client fails to connect.
 if (PHP_OS_FAMILY === 'Windows') {
@@ -288,5 +311,94 @@ if ($code !== 0 || trim($out) !== '1') {
     fail('re-applied 113 did not restore positions.active_pay_no');
 }
 ok('113 rollback reconciles and a forward run restores active-only uniques');
+
+// 8. 115 budget_requests revision, idempotency_key, content_hash. The first
+// forward run applied 115 on top of the pre-115 request seeded before it.
+$scalar = static function (string $sql) use ($mysql, $db, $pass): string {
+    [$code, $out, $err] = mysqlRun($mysql, [...$db, '-N', '-B', '-e', $sql], $pass);
+    if ($code !== 0) {
+        fail('query failed: ' . trim($err) . ' :: ' . $sql);
+    }
+
+    return trim($out);
+};
+$columns115 = "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
+    . "AND TABLE_NAME = 'budget_requests' AND COLUMN_NAME IN ('revision', 'idempotency_key', 'content_hash')";
+$index115 = "SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() "
+    . "AND TABLE_NAME = 'budget_requests' AND INDEX_NAME = 'uq_budget_requests_creator_idem'";
+$ledger115 = "SELECT COUNT(*) FROM schema_migrations "
+    . "WHERE filename = '115_add_budget_request_revision_idempotency.sql'";
+$preRow115 = "SELECT revision FROM budget_requests WHERE request_title = 'contract-pre-115'";
+
+if ($scalar($columns115) !== '3' || $scalar($index115) === '0') {
+    fail('115 did not add the three columns and the creator/idempotency unique index');
+}
+if ($scalar($preRow115) !== '1' || $scalar('SELECT COUNT(*) FROM budget_requests WHERE revision <> 1') !== '0') {
+    fail('rows that existed before 115 did not default to revision 1');
+}
+if ($scalar("SELECT COLUMN_DEFAULT FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
+    . "AND TABLE_NAME = 'budget_requests' AND COLUMN_NAME = 'revision'") !== '1') {
+    fail('115 revision column default is not 1');
+}
+ok('115 adds revision defaulting to 1 for the existing requests');
+
+[$code, $out] = $run();
+if ($code !== 0 || !str_contains($out, 'SKIP 115_add_budget_request_revision_idempotency.sql')
+    || str_contains($out, 'Applying ')) {
+    fail('repeat forward run is not a no-op for 115');
+}
+ok('115 repeat forward run is a no-op');
+
+// Rollback drops the index before the columns (dropping idempotency_key alone
+// would shrink the unique index to created_by), reconciles the ledger, and a
+// forward run restores everything with the existing row back at revision 1.
+$rollback115 = (string) file_get_contents($root . '/database/migrations/115_rollback_add_budget_request_revision_idempotency.sql');
+[$code, , $err] = mysqlRun($mysql, $db, $pass, $rollback115);
+if ($code !== 0) {
+    fail('115 rollback failed: ' . trim($err));
+}
+if ($scalar($columns115) !== '0' || $scalar($index115) !== '0') {
+    fail('115 rollback did not remove the columns and the unique index');
+}
+if ($scalar("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() "
+    . "AND TABLE_NAME = 'budget_requests' AND NON_UNIQUE = 0 AND COLUMN_NAME = 'created_by'") !== '0') {
+    fail('115 rollback left a unique index on created_by');
+}
+if ($scalar($ledger115) !== '0') {
+    fail('115 rollback did not reconcile its ledger row');
+}
+[$code, $out] = $run();
+if ($code !== 0 || !str_contains($out, 'Applying 115_add_budget_request_revision_idempotency.sql... SUCCESS')) {
+    fail('forward-after-rollback did not re-apply 115');
+}
+if ($scalar($columns115) !== '3' || $scalar($index115) === '0' || $scalar($preRow115) !== '1') {
+    fail('re-applied 115 did not restore the columns, the index, and revision 1');
+}
+ok('115 rollback removes columns and ledger row, and a forward run restores them');
+
+// The unique index: one (created_by, idempotency_key) per creator, NULL keys repeat.
+$insert115 = static fn (string $title, string $key): string => "INSERT INTO budget_requests "
+    . "(fiscal_year, request_title, created_by, idempotency_key, content_hash) "
+    . "SELECT 2569, '{$title}', MIN(id), {$key}, NULL FROM users";
+[$code, , $err] = mysqlRun($mysql, [...$db, '-e', $insert115('contract-idem-a', "'contract-key'")], $pass);
+if ($code !== 0) {
+    fail('first request with an idempotency key was rejected: ' . trim($err));
+}
+[$code, , $err] = mysqlRun($mysql, [...$db, '-e', $insert115('contract-idem-b', "'contract-key'")], $pass);
+if ($code === 0 || !str_contains($err, '1062')) {
+    fail('a duplicate (created_by, idempotency_key) was not rejected with 1062: ' . trim($err));
+}
+ok('unique index rejects a duplicate (created_by, idempotency_key)');
+foreach (['contract-null-a', 'contract-null-b'] as $title) {
+    [$code, , $err] = mysqlRun($mysql, [...$db, '-e', $insert115($title, 'NULL')], $pass);
+    if ($code !== 0) {
+        fail('a request without an idempotency key was rejected: ' . trim($err));
+    }
+}
+if ($scalar("SELECT COUNT(*) FROM budget_requests WHERE request_title LIKE 'contract-null-%' "
+    . "AND idempotency_key IS NULL") !== '2') {
+    fail('two requests with NULL idempotency keys did not both persist');
+}
+ok('unique index allows two NULL idempotency keys');
 
 fwrite(STDOUT, "Migration contract holds.\n");

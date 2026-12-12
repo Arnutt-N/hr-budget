@@ -51,7 +51,7 @@ pinned SHA proves nothing about the release candidate.
 | Code SHA | `git rev-parse HEAD` on the release branch | Full 40 character SHA |
 | Deploy artifact SHA | Same code SHA, checked with `--git` | Full 40 character SHA must differ from a short SHA. Reject short forms. |
 | Database snapshot | `database/hr_budget_only.sql` lineage constant in `scripts/apply_migrations.php` | Lineage string, currently `hr_budget_only.sql@fiscal-p2` |
-| Manifest tail | Last line of `database/migrations/migrations.manifest` | Currently `113_soft_delete_active_uniques.sql`. Migration 111 is gated and absent from the manifest. |
+| Manifest tail | Last line of `database/migrations/migrations.manifest` | Currently `115_add_budget_request_revision_idempotency.sql`. Migration 111 is gated and absent from the manifest. |
 | Test database | Local test run | Must end in `_test`, normally `hr_budget_test`. The suite refuses any other name. |
 | Plesk live SHA | Plesk Git pull target on `main` | Record before deploy for rollback. See section 3. |
 
@@ -283,7 +283,7 @@ the failed release ran migrations.
    ```
 
    Compare the output with `database/migrations/migrations.manifest`.
-   Every manifest file through `113_soft_delete_active_uniques.sql`
+   Every manifest file through `115_add_budget_request_revision_idempotency.sql`
    must appear once. Migration 111 must not appear while it stays gated.
 6. Re-run the contract check on a disposable schema before the next
    forward attempt.
