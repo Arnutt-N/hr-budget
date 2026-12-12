@@ -102,6 +102,30 @@ function fiscalImportSourceYear(array $rows): ?int
         : null;
 }
 
+/**
+ * Extract the Buddhist fiscal year from budget sheet rows.
+ *
+ * The budget sheet carries the CE year in column B of every data row
+ * (header row 1: AGC, ปี, รหัสงบประมาณ, ข้อความแบบยาว). CE years below
+ * 2500 are converted to BE by adding 543. Returns null when no data row
+ * carries a readable 4-digit year.
+ *
+ * @param list<list<mixed>> $rows
+ */
+function fiscalImportBudgetSourceYear(array $rows): ?int
+{
+    foreach (array_slice($rows, 1) as $row) {
+        $year = fiscalImportCell($row[1] ?? '');
+        if (preg_match('/^\d{4}$/D', $year) === 1) {
+            $yearInt = (int) $year;
+
+            return $yearInt < 2500 ? $yearInt + 543 : $yearInt;
+        }
+    }
+
+    return null;
+}
+
 function parseActivityRows(array $rows, string $sourceFile, string $sourceSheet): array
 {
     $activities = [];
