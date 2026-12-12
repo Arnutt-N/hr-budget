@@ -324,6 +324,31 @@ def projection_type(base_year: int, target_year: int) -> str:
     return "forward_estimate"
 
 
+def validate_mtef_batch(rows: list[dict[str, Any]]) -> list[str]:
+    """PR-07 gate: every MTEF row carries a base year and a consistent type.
+
+    A row without base_fiscal_year, or whose projection_type disagrees with
+    projection_type(base, target), blocks publish. Detail-shaped rows
+    (allocated_pba without MTEF grain fields) are mixed-grain and flagged.
+    """
+    errors: list[str] = []
+    for r in rows:
+        if "allocated_pba" in r and "target_fiscal_year" not in r:
+            errors.append("mixed grain: detail row in MTEF batch")
+            continue
+        base = r.get("base_fiscal_year")
+        target = r.get("target_fiscal_year")
+        if base is None or target is None:
+            errors.append("missing base_fiscal_year/target_fiscal_year")
+            continue
+        expected = projection_type(int(base), int(target))
+        if (r.get("projection_type") or "").strip() != expected:
+            errors.append(
+                f"projection_type {(r.get('projection_type') or '')!r} != {expected!r} for base {base} -> target {target}"
+            )
+    return errors
+
+
 def load_departments(docs: dict[int, str]) -> dict[int, dict[str, Any]]:
     out: dict[int, dict[str, Any]] = {}
     for year, path in docs.items():
@@ -677,10 +702,13 @@ def main(argv: list[str] | None = None) -> int:
     print(BLOCKED_STRATEGIC, flush=True)
     print(BLOCKED_MULTIYEAR, flush=True)
 
-    if args.check and not run_checks(data, selected, args.all_agencies):
-        print("Aborting: no output written (--check failed).", flush=True)
-        return 1
     if args.check:
+        linkage = validate_mtef_batch(out["mtef_projections"])
+        for line in linkage:
+            print(f"LINKAGE FAIL {line}", flush=True)
+        if linkage or not run_checks(data, selected, args.all_agencies):
+            print("Aborting: no output written (--check failed).", flush=True)
+            return 1
         print("\nAll reconciliation checks passed.", flush=True)
 
     if args.output_json:

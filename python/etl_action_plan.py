@@ -65,6 +65,94 @@ BLOCKED_QUARTERLY_NOTE = (
     "  do not add up to their own annual totals in the source document."
 )
 
+QUARTERLY_TOLERANCE = 0.05
+
+
+def _amount(value: Any) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    return parse_amount(str(value))
+
+
+def validate_detail_batch(rows: list[dict[str, Any]]) -> list[str]:
+    """PR-07 grain gate: a publish batch holds detail rows only.
+
+    Detail rows carry an expense_code; summary/subtotal rows (empty code,
+    allocated_pba present) are never summed with detail rows. Mixed-grain
+    batches and summary-only batches both fail.
+    """
+    errors: list[str] = []
+    has_detail = any((r.get("expense_code") or "").strip() for r in rows)
+    has_summary = any(
+        not (r.get("expense_code") or "").strip() and r.get("allocated_pba") is not None
+        for r in rows
+    )
+    if has_summary and has_detail:
+        errors.append("mixed grain: summary rows must not be summed with detail rows")
+    elif has_summary:
+        errors.append("summary rows only: detail rows required")
+    elif rows and not has_detail:
+        errors.append("missing detail rows: expense_code required")
+    return errors
+
+
+def validate_kpi_linkage(batch: dict[str, Any]) -> list[str]:
+    """PR-07 publish gate: every KPI target row needs org + period.
+
+    Bridge rows (kpi_target_organizations) are the source of truth for
+    ownership; a target without a bridge row (or with an unresolved
+    organization_code) blocks publish. Quarterly targets need
+    period_value 1-4; yearly targets need none.
+    """
+    errors: list[str] = []
+    targets = batch.get("kpi_targets", [])
+    bridges = batch.get("kpi_target_organizations", [])
+    bridge_codes = {
+        (b.get("kpi_code"), b.get("fiscal_year"))
+        for b in bridges
+        if (b.get("organization_code") or "").strip()
+    }
+    for t in targets:
+        code = t.get("kpi_code") or t.get("code") or "?"
+        year = t.get("fiscal_year")
+        period_type = (t.get("period_type") or "").strip()
+        period_value = t.get("period_value")
+        if period_type == "quarterly":
+            try:
+                pv = int(period_value)  # type: ignore[arg-type]
+            except (TypeError, ValueError):
+                errors.append(f"{code}: quarterly target missing period_value")
+                pv = -1
+            if pv < 1 or pv > 4:
+                errors.append(f"{code}: quarterly period_value must be 1-4")
+        elif period_type == "yearly":
+            if period_value is not None and str(period_value).strip() not in ("", "None"):
+                errors.append(f"{code}: yearly target must not carry period_value")
+        elif period_type:
+            errors.append(f"{code}: unknown period_type {period_type!r}")
+        else:
+            errors.append(f"{code}: period_type required")
+        if (code, year) not in bridge_codes:
+            errors.append(f"{code}: missing organization bridge row for {year}")
+    return errors
+
+
+def validate_quarterly_batch(rows: list[dict[str, Any]]) -> list[str]:
+    """PR-07 gate: q1+q2+q3+q4 equals total_amount within 0.05 baht."""
+    errors: list[str] = []
+    for r in rows:
+        vals = [_amount(r.get(k)) for k in ("q1_amount", "q2_amount", "q3_amount", "q4_amount", "total_amount")]
+        if any(v is None for v in vals):
+            errors.append(f"{r.get('activity_name') or '?'}: missing quarter amount")
+            continue
+        if abs(sum(vals[:4]) - vals[4]) > QUARTERLY_TOLERANCE + 1e-9:
+            errors.append(
+                f"{r.get('activity_name') or '?'}: quarters do not sum to total within 0.05 baht"
+            )
+    return errors
+
 
 def find_documents() -> dict[int, str]:
     return _find_documents(DOCS_DIR, YEARS, "*แผนปฏิบัติการ*{year}*.md")
@@ -526,7 +614,7 @@ def parse_quarterly_plans(
             if "โครงการ" in raw_name or "ผลผลิต" in raw_name:
                 current_project = name
             continue
-        if abs(total - annual) > TOLERANCE:
+        if abs(total - annual) > QUARTERLY_TOLERANCE:
             skipped.append(
                 f"quarter sum {total:,.2f} != annual {annual:,.2f}: {name[:60]}"
             )
@@ -726,10 +814,13 @@ def main(argv: list[str] | None = None) -> int:
     print(BLOCKED_MULTIYEAR, flush=True)
     print(BLOCKED_QUARTERLY_NOTE, flush=True)
 
-    if args.check and not run_checks(info):
-        print("Aborting: no output written (--check failed).", flush=True)
-        return 1
     if args.check:
+        linkage = validate_detail_batch(out["budget_line_items"]) + validate_kpi_linkage(out) + validate_quarterly_batch(out["budget_quarterly_plans"])
+        for line in linkage:
+            print(f"LINKAGE FAIL {line}", flush=True)
+        if linkage or not run_checks(info):
+            print("Aborting: no output written (--check failed).", flush=True)
+            return 1
         print("\nAll reconciliation checks passed.", flush=True)
 
     if args.output_json:
