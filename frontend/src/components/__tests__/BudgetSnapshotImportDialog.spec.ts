@@ -2,10 +2,14 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
-const { importMock } = vi.hoisted(() => ({ importMock: vi.fn() }))
+const { importMock, rollbackMock } = vi.hoisted(() => ({
+  importMock: vi.fn(),
+  rollbackMock: vi.fn(),
+}))
 
 vi.mock('@/api/budgetSnapshots', () => ({
   importSnapshots: (body: unknown) => importMock(body),
+  importSnapshotsRollback: (batchId: string) => rollbackMock(batchId),
 }))
 
 import BudgetSnapshotImportDialog from '../BudgetSnapshotImportDialog.vue'
@@ -67,21 +71,29 @@ function confirmButton(wrapper: ReturnType<typeof mountDialog>) {
   return wrapper.findAll('button').find((button) => button.text().includes('ยืนยันบันทึก'))
 }
 
+const HASH = 'a'.repeat(64)
+
+function okData(overrides: Record<string, unknown> = {}) {
+  return {
+    valid_count: 2, errors: [], inserted: 0, updated: 0, dry_run: true,
+    content_hash: HASH, batch_id: null, unchanged: false,
+    ...overrides,
+  }
+}
+
 describe('BudgetSnapshotImportDialog', () => {
   beforeEach(() => {
     importMock.mockReset()
+    rollbackMock.mockReset()
   })
 
   test('parses a CSV file and previews it with a dry run', async () => {
-    importMock.mockResolvedValueOnce({
-      success: true,
-      data: { valid_count: 2, errors: [], inserted: 0, updated: 0, dry_run: true },
-    })
+    importMock.mockResolvedValueOnce({ success: true, data: okData() })
     const wrapper = mountDialog()
 
     await pickFile(wrapper, 'rows.csv', CSV)
 
-    expect(importMock).toHaveBeenCalledWith({ rows: PARSED_ROWS, dry_run: true })
+    expect(importMock).toHaveBeenCalledWith({ rows: PARSED_ROWS, dry_run: true, content_hash: undefined })
     expect(wrapper.text()).toContain('ตรวจพบ 2 รายการถูกต้อง')
     expect(wrapper.text()).toContain('ทั้งหมด 2 รายการ')
     expect(confirmButton(wrapper)?.attributes('disabled')).toBeUndefined()
@@ -89,13 +101,10 @@ describe('BudgetSnapshotImportDialog', () => {
 
   test('confirms with dry_run false, shows counts and emits imported', async () => {
     importMock
+      .mockResolvedValueOnce({ success: true, data: okData() })
       .mockResolvedValueOnce({
         success: true,
-        data: { valid_count: 2, errors: [], inserted: 0, updated: 0, dry_run: true },
-      })
-      .mockResolvedValueOnce({
-        success: true,
-        data: { valid_count: 2, errors: [], inserted: 1, updated: 1, dry_run: false },
+        data: okData({ inserted: 1, updated: 1, dry_run: false, batch_id: HASH }),
       })
     const wrapper = mountDialog()
 
@@ -103,10 +112,37 @@ describe('BudgetSnapshotImportDialog', () => {
     await confirmButton(wrapper)!.trigger('click')
     await flushPromises()
 
-    expect(importMock).toHaveBeenLastCalledWith({ rows: PARSED_ROWS, dry_run: false })
+    expect(importMock).toHaveBeenLastCalledWith({ rows: PARSED_ROWS, dry_run: false, content_hash: undefined })
     expect(wrapper.text()).toContain('เพิ่ม 1 รายการ')
     expect(wrapper.text()).toContain('อัปเดต 1 รายการ')
     expect(wrapper.emitted('imported')).toHaveLength(1)
+  })
+
+  test('shows unchanged notice and rollback after a no-op re-import', async () => {
+    importMock
+      .mockResolvedValueOnce({ success: true, data: okData() })
+      .mockResolvedValueOnce({
+        success: true,
+        data: okData({ dry_run: false, batch_id: HASH, unchanged: true }),
+      })
+    rollbackMock.mockResolvedValueOnce({
+      success: true,
+      data: { batch_id: HASH, deleted: 1, skipped: 1, restored: 0 },
+    })
+    const wrapper = mountDialog()
+
+    await pickFile(wrapper, 'rows.csv', CSV)
+    await confirmButton(wrapper)!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('เคยนำเข้าแล้วด้วยค่าเดิม')
+    const rollbackBtn = wrapper.findAll('button').find((b) => b.text().includes('ย้อนชุดนี้'))
+    await rollbackBtn!.trigger('click')
+    await flushPromises()
+
+    expect(rollbackMock).toHaveBeenCalledWith(HASH)
+    expect(wrapper.text()).toContain('ลบ 1 รายการ')
+    expect(wrapper.text()).toContain('คงค่าใหม่ที่แก้ภายหลัง 1 รายการ')
   })
 
   test('blocks confirmation when the dry run reports errors', async () => {
@@ -145,13 +181,13 @@ describe('BudgetSnapshotImportDialog', () => {
   test('accepts a JSON array file', async () => {
     importMock.mockResolvedValueOnce({
       success: true,
-      data: { valid_count: 1, errors: [], inserted: 0, updated: 0, dry_run: true },
+      data: okData({ valid_count: 1 }),
     })
     const wrapper = mountDialog()
     const rows = [{ ...PARSED_ROWS[0] }]
 
     await pickFile(wrapper, 'rows.json', JSON.stringify(rows))
 
-    expect(importMock).toHaveBeenCalledWith({ rows, dry_run: true })
+    expect(importMock).toHaveBeenCalledWith({ rows, dry_run: true, content_hash: undefined })
   })
 })

@@ -27,6 +27,7 @@ explicit code -> id map and refuses to guess).
 import argparse
 import datetime
 import glob
+import hashlib
 import json
 import os
 import re
@@ -40,6 +41,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS_DIR = os.path.join(ROOT, "secrets", "docs", "ผลเบิกจ่าย")
 YEARS = ("2568", "2569")
 OUT_SQL = os.path.join(ROOT, "python", "import_budget_snapshots.sql")
+
+# PR-03 (R03): content hash binds a batch to file+parser+year+org. Bump on any
+# parser change that can alter row values; same hash == same file re-import.
+PARSER_VERSION = "1"
+BATCH_META_SCHEMA = "pr03-batch-v2"
+# 24 monthly close-of-period points: 2 fiscal years x 12 months.
+EXPECTED_PERIOD_COUNT = 24
 
 TITLE_RE = re.compile(r"รายละเอียดงบประมาณที่ได้รับจัดสรร")
 TOTAL_RE = re.compile(r"^รวมงบประมาณทั้งสิ้น")
@@ -332,6 +340,79 @@ def write_sql(agg):
     os.replace(tmp_path, OUT_SQL)
 
 
+def dedupe_by_org_period(
+    rows: list[dict],
+) -> tuple[list[dict], list[tuple[int | str, int, str]]]:
+    """Collapse rows on (org, period): PDF 24 point + markdown twin = one point.
+
+    Key is (organization_id, fiscal_year, snapshot_date). Identical twins
+    collapse silently; conflicting twins keep the first and are reported so
+    the caller can refuse rather than guess. Returns (kept, conflicts).
+    """
+    kept: list[dict] = {}
+    conflicts: list[tuple[int | str, int, str]] = []
+    for row in rows:
+        key = (row["organization_id"], row["fiscal_year"], row["snapshot_date"])
+        if key in kept:
+            if kept[key] != row:
+                conflicts.append(key)
+            continue
+        kept[key] = row
+    return list(kept.values()), conflicts
+
+
+def canonical_batch_hash(
+    rows: list[dict], pdf_paths: list[str], parser_version: str
+) -> str:
+    """sha256 over canonical rows + per-file sha256 + parser version + year/org.
+
+    Rows are sorted by (organization_id, period, scope) and dumped with
+    sort_keys so row order never changes the hash. `pdf_paths` contributes
+    only file-name + file-sha256 pairs, so a changed PDF forces a re-preview
+    even before row values move.
+    """
+    def _file_sha256(p: str) -> str:
+        with open(p, "rb") as fh:
+            return hashlib.sha256(fh.read()).hexdigest()
+
+    material = {
+        "schema": BATCH_META_SCHEMA,
+        "parser_version": parser_version,
+        "files": [
+            {"name": os.path.basename(p), "sha256": _file_sha256(p)}
+            for p in sorted(pdf_paths)
+        ],
+        "years": sorted({int(r["fiscal_year"]) for r in rows}),
+        "orgs": sorted({int(r["organization_id"]) for r in rows}),
+        "rows": sorted(
+            rows,
+            key=lambda r: (
+                int(r["organization_id"]),
+                int(r["fiscal_year"]),
+                str(r["snapshot_date"]),
+                str(r["snapshot_scope"]),
+            ),
+        ),
+    }
+    payload = json.dumps(material, sort_keys=True, ensure_ascii=False).encode(
+        "utf-8"
+    )
+    return hashlib.sha256(payload).hexdigest()
+
+
+def import_batch_meta(
+    rows: list[dict], pdf_paths: list[str], parser_version: str = PARSER_VERSION
+) -> dict:
+    """Batch identity emitted beside rows: content hash + provenance."""
+    return {
+        "schema": BATCH_META_SCHEMA,
+        "content_hash": canonical_batch_hash(rows, pdf_paths, parser_version),
+        "parser_version": parser_version,
+        "files": [os.path.basename(p) for p in sorted(pdf_paths)],
+        "row_count": len(rows),
+    }
+
+
 def load_org_ids(path):
     with open(path, encoding="utf-8") as fh:
         raw = json.load(fh)
@@ -351,7 +432,7 @@ def load_org_ids(path):
     return org_ids
 
 
-def write_json(agg, path, org_ids):
+def write_json(agg, path, org_ids, pdf_paths=None):
     missing = sorted({code for code, _, _ in agg if code not in org_ids})
     if missing:
         raise ValueError(
@@ -376,9 +457,25 @@ def write_json(agg, path, org_ids):
             "net_budget": f"{t['net_budget']:.2f}",
         })
 
+    # PR-03: a markdown twin of a PDF contributes the same (org, period) rows.
+    # Dedupe before hashing/writing so 24 points, not 48, reach the import.
+    rows, conflicts = dedupe_by_org_period(rows)
+    if conflicts:
+        raise ValueError(
+            "แถวซ้ำที่ขัดแย้งกันเองสำหรับ (หน่วยงาน, ปี, งวด): "
+            + ", ".join(f"{k[0]}/{k[1]}/{k[2]}" for k in conflicts)
+        )
+
+    batch = import_batch_meta(rows, pdf_paths or [])
+
     tmp_path = f"{path}.tmp"
     with open(tmp_path, "w", encoding="utf-8") as fh:
-        json.dump({"rows": rows}, fh, ensure_ascii=False, indent=2)
+        json.dump(
+            {"schema": BATCH_META_SCHEMA, "batch": batch, "rows": rows},
+            fh,
+            ensure_ascii=False,
+            indent=2,
+        )
         fh.write("\n")
     os.replace(tmp_path, path)
     return len(rows)
@@ -476,7 +573,7 @@ def main(argv=None):
 
     if args.output_json:
         try:
-            count = write_json(agg, args.output_json, org_ids)
+            count = write_json(agg, args.output_json, org_ids, pdfs)
         except (OSError, ValueError) as e:
             print(f"--output-json error: {e}", flush=True)
             return 2

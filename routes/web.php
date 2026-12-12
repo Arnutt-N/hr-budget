@@ -286,6 +286,7 @@ Router::get('/api/v1/reports/expenditure-nature', [ApiStrategicController::class
 Router::get('/api/v1/budget-snapshots/dates', [ApiBudgetSnapshotController::class, 'dates']);
 Router::get('/api/v1/budget-snapshots/latest', [ApiBudgetSnapshotController::class, 'latest']);
 Router::post('/api/v1/budget-snapshots/import', [ApiBudgetSnapshotController::class, 'import']);
+Router::post('/api/v1/budget-snapshots/rollback', [ApiBudgetSnapshotController::class, 'rollback']);
 
 Router::get('/api/v1/reports/fiscal-codes/years', [ApiFiscalCodeReportController::class, 'years']);
 Router::get('/api/v1/reports/fiscal-codes/by-expense-category', [ApiFiscalCodeReportController::class, 'byExpenseCategory']);

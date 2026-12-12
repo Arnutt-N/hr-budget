@@ -35,3 +35,13 @@ export async function importSnapshots(body: ImportBody): Promise<ApiResponse<Imp
     body: JSON.stringify(body),
   })
 }
+
+/** PR-03: roll back one imported batch by its content hash (batch id). */
+export async function importSnapshotsRollback(
+  batchId: string,
+): Promise<ApiResponse<import('@/types/budget-snapshot').RollbackResult>> {
+  return apiFetch<import('@/types/budget-snapshot').RollbackResult>(
+    '/budget-snapshots/rollback',
+    { method: 'POST', body: JSON.stringify({ batch_id: batchId }) },
+  )
+}
