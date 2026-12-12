@@ -20,8 +20,8 @@ import { fetchThaidStatus, fetchThaidFlash, thaidLoginUrl } from '@/api/auth'
 // on the inputs below).
 const REMEMBER_EMAIL_KEY = 'hr_budget.login.email'
 
-const emailPt = { root: { autocomplete: 'email' } }
-const passwordPt = { root: { autocomplete: 'current-password' } }
+const emailPt = { root: { id: 'login-email', autocomplete: 'email' } }
+const passwordPt = { root: { id: 'login-password', autocomplete: 'current-password' } }
 
 const router = useRouter()
 const route = useRoute()
