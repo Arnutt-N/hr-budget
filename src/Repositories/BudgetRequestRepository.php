@@ -54,7 +54,8 @@ class BudgetRequestRepository
     public function update(int $id, array $data): bool
     {
         $allowed = ['fiscal_year', 'request_title', 'request_status', 'total_amount',
-            'submitted_at', 'approved_at', 'rejected_at', 'rejected_reason', 'org_id'];
+            'submitted_at', 'approved_at', 'rejected_at', 'rejected_reason', 'org_id',
+            'revision', 'idempotency_key', 'content_hash'];
 
         $updateData = [];
         foreach ($allowed as $field) {
@@ -83,7 +84,7 @@ class BudgetRequestRepository
     {
         $allowed = ['request_status', 'total_amount', 'submitted_at', 'approved_at',
             'rejected_at', 'rejected_reason', 'current_level', 'request_title',
-            'fiscal_year', 'org_id'];
+            'fiscal_year', 'org_id', 'revision', 'idempotency_key', 'content_hash'];
 
         $updateData = [];
         foreach ($allowed as $field) {
@@ -122,6 +123,62 @@ class BudgetRequestRepository
         // an update whose values already matched. The row is locked and still
         // matched the expected status, so the transition succeeded.
         return true;
+    }
+
+    /**
+     * Optimistic-lock header+items save (PR-09 P1): bump revision and apply
+     * $data only when the stored revision still matches $expectedRevision.
+     * Returns false when another tab saved first (stale revision -> 409).
+     * Mirrors DisbursementRecordRepository::markSaved().
+     *
+     * @param array<string,mixed> $data
+     */
+    public function updateWhereRevision(int $id, string $expectedStatus, int $expectedRevision, array $data): bool
+    {
+        $allowed = ['request_status', 'total_amount', 'submitted_at', 'approved_at',
+            'rejected_at', 'rejected_reason', 'current_level', 'request_title',
+            'fiscal_year', 'org_id', 'revision', 'idempotency_key', 'content_hash'];
+
+        $updateData = [];
+        foreach ($allowed as $field) {
+            if (array_key_exists($field, $data)) {
+                $updateData[$field] = $data[$field];
+            }
+        }
+        // Revision always advances by exactly one from the expected value.
+        $updateData['revision'] = $expectedRevision + 1;
+
+        $lock = Database::getInstance()->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql'
+            ? ' FOR UPDATE'
+            : '';
+        $matches = Database::queryOne(
+            'SELECT id FROM budget_requests WHERE id = ? AND request_status = ? AND revision = ?' . $lock,
+            [$id, $expectedStatus, $expectedRevision]
+        );
+        if ($matches === null) {
+            return false;
+        }
+
+        Database::update(
+            'budget_requests',
+            $updateData,
+            'id = ? AND request_status = ? AND revision = ?',
+            [$id, $expectedStatus, $expectedRevision],
+        );
+
+        return true;
+    }
+
+    /**
+     * Same (created_by, idempotency_key) replay lookup (PR-09 P1).
+     * Returns the stored row (id + content_hash) or null.
+     */
+    public function findByIdempotencyKey(int $userId, string $key): ?array
+    {
+        return Database::queryOne(
+            'SELECT id, content_hash FROM budget_requests WHERE created_by = ? AND idempotency_key = ?',
+            [$userId, $key]
+        );
     }
 
     /** Atomic delete: only when the request still has the expected status. */

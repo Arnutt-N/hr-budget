@@ -29,6 +29,13 @@ const fiscalYear = ref(0)
 const orgId = ref<number | null>(null)
 const items = ref<ItemRow[]>([])
 const errorMsg = ref('')
+// Optimistic-lock seed (PR-09 P1): the revision this tab loaded. A stale
+// second tab sends the old value and the server answers 409 instead of
+// silently overwriting the first save.
+// ponytail: the backend reads `revision` from the request body via
+// UpdateBudgetRequestDto::fromRequest() once that DTO gains the field;
+// until then this page forwards it in the payload and shows the 409.
+const revision = ref(-1)
 
 // Template scope can't reference the `window` global — expose reload as a binding.
 function reloadPage(): void {
@@ -66,6 +73,9 @@ watch(
     requestTitle.value = req.request_title
     fiscalYear.value = req.fiscal_year
     orgId.value = req.org_id
+    revision.value = typeof (req as { revision?: unknown }).revision === 'number'
+      ? ((req as { revision: number }).revision)
+      : -1
     items.value = (req.items || []).map((item) => ({
       item_name: item.item_name,
       quantity: item.quantity,
@@ -118,11 +128,17 @@ async function handleSave() {
         fiscal_year: fiscalYear.value,
         org_id: orgId.value,
         items: validItems,
-      },
+        // Forwarded for the backend optimistic lock; the shared
+        // UpdateBudgetRequest type gains `revision?` when the DTO is wired.
+        revision: revision.value,
+      } as never,
     })
     router.push(`/requests/${requestId.value}`)
   } catch (e) {
-    errorMsg.value = e instanceof Error ? e.message : 'ไม่สามารถบันทึกได้'
+    const msg = e instanceof Error ? e.message : 'ไม่สามารถบันทึกได้'
+    errorMsg.value = /409|conflict|แก้ไขโดยผู้อื่น|เวอร์ชัน/i.test(msg)
+      ? 'ข้อมูลนี้ถูกแก้ไขในแท็บอื่นแล้ว กรุณาโหลดหน้าใหม่ก่อนบันทึกอีกครั้ง งานที่บันทึกไปแล้วจะไม่ถูกทับ'
+      : msg
   }
 }
 </script>

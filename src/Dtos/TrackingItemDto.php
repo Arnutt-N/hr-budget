@@ -39,12 +39,17 @@ final class TrackingItemDto
             'pending' => $this->pending,
             'po' => $this->po,
         ] as $field => $value) {
-            if (preg_match('/^\d+(\.\d{1,2})?$/', $value) !== 1 || bccomp($value, '0', 2) < 0) {
+            // ponytail: only transfer may go negative (transfer-out). A negative
+            // historical transfer must stay auditable; other fields stay >= 0.
+            $pattern = $field === 'transfer' ? '/^-?\d+(\.\d{1,2})?$/' : '/^\d+(\.\d{1,2})?$/';
+            if (preg_match($pattern, $value) !== 1
+                || ($field !== 'transfer' && bccomp($value, '0', 2) < 0)) {
                 $errors[$field] = 'ยอดต้องเป็นตัวเลขที่ไม่ติดลบ';
                 continue;
             }
             // decimal(15,2) overflow would fail late at the database (M2).
-            if (strlen(explode('.', $value, 2)[0]) > self::MAX_INTEGER_DIGITS) {
+            $intPart = ltrim(explode('.', ltrim($value, '-'), 2)[0], '0');
+            if (strlen($intPart === '' ? '0' : $intPart) > self::MAX_INTEGER_DIGITS) {
                 $errors[$field] = 'ยอดมีจำนวนหลักมากเกินกว่าที่ระบบรองรับ';
             }
         }
@@ -93,6 +98,6 @@ final class TrackingItemDto
 
     private function normalized(string $value): string
     {
-        return preg_match('/^\d+(\.\d{1,2})?$/', $value) === 1 ? bcadd($value, '0', 2) : '0.00';
+        return preg_match('/^-?\d+(\.\d{1,2})?$/', $value) === 1 ? bcadd($value, '0', 2) : '0.00';
     }
 }
