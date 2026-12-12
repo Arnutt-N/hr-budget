@@ -126,9 +126,15 @@ final class BudgetExecutionService
         $projects = array_map([$this, 'finalizeProject'], array_values($grouped));
         usort($projects, static fn (array $a, array $b): int => $b['allocated'] <=> $a['allocated']);
 
+        $organizationLabel = $orgId !== null
+            ? $this->organizationLabel($projects, $orgId)
+            : ($scope['orgIds'] === null ? 'ทุกหน่วยงาน' : 'เฉพาะหน่วยงานตามสิทธิ์');
+
         return [
             'fiscal_year' => $fiscalYear,
             'organization_id' => $orgId,
+            'organization_label' => $organizationLabel,
+            'grain' => $useSnapshots ? 'activity_item' : 'activity',
             'data_source' => $useSnapshots ? 'snapshot' : 'tracking',
             'as_of_date' => $useSnapshots
                 ? $this->snapshotBuilder->latestDate($fiscalYear, $orgIds, $asOfDate)
@@ -188,7 +194,10 @@ final class BudgetExecutionService
                     'pending' => $activity['pending'],
                     'total_used' => $activity['total_used'],
                     'balance' => $activity['balance'],
+                    'balance_negative' => $activity['balance_negative'],
+                    'remaining_negative' => $activity['remaining_negative'],
                     'used_percent' => $activity['used_percent'],
+                    'used_percent_status' => $activity['used_percent_status'],
                 ];
             }
         }
@@ -263,19 +272,49 @@ final class BudgetExecutionService
      * Derive net budget / used / balance / used% from raw money components.
      *
      * @param array<string,float> $m
-     * @return array{net_budget:float,total_used:float,balance:float,used_percent:float}
+     * @return array{net_budget:float,total_used:float,balance:float,used_percent:float,used_percent_status:string,balance_negative:bool}
      */
     private function derive(array $m): array
     {
         $net = $m['allocated'] + $m['transfer'];
         $used = $m['disbursed'] + $m['po'] + $m['pending'];
+        $balance = $net - $used;
 
         return [
             'net_budget' => $net,
             'total_used' => $used,
-            'balance' => $net - $used,
+            'balance' => $balance,
+            'remaining_negative' => $balance < 0,
+            'balance_negative' => $balance < 0,
             'used_percent' => $net > 0 ? round($used / $net * 100, 1) : 0.0,
+            'used_percent_status' => self::percentStatus($net, $used),
         ];
+    }
+
+    private static function percentStatus(float $denominator, float $numerator): string
+    {
+        if ($denominator <= 0) {
+            return 'unavailable';
+        }
+
+        return $numerator > 0 && ($numerator / $denominator * 100) < 0.01 ? 'below_threshold' : 'ok';
+    }
+
+    /** @param array<int,array<string,mixed>> $projects */
+    private function organizationLabel(array $projects, int $orgId): string
+    {
+        foreach ($projects as $project) {
+            foreach ($project['activities'] as $activity) {
+                if ((int) $activity['organization_id'] === $orgId && (string) $activity['org_name'] !== '') {
+                    return (string) $activity['org_name'];
+                }
+            }
+            if ($project['organization_id'] === $orgId && (string) $project['org_name'] !== '') {
+                return (string) $project['org_name'];
+            }
+        }
+
+        return 'หน่วยงานที่เลือก';
     }
 
     /** @param array<int,array<string,mixed>> $projects */
@@ -304,7 +343,9 @@ final class BudgetExecutionService
             'po' => $po,
             'total_used' => $used,
             'remaining' => $net - $used,
+            'remaining_negative' => ($net - $used) < 0,
             'used_percent' => $net > 0 ? round($used / $net * 100, 1) : 0.0,
+            'used_percent_status' => self::percentStatus($net, $used),
         ];
     }
 

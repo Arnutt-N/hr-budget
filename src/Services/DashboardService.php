@@ -32,14 +32,24 @@ final class DashboardService
      *   fiscal_year:int, allocated:float, allocated_pba:?float,
      *   allocated_received:float, transfer:float, total_budget:float,
      *   disbursed:float, pending:float, po:float, total_used:float,
-     *   remaining:float, used_percent:float, as_of_date:?string,
-     *   data_source:string
+     *   remaining:float, used_percent:float, used_percent_status:string,
+     *   remaining_negative:bool, as_of_date:?string, data_source:string,
+     *   grain:string
      * }
      */
     public function summary(int $fiscalYear, ?array $orgIds = null, ?string $source = null): array
     {
         if ($this->snapshots->shouldUseSnapshots($fiscalYear, $orgIds, $source)) {
-            return $this->snapshots->summary($fiscalYear, $orgIds);
+            $snapshot = $this->snapshots->summary($fiscalYear, $orgIds);
+
+            return array_merge($snapshot, [
+                'grain' => 'org_total',
+                'remaining_negative' => ((float) $snapshot['remaining']) < 0,
+                'used_percent_status' => self::percentStatus(
+                    (float) $snapshot['total_budget'],
+                    (float) $snapshot['total_used'],
+                ),
+            ]);
         }
 
         [$scopeSql, $scopeParams] = AccessScopeResolver::appendFilter($orgIds);
@@ -69,6 +79,7 @@ final class DashboardService
 
         return [
             'fiscal_year'  => $fiscalYear,
+            'grain' => 'tracking',
             'allocated'    => $allocated,
             // Key parity with the snapshot branch; tracking rows carry no
             // allocated_pba (งบตาม พ.ร.บ.).
@@ -81,7 +92,9 @@ final class DashboardService
             'po'           => $po,
             'total_used'   => $totalUsed,
             'remaining'    => $remaining,
+            'remaining_negative' => $remaining < 0,
             'used_percent' => round($usedPercent, 1),
+            'used_percent_status' => self::percentStatus($totalBudget, $totalUsed),
             'as_of_date'   => null,
             'data_source'  => 'tracking',
         ];
@@ -96,9 +109,9 @@ final class DashboardService
      *
      * @param list<int>|null $orgIds null means all organizations, [] means none.
      * @return array{
-     *   labels: list<string>, data: list<float>, unclassified_amount: float,
+     *   fiscal_year:int, labels: list<string>, data: list<float>, unclassified_amount: float,
      *   unclassified_count: int, cumulative_data: list<float>,
-     *   has_negative_adjustment?: bool, data_source: string, as_of_date: ?string
+     *   has_negative_adjustment?: bool, data_source: string, as_of_date: ?string, grain:string
      * }
      */
     public function monthlyExpenditure(int $fiscalYear, ?array $orgIds = null, ?string $source = null): array
@@ -107,6 +120,8 @@ final class DashboardService
             $series = $this->snapshots->monthlySeries($fiscalYear, $orgIds);
 
             return [
+                'fiscal_year' => $fiscalYear,
+                'grain' => 'org_total',
                 'labels' => $series['labels'],
                 'data' => $series['deltas'],
                 // Unclassified rows live only in the tracking wizard; the
@@ -154,6 +169,8 @@ final class DashboardService
         }
 
         return [
+            'fiscal_year' => $fiscalYear,
+            'grain' => 'tracking',
             'labels' => self::MONTH_LABELS,
             'data'   => array_values($data),
             'unclassified_amount' => $unclassifiedAmount,
@@ -162,5 +179,14 @@ final class DashboardService
             'data_source' => 'tracking',
             'as_of_date' => null,
         ];
+    }
+
+    private static function percentStatus(float $denominator, float $numerator): string
+    {
+        if ($denominator <= 0) {
+            return 'unavailable';
+        }
+
+        return $numerator > 0 && ($numerator / $denominator * 100) < 0.01 ? 'below_threshold' : 'ok';
     }
 }

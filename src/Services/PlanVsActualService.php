@@ -66,6 +66,8 @@ final class PlanVsActualService
         return [
             'fiscal_year' => $fiscalYear,
             'organization_id' => $orgId,
+            'organization_label' => $report['organization_label'],
+            'grain' => $report['granularity'],
             'scope' => $report['scope'],
             'data_source' => $report['data_source'],
             'granularity' => $report['granularity'],
@@ -96,13 +98,15 @@ final class PlanVsActualService
         return [
             'fiscal_year' => $fiscalYear,
             'organization_id' => $orgId,
+            'organization_label' => $report['organization_label'],
+            'grain' => $report['granularity'],
             'plan_id' => $planId,
             'scope' => $report['scope'],
             'data_source' => $report['data_source'],
             'granularity' => $report['granularity'],
             'as_of_date' => $report['as_of_date'],
             'summary' => $report['summary'],
-            'plans' => $this->tree($report['rows']),
+            'plans' => $this->tree($report['rows'], $report['granularity']),
         ];
     }
 
@@ -155,6 +159,7 @@ final class PlanVsActualService
         }
 
         $granularity = $actualRows === [] ? 'org_only' : 'activity';
+        $organizationLabel = $this->organizationLabel($scope, $orgId);
 
         $merged = [];
         foreach ($planRows as $row) {
@@ -177,7 +182,7 @@ final class PlanVsActualService
             }
         }
 
-        $rows = $this->decorateRows(array_values($merged));
+        $rows = $this->decorateRows(array_values($merged), $granularity);
 
         if ($actualRows === [] && $planId !== null) {
             $asOf = null;
@@ -202,6 +207,7 @@ final class PlanVsActualService
 
         return [
             'scope' => $scope['scope'],
+            'organization_label' => $organizationLabel,
             'data_source' => $dataSource,
             'granularity' => $granularity,
             'as_of_date' => $asOf,
@@ -217,7 +223,7 @@ final class PlanVsActualService
      * @param array<int,array<string,mixed>> $rows
      * @return array<int,array<string,mixed>>
      */
-    private function decorateRows(array $rows): array
+    private function decorateRows(array $rows, string $granularity = 'activity'): array
     {
         $planIds = [];
         $projectIds = [];
@@ -253,7 +259,7 @@ final class PlanVsActualService
         $out = [];
         foreach ($rows as $row) {
             $row = $this->withNames($row, $names);
-            $out[] = $this->withRowDerived($row);
+            $out[] = $this->withRowDerived($row, $granularity);
         }
 
         usort($out, static function (array $a, array $b): int {
@@ -315,7 +321,7 @@ final class PlanVsActualService
      * @param array<string,mixed> $row
      * @return array<string,mixed>
      */
-    private function withRowDerived(array $row): array
+    private function withRowDerived(array $row, string $granularity = 'activity'): array
     {
         $plan = (float) $row['plan_allocated_pba'];
         $net = (float) $row['allocated_received'] + (float) $row['transfer'];
@@ -323,10 +329,42 @@ final class PlanVsActualService
 
         $row['actual_total_used'] = $used;
         $row['plan_vs_received_diff'] = (float) $row['allocated_received'] - $plan;
-        $row['plan_execution_pct'] = $plan > 0 ? round((float) $row['disbursed'] / $plan * 100, 1) : 0.0;
-        $row['net_execution_pct'] = $net > 0 ? round($used / $net * 100, 1) : 0.0;
+        $row['remaining_negative'] = ((float) $row['remaining']) < 0;
+        if ($granularity === 'org_only') {
+            // ponytail: org_total actuals must not become a per-activity rate; summary stays org-level.
+            $row['rate_suppressed'] = true;
+            $row['plan_execution_pct'] = 0.0;
+            $row['net_execution_pct'] = 0.0;
+            $row['plan_execution_pct_status'] = 'unavailable';
+            $row['net_execution_pct_status'] = 'unavailable';
+        } else {
+            $row['rate_suppressed'] = false;
+            $row['plan_execution_pct'] = $plan > 0 ? round((float) $row['disbursed'] / $plan * 100, 1) : 0.0;
+            $row['net_execution_pct'] = $net > 0 ? round($used / $net * 100, 1) : 0.0;
+            $row['plan_execution_pct_status'] = self::percentStatus($plan, (float) $row['disbursed']);
+            $row['net_execution_pct_status'] = self::percentStatus($net, $used);
+        }
 
         return $row;
+    }
+
+    private static function percentStatus(float $denominator, float $numerator): string
+    {
+        if ($denominator <= 0) {
+            return 'unavailable';
+        }
+
+        return $numerator > 0 && ($numerator / $denominator * 100) < 0.01 ? 'below_threshold' : 'ok';
+    }
+
+    /** @param array<string,mixed> $scope */
+    private function organizationLabel(array $scope, ?int $orgId): string
+    {
+        if ($orgId !== null) {
+            return 'หน่วยงานที่เลือก';
+        }
+
+        return ($scope['scope'] ?? 'all') === 'all' ? 'ทุกหน่วยงาน' : 'เฉพาะหน่วยงานตามสิทธิ์';
     }
 
     /**
@@ -390,8 +428,11 @@ final class PlanVsActualService
         return array_merge($totals, [
             'actual_total_used' => $used,
             'plan_vs_received_diff' => (float) $totals['allocated_received'] - $plan,
+            'remaining_negative' => ((float) $totals['remaining']) < 0,
             'plan_execution_pct' => $plan > 0 ? round((float) $totals['disbursed'] / $plan * 100, 1) : 0.0,
             'net_execution_pct' => $net > 0 ? round($used / $net * 100, 1) : 0.0,
+            'plan_execution_pct_status' => self::percentStatus($plan, (float) $totals['disbursed']),
+            'net_execution_pct_status' => self::percentStatus($net, $used),
             'unmatched_plan_count' => $unmatchedPlan,
             'unmatched_actual_count' => $unmatchedActual,
         ]);
@@ -401,7 +442,7 @@ final class PlanVsActualService
      * @param array<int,array<string,mixed>> $rows
      * @return list<array<string,mixed>>
      */
-    private function tree(array $rows): array
+    private function tree(array $rows, string $granularity = 'activity'): array
     {
         $plans = [];
         foreach ($rows as $row) {
@@ -443,13 +484,13 @@ final class PlanVsActualService
                 $projectActivities = [];
                 foreach ($project['activities'] as $activity) {
                     $activity['expense_types'] = $this->sortRows(array_values($activity['expense_types']));
-                    $projectActivities[] = $this->withNodePercent($activity);
+                    $projectActivities[] = $this->withNodePercent($activity, $granularity);
                 }
                 $project['activities'] = $this->sortRows($projectActivities);
-                $planProjects[] = $this->withNodePercent($project);
+                $planProjects[] = $this->withNodePercent($project, $granularity);
             }
             $plan['projects'] = $this->sortRows($planProjects);
-            $out[] = $this->withNodePercent($plan);
+            $out[] = $this->withNodePercent($plan, $granularity);
         }
 
         return $this->sortRows($out);
@@ -486,7 +527,7 @@ final class PlanVsActualService
      * @param array<string,mixed> $node
      * @return array<string,mixed>
      */
-    private function withNodePercent(array $node): array
+    private function withNodePercent(array $node, string $granularity = 'activity'): array
     {
         $plan = (float) $node['plan_allocated_pba'];
         $net = (float) $node['allocated_received'] + (float) $node['transfer'];
@@ -494,8 +535,20 @@ final class PlanVsActualService
 
         $node['actual_total_used'] = $used;
         $node['plan_vs_received_diff'] = (float) $node['allocated_received'] - $plan;
-        $node['plan_execution_pct'] = $plan > 0 ? round((float) $node['disbursed'] / $plan * 100, 1) : 0.0;
-        $node['net_execution_pct'] = $net > 0 ? round($used / $net * 100, 1) : 0.0;
+        $node['remaining_negative'] = ((float) $node['remaining']) < 0;
+        if ($granularity === 'org_only') {
+            $node['rate_suppressed'] = true;
+            $node['plan_execution_pct'] = 0.0;
+            $node['net_execution_pct'] = 0.0;
+            $node['plan_execution_pct_status'] = 'unavailable';
+            $node['net_execution_pct_status'] = 'unavailable';
+        } else {
+            $node['rate_suppressed'] = false;
+            $node['plan_execution_pct'] = $plan > 0 ? round((float) $node['disbursed'] / $plan * 100, 1) : 0.0;
+            $node['net_execution_pct'] = $net > 0 ? round($used / $net * 100, 1) : 0.0;
+            $node['plan_execution_pct_status'] = self::percentStatus($plan, (float) $node['disbursed']);
+            $node['net_execution_pct_status'] = self::percentStatus($net, $used);
+        }
 
         return $node;
     }

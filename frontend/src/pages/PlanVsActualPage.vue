@@ -61,11 +61,16 @@ const hasRows = computed(() => rows.value.length > 0)
 const isLoading = computed(() => summaryQuery.isLoading.value)
 const isError = computed(() => summaryQuery.isError.value && !report.value)
 
+function formatPercent(value: number, status?: string, suppressed?: boolean): string {
+  if (suppressed || status === 'unavailable') return 'คำนวณไม่ได้'
+  if (status === 'below_threshold') return '< 0.01%'
+  return `${value}%`
+}
+
 const cards = computed(() => {
   const s = report.value?.summary
   if (!s) return []
   const net = s.allocated_received + s.transfer
-  const rate = s.plan_allocated_pba > 0 ? (s.disbursed / s.plan_allocated_pba) * 100 : 0
   return [
     { label: 'งบตาม พ.ร.บ.', value: baht.format(s.plan_allocated_pba), accent: 'sky' as const, icon: Landmark },
     { label: 'งบสุทธิที่ได้รับ', value: baht.format(net), accent: 'emerald' as const, icon: Banknote },
@@ -78,7 +83,7 @@ const cards = computed(() => {
     },
     {
       label: 'อัตราเบิกจ่ายเทียบ พ.ร.บ.',
-      value: `${(Math.round(rate * 10) / 10).toFixed(1)}%`,
+      value: formatPercent(s.plan_execution_pct, s.plan_execution_pct_status),
       accent: 'violet' as const,
       icon: Percent,
     },
@@ -125,8 +130,12 @@ function totalsOf(node: PlanVsActualNodeTotals): PlanVsActualNodeTotals {
     remaining,
     actual_total_used,
     plan_vs_received_diff,
+    remaining_negative,
+    rate_suppressed,
     plan_execution_pct,
     net_execution_pct,
+    plan_execution_pct_status,
+    net_execution_pct_status,
   } = node
   return {
     has_plan,
@@ -142,8 +151,12 @@ function totalsOf(node: PlanVsActualNodeTotals): PlanVsActualNodeTotals {
     remaining,
     actual_total_used,
     plan_vs_received_diff,
+    remaining_negative,
+    rate_suppressed,
     plan_execution_pct,
     net_execution_pct,
+    plan_execution_pct_status,
+    net_execution_pct_status,
   }
 }
 
@@ -297,6 +310,8 @@ const showFlat = computed(() => treeNodes.value.length === 0 && hasRows.value)
           ข้อมูลสะสม ณ วันที่ {{ asOfDate }} (รายงานสะสม)
         </span>
         <span v-if="!isSnapshot" class="text-dark-muted">ยังไม่มีผลเบิกจ่ายสะสมในปีงบนี้</span>
+        <span v-if="report.organization_label" class="text-dark-muted">{{ report.organization_label }}</span>
+        <span v-if="report.summary.remaining_negative" class="rounded-full border border-red-800 bg-red-950/40 px-3 py-1 text-xs font-medium text-red-300">คงเหลือติดลบ</span>
       </div>
       <p
         v-if="isOrgOnly"
@@ -394,10 +409,10 @@ const showFlat = computed(() => treeNodes.value.length === 0 && hasRows.value)
             </template>
           </Column>
           <Column header="% เทียบ พ.ร.บ." class="text-right">
-            <template #body="{ node }">{{ node.data.plan_execution_pct }}%</template>
+            <template #body="{ node }">{{ formatPercent(node.data.plan_execution_pct, node.data.plan_execution_pct_status, node.data.rate_suppressed) }}</template>
           </Column>
           <Column header="% เทียบงบที่ได้รับ" class="text-right">
-            <template #body="{ node }">{{ node.data.net_execution_pct }}%</template>
+            <template #body="{ node }">{{ formatPercent(node.data.net_execution_pct, node.data.net_execution_pct_status, node.data.rate_suppressed) }}</template>
           </Column>
         </TreeTable>
 
@@ -440,7 +455,7 @@ const showFlat = computed(() => treeNodes.value.length === 0 && hasRows.value)
             <template #body="{ data }">{{ num.format(data.plan_vs_received_diff) }}</template>
           </Column>
           <Column header="% เทียบ พ.ร.บ." class="text-right">
-            <template #body="{ data }">{{ data.plan_execution_pct }}%</template>
+            <template #body="{ data }">{{ formatPercent(data.plan_execution_pct, data.plan_execution_pct_status, data.rate_suppressed) }}</template>
           </Column>
         </DataTable>
       </div>

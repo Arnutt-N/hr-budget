@@ -261,6 +261,63 @@ final class PlanVsActualServiceTest extends TestCase
     }
 
     /** @test */
+    public function org_only_year_suppresses_per_activity_rate_but_keeps_summary_rate(): void
+    {
+        $this->seedOrgTotal(2569);
+
+        $report = $this->service()->summary(2569);
+
+        $this->assertTrue($report['rows'][0]['rate_suppressed']);
+        $this->assertSame('unavailable', $report['rows'][0]['plan_execution_pct_status']);
+        $this->assertSame('unavailable', $report['rows'][0]['net_execution_pct_status']);
+        $this->assertSame('ok', $report['summary']['plan_execution_pct_status']);
+        $this->assertSame('org_only', $report['grain']);
+        $this->assertSame('ทุกหน่วยงาน', $report['organization_label']);
+    }
+
+    /** @test */
+    public function zero_plan_denominator_marks_row_percent_unavailable(): void
+    {
+        $this->pdo->exec("INSERT INTO budget_line_items
+            (fiscal_year, plan_id, project_id, activity_id, expense_type_id,
+             ministry_id, department_id, division_id, section_id, allocated_pba, source, deleted_at) VALUES
+            (2571, 1, 1, 1, 1, 10, 11, 12, 1, 0, 'manual', NULL)");
+        $this->seedSnapshot($this->pdo, [
+            'organization_id' => 1, 'fiscal_year' => 2571, 'snapshot_scope' => 'activity_item',
+            'snapshot_date' => '2027-03-31', 'fiscal_month' => 3,
+            'plan_id' => 1, 'project_id' => 1, 'activity_id' => 1, 'expense_type_id' => 1,
+            'allocated_received' => 0, 'disbursed' => 5, 'remaining' => -5,
+        ]);
+
+        $report = $this->service()->summary(2571);
+
+        $this->assertSame('unavailable', $report['rows'][0]['plan_execution_pct_status']);
+        $this->assertSame('unavailable', $report['rows'][0]['net_execution_pct_status']);
+        $this->assertTrue($report['rows'][0]['remaining_negative']);
+        $this->assertSame(-5.0, $report['rows'][0]['remaining']);
+    }
+
+    /** @test */
+    public function tiny_positive_row_percent_is_below_threshold(): void
+    {
+        $this->pdo->exec("INSERT INTO budget_line_items
+            (fiscal_year, plan_id, project_id, activity_id, expense_type_id,
+             ministry_id, department_id, division_id, section_id, allocated_pba, source, deleted_at) VALUES
+            (2571, 1, 1, 1, 1, 10, 11, 12, 1, 1000000, 'manual', NULL)");
+        $this->seedSnapshot($this->pdo, [
+            'organization_id' => 1, 'fiscal_year' => 2571, 'snapshot_scope' => 'activity_item',
+            'snapshot_date' => '2027-03-31', 'fiscal_month' => 3,
+            'plan_id' => 1, 'project_id' => 1, 'activity_id' => 1, 'expense_type_id' => 1,
+            'allocated_received' => 1000000, 'disbursed' => 1, 'remaining' => 999999,
+        ]);
+
+        $report = $this->service()->summary(2571);
+
+        $this->assertSame('below_threshold', $report['rows'][0]['plan_execution_pct_status']);
+        $this->assertSame('below_threshold', $report['rows'][0]['net_execution_pct_status']);
+    }
+
+    /** @test */
     public function hierarchy_nests_plan_project_activity_and_expense_type(): void
     {
         $this->seedActivitySnapshots();
