@@ -139,6 +139,15 @@ required: the Vue Router base equals the Vite build base
   ```
 
 
+## Release acceptance
+
+[`docs/release-acceptance-r01-r10.md`](docs/release-acceptance-r01-r10.md) holds the R01 to
+R10 evidence matrix, the role access matrix, the three-part rollback
+(code, database, documents), and the post-deploy smoke list for Plesk.
+Run the acceptance pack at a pinned full SHA before promoting a build.
+GitHub Actions is disabled in this repository, so record pass only from
+a named local or Plesk run. Do not deploy from this file alone.
+
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
