@@ -12,6 +12,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
+import RowActions from '@/components/RowActions.vue'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
 import { useNotify } from '@/composables/useNotify'
 import { formatThaiDate } from '@/lib/date'
@@ -138,7 +139,7 @@ function confirmDelete(id: number): void {
       </Column>
       <Column header="จัดการ" class="text-right">
         <template #body="{ data }">
-          <Button label="ลบ" size="small" text severity="danger" @click="confirmDelete(data.id)" />
+          <RowActions :show-edit="false" @delete="confirmDelete(data.id)" />
         </template>
       </Column>
     </DataTable>

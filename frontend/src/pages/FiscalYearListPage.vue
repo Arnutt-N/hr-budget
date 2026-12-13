@@ -16,6 +16,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
+import RowActions from '@/components/RowActions.vue'
 import { useAppConfirm } from '@/composables/useAppConfirm'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
 import { useNotify } from '@/composables/useNotify'
@@ -182,18 +183,18 @@ function statusOf(fy: FiscalYear): { label: string; severity: string } {
       </Column>
       <Column header="จัดการ" class="text-right">
         <template #body="{ data }">
-          <div class="flex justify-end gap-1">
-            <Button
-              v-if="!data.is_current"
-              label="ตั้งเป็นปีปัจจุบัน"
-              size="small"
-              text
-              severity="success"
-              @click="confirmSetCurrent(data)"
-            />
-            <Button label="แก้ไข" size="small" text @click="openEdit(data)" />
-            <Button label="ลบ" size="small" text severity="danger" @click="onDelete(data)" />
-          </div>
+          <RowActions @edit="openEdit(data)" @delete="onDelete(data)">
+            <template #before>
+              <Button
+                v-if="!data.is_current"
+                label="ตั้งเป็นปีปัจจุบัน"
+                size="small"
+                text
+                severity="success"
+                @click="confirmSetCurrent(data)"
+              />
+            </template>
+          </RowActions>
         </template>
       </Column>
     </DataTable>

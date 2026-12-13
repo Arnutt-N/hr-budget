@@ -16,6 +16,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
+import RowActions from '@/components/RowActions.vue'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
 import { useNotify } from '@/composables/useNotify'
 import { formatThaiDate } from '@/lib/date'
@@ -453,12 +454,12 @@ function confirmDeleteAllowance(allowanceId: number): void {
       </Column>
       <Column header="จัดการ" class="text-right">
         <template #body="{ data }">
-          <div class="flex justify-end gap-1">
-            <Button label="สิทธิ์" size="small" text severity="warn" @click="openAllowances(data)" />
-            <Button label="เวอร์ชัน" size="small" text severity="info" @click="openVersions(data)" />
-            <Button label="แก้ไข" size="small" text @click="openEdit(data)" />
-            <Button label="ลบ" size="small" text severity="danger" @click="confirmDelete(data)" />
-          </div>
+          <RowActions @edit="openEdit(data)" @delete="confirmDelete(data)">
+            <template #before>
+              <Button label="สิทธิ์" size="small" text severity="warn" @click="openAllowances(data)" />
+              <Button label="เวอร์ชัน" size="small" text severity="info" @click="openVersions(data)" />
+            </template>
+          </RowActions>
         </template>
       </Column>
     </DataTable>
@@ -725,7 +726,7 @@ function confirmDeleteAllowance(allowanceId: number): void {
         </Column>
         <Column header="" class="text-right">
           <template #body="{ data }">
-            <Button label="ลบ" size="small" text severity="danger" @click="confirmDeleteAllowance(data.id)" />
+            <RowActions :show-edit="false" @delete="confirmDeleteAllowance(data.id)" />
           </template>
         </Column>
       </DataTable>

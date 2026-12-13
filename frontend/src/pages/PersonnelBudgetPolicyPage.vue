@@ -13,6 +13,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
+import RowActions from '@/components/RowActions.vue'
 import { useNotify } from '@/composables/useNotify'
 import { formatThaiDate } from '@/lib/date'
 import { vacancyTypeLabel, VACANCY_TYPE_OPTIONS, CALC_MODE_OPTIONS } from '@/lib/personnel'
@@ -132,7 +133,7 @@ async function onSave(): Promise<void> {
       </Column>
       <Column header="จัดการ" class="text-right">
         <template #body="{ data }">
-          <Button label="แก้ไข" size="small" text @click="openEdit(data)" />
+          <RowActions :show-delete="false" @edit="openEdit(data)" />
         </template>
       </Column>
     </DataTable>

@@ -20,6 +20,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
+import RowActions from '@/components/RowActions.vue'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
 import { useMyPermissions } from '@/queries/usePermissions'
 import { useOrganizationList } from '@/queries/useOrganizations'
@@ -530,10 +531,7 @@ function toastError(error: unknown, fallback: string): void {
               <Column field="fiscal_year" header="ปีงบ" />
               <Column header="">
                 <template #body="{ data }">
-                  <div v-if="canManageDefinitions" class="flex justify-end gap-2">
-                    <Button label="แก้ไข" text size="small" @click="openDefinitionEdit(data)" />
-                    <Button label="ลบ" text severity="danger" size="small" @click="removeDefinition(data)" />
-                  </div>
+                  <RowActions v-if="canManageDefinitions" @edit="openDefinitionEdit(data)" @delete="removeDefinition(data)" />
                 </template>
               </Column>
             </DataTable>
@@ -576,10 +574,7 @@ function toastError(error: unknown, fallback: string): void {
               </Column>
               <Column header="">
                 <template #body="{ data }">
-                  <div class="flex justify-end gap-2">
-                    <Button label="แก้ไข" text size="small" @click="editTarget(data)" />
-                    <Button label="ลบ" text severity="danger" size="small" @click="removeTarget(data)" />
-                  </div>
+                  <RowActions @edit="editTarget(data)" @delete="removeTarget(data)" />
                 </template>
               </Column>
             </DataTable>

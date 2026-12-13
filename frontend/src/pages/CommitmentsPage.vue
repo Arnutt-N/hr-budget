@@ -16,6 +16,7 @@ import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import CommitmentSchedulesTimeline from '@/components/CommitmentSchedulesTimeline.vue'
+import RowActions from '@/components/RowActions.vue'
 import { numberFormats } from '@/lib/format'
 import { queryClient } from '@/lib/queryClient'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
@@ -506,10 +507,7 @@ const deleteMutation = useDeleteCommitment()
           </Column>
           <Column v-if="canEdit" header="จัดการ" class="text-right">
             <template #body="{ data }">
-              <div class="flex justify-end gap-1">
-                <Button label="แก้ไข" size="small" text @click="openEdit(data)" />
-                <Button label="ลบ" size="small" text severity="danger" @click="onDelete(data)" />
-              </div>
+              <RowActions @edit="openEdit(data)" @delete="onDelete(data)" />
             </template>
           </Column>
         </DataTable>

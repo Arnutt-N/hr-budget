@@ -18,6 +18,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
+import RowActions from '@/components/RowActions.vue'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
 import { useNotify } from '@/composables/useNotify'
 import type { User, UpdateUser } from '@/types/user'
@@ -193,18 +194,18 @@ function roleSeverity(r: string): string {
       </Column>
       <Column header="จัดการ" class="text-right">
         <template #body="{ data }">
-          <div class="flex justify-end gap-1">
-            <Button
-              label="สิทธิ์"
-              size="small"
-              text
-              @click="router.push(`/users/${data.id}/access-grants`)"
-            >
-              <template #icon><Shield aria-hidden="true" class="h-4 w-4 shrink-0" /></template>
-            </Button>
-            <Button label="แก้ไข" size="small" text @click="openEdit(data)" />
-            <Button label="ลบ" size="small" text severity="danger" @click="onDelete(data)" />
-          </div>
+          <RowActions @edit="openEdit(data)" @delete="onDelete(data)">
+            <template #before>
+              <Button
+                label="สิทธิ์"
+                size="small"
+                text
+                @click="router.push(`/users/${data.id}/access-grants`)"
+              >
+                <template #icon><Shield aria-hidden="true" class="h-4 w-4 shrink-0" /></template>
+              </Button>
+            </template>
+          </RowActions>
         </template>
       </Column>
     </DataTable>
