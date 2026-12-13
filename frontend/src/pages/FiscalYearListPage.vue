@@ -4,7 +4,6 @@ import { ref, computed } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { z } from 'zod'
-import { useToast } from 'primevue/usetoast'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
@@ -19,6 +18,7 @@ import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import { useAppConfirm } from '@/composables/useAppConfirm'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useNotify } from '@/composables/useNotify'
 import { formatThaiDate } from '@/lib/date'
 import type { FiscalYear } from '@/types/fiscal-year'
 import {
@@ -29,7 +29,7 @@ import {
   useSetCurrentFiscalYear,
 } from '@/queries/useFiscalYears'
 
-const toast = useToast()
+const notify = useNotify()
 const confirmAction = useAppConfirm()
 const confirmDelete = useDeleteConfirm()
 
@@ -93,15 +93,14 @@ const onSave = handleSubmit(async (values) => {
   try {
     if (editingId.value) {
       await updateMutation.mutateAsync({ id: editingId.value, data: values })
-      toast.add({ severity: 'success', summary: 'แก้ไขปีงบประมาณสำเร็จ', life: 3000 })
+      notify.success('แก้ไขปีงบประมาณสำเร็จ')
     } else {
       await createMutation.mutateAsync(values)
-      toast.add({ severity: 'success', summary: 'เพิ่มปีงบประมาณสำเร็จ', life: 3000 })
+      notify.success('เพิ่มปีงบประมาณสำเร็จ')
     }
     showDialog.value = false
   } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-    toast.add({ severity: 'error', summary: 'บันทึกไม่สำเร็จ', detail: message, life: 5000 })
+    notify.error('บันทึกไม่สำเร็จ', e)
   }
 })
 
@@ -111,10 +110,9 @@ function onDelete(fy: FiscalYear): void {
     accept: async () => {
       try {
         await deleteMutation.mutateAsync(fy.id)
-        toast.add({ severity: 'success', summary: 'ลบปีงบประมาณสำเร็จ', life: 3000 })
+        notify.success('ลบปีงบประมาณสำเร็จ')
       } catch (e: unknown) {
-        const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-        toast.add({ severity: 'error', summary: 'ลบไม่สำเร็จ', detail: message, life: 5000 })
+        notify.error('ลบไม่สำเร็จ', e)
       }
     },
   })
@@ -128,10 +126,9 @@ function confirmSetCurrent(fy: FiscalYear): void {
     accept: async () => {
       try {
         await setCurrentMutation.mutateAsync(fy.id)
-        toast.add({ severity: 'success', summary: `ตั้งปี ${fy.year} เป็นปีปัจจุบันแล้ว`, life: 3000 })
+        notify.success(`ตั้งปี ${fy.year} เป็นปีปัจจุบันแล้ว`)
       } catch (e: unknown) {
-        const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-        toast.add({ severity: 'error', summary: 'ตั้งปีปัจจุบันไม่สำเร็จ', detail: message, life: 5000 })
+        notify.error('ตั้งปีปัจจุบันไม่สำเร็จ', e)
       }
     },
   })

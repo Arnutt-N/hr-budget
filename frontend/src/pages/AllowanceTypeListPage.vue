@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { Plus } from '@lucide/vue'
 import { ref, computed } from 'vue'
-import { useToast } from 'primevue/usetoast'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
@@ -16,6 +15,7 @@ import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useNotify } from '@/composables/useNotify'
 import { formatThaiDate } from '@/lib/date'
 import type { AllowanceType } from '@/types/allowance'
 import {
@@ -26,7 +26,7 @@ import {
   useDeleteAllowanceRate,
 } from '@/queries/useAllowances'
 
-const toast = useToast()
+const notify = useNotify()
 const confirmDelete = useDeleteConfirm()
 
 const { data: types, isLoading, isError, error } = useAllowanceTypeList()
@@ -87,11 +87,10 @@ async function onSaveFlags(): Promise<void> {
         is_active: editForm.value.is_active,
       },
     })
-    toast.add({ severity: 'success', summary: 'บันทึกการตั้งค่าสำเร็จ', life: 3000 })
+    notify.success('บันทึกการตั้งค่าสำเร็จ')
     showEdit.value = false
   } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-    toast.add({ severity: 'error', summary: 'บันทึกไม่สำเร็จ', detail: message, life: 5000 })
+    notify.error('บันทึกไม่สำเร็จ', e)
   }
 }
 
@@ -148,11 +147,10 @@ async function onAddRate(): Promise<void> {
         doc_no: rateForm.value.doc_no || null,
       },
     })
-    toast.add({ severity: 'success', summary: 'บันทึกอัตราสำเร็จ', life: 3000 })
+    notify.success('บันทึกอัตราสำเร็จ')
     rateForm.value = { ...rateForm.value, amount: null, percent: null, derives_from_type_id: null, fallback_amount: null, doc_no: '' }
   } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-    toast.add({ severity: 'error', summary: 'บันทึกอัตราไม่สำเร็จ', detail: message, life: 5000 })
+    notify.error('บันทึกอัตราไม่สำเร็จ', e)
   }
 }
 
@@ -165,10 +163,9 @@ function onDeleteRate(rateId: number): void {
       if (!activeTypeId.value) return
       try {
         await deleteRateMutation.mutateAsync({ typeId: activeTypeId.value, rateId })
-        toast.add({ severity: 'success', summary: 'ลบอัตราสำเร็จ', life: 3000 })
+        notify.success('ลบอัตราสำเร็จ')
       } catch (e: unknown) {
-        const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-        toast.add({ severity: 'error', summary: 'ลบไม่สำเร็จ', detail: message, life: 5000 })
+        notify.error('ลบไม่สำเร็จ', e)
       }
     },
   })

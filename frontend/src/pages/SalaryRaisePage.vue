@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { useToast } from 'primevue/usetoast'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
@@ -10,6 +9,7 @@ import ToggleSwitch from 'primevue/toggleswitch'
 import PageHeader from '@/components/PageHeader.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
+import { useNotify } from '@/composables/useNotify'
 import { formatThaiDate } from '@/lib/date'
 import type { SalaryRaiseRound, SalaryRaiseProgress } from '@/types/salary'
 import {
@@ -20,7 +20,7 @@ import {
   useSeedRaiseProgress,
 } from '@/queries/useSalary'
 
-const toast = useToast()
+const notify = useNotify()
 
 const { data: rounds, isLoading, isError, error } = useSalaryRaiseRounds()
 const includeMutation = useSetIncludeInBudget()
@@ -34,14 +34,9 @@ function roundLabel(r: SalaryRaiseRound): string {
 async function onToggleInclude(r: SalaryRaiseRound, value: boolean): Promise<void> {
   try {
     await includeMutation.mutateAsync({ roundId: r.id, include: value })
-    toast.add({
-      severity: 'success',
-      summary: value ? `นับรอบ ${roundLabel(r)} ในงบแล้ว` : `ตัดรอบ ${roundLabel(r)} ออกจากงบแล้ว`,
-      life: 3000,
-    })
+    notify.success(value ? `นับรอบ ${roundLabel(r)} ในงบแล้ว` : `ตัดรอบ ${roundLabel(r)} ออกจากงบแล้ว`)
   } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-    toast.add({ severity: 'error', summary: 'อัปเดตไม่สำเร็จ', detail: message, life: 5000 })
+    notify.error('อัปเดตไม่สำเร็จ', e)
   }
 }
 
@@ -70,8 +65,7 @@ async function onToggleStatus(p: SalaryRaiseProgress): Promise<void> {
       status: next,
     })
   } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-    toast.add({ severity: 'error', summary: 'บันทึกไม่สำเร็จ', detail: message, life: 5000 })
+    notify.error('บันทึกไม่สำเร็จ', e)
   }
 }
 
@@ -79,10 +73,9 @@ async function onSeedAll(): Promise<void> {
   if (!activeRoundId.value) return
   try {
     const res = await seedMutation.mutateAsync(activeRoundId.value)
-    toast.add({ severity: 'success', summary: `สร้างแถวติดตาม ${res?.created ?? 0} หน่วยงาน`, life: 3000 })
+    notify.success(`สร้างแถวติดตาม ${res?.created ?? 0} หน่วยงาน`)
   } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-    toast.add({ severity: 'error', summary: 'สร้างแถวไม่สำเร็จ', detail: message, life: 5000 })
+    notify.error('สร้างแถวไม่สำเร็จ', e)
   }
 }
 </script>

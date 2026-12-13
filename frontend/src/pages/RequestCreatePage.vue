@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { useToast } from 'primevue/usetoast'
 import Select from 'primevue/select'
 import { useCreateBudgetRequest, useSubmitBudgetRequest } from '@/queries/useBudgetRequests'
 import { useFiscalYearList, useFiscalYearOptions } from '@/queries/useFiscalYears'
@@ -11,10 +10,11 @@ import QueryErrorState from '@/components/QueryErrorState.vue'
 import FormField from '@/components/FormField.vue'
 import ItemEditor from '@/components/ItemEditor.vue'
 import type { ItemRow } from '@/components/ItemEditor.vue'
+import { useNotify } from '@/composables/useNotify'
 import { createIdempotencyKeyIssuer } from '@/lib/idempotencyKey'
 
 const router = useRouter()
-const toast = useToast()
+const notify = useNotify()
 const createMut = useCreateBudgetRequest()
 const submitMut = useSubmitBudgetRequest()
 const { data: fiscalYears } = useFiscalYearList()
@@ -65,12 +65,7 @@ async function saveAndSubmit() {
   } catch (e) {
     // Created as a draft but submit failed. A Toast survives the route change
     // (rendered app-level in AppLayout) so the user knows to retry on detail.
-    toast.add({
-      severity: 'warn',
-      summary: 'ส่งอนุมัติไม่สำเร็จ',
-      detail: e instanceof Error ? e.message : 'บันทึกร่างแล้ว – ลองส่งอนุมัติอีกครั้งในหน้ารายละเอียด',
-      life: 6000,
-    })
+    notify.warn('ส่งอนุมัติไม่สำเร็จ', e instanceof Error ? e.message : 'บันทึกร่างแล้ว – ลองส่งอนุมัติอีกครั้งในหน้ารายละเอียด')
   }
   router.push(`/requests/${id}`)
 }

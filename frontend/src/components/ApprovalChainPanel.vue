@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, toRef } from 'vue'
 import { Check, X } from '@lucide/vue'
-import { useToast } from 'primevue/usetoast'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import {
@@ -12,10 +11,11 @@ import {
 } from '@/queries/useApprovalChain'
 import { useMyPermissions } from '@/queries/usePermissions'
 import { canActOnChain, approvalActionLabel } from '@/lib/rbac'
+import { useNotify } from '@/composables/useNotify'
 
 const props = defineProps<{ requestId: number }>()
 const requestId = toRef(props, 'requestId')
-const toast = useToast()
+const notify = useNotify()
 
 const levelsQuery = useApprovalLevels()
 const statusQuery = useApprovalStatus(requestId)
@@ -84,7 +84,7 @@ async function onApprove(): Promise<void> {
   try {
     await approveMut.mutateAsync(note.value.trim() || undefined)
     note.value = ''
-    toast.add({ severity: 'success', summary: 'อนุมัติขั้นนี้แล้ว', life: 3000 })
+    notify.success('อนุมัติขั้นนี้แล้ว')
   } catch (e: unknown) {
     errorMsg.value = e instanceof Error ? e.message : 'ไม่สามารถอนุมัติได้'
   }
@@ -100,7 +100,7 @@ async function onReject(): Promise<void> {
     await rejectMut.mutateAsync(note.value.trim())
     note.value = ''
     rejectMode.value = false
-    toast.add({ severity: 'success', summary: 'ปฏิเสธคำขอแล้ว', life: 3000 })
+    notify.success('ปฏิเสธคำขอแล้ว')
   } catch (e: unknown) {
     errorMsg.value = e instanceof Error ? e.message : 'ไม่สามารถปฏิเสธได้'
   }

@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-import { useToast } from 'primevue/usetoast'
-const toast = useToast()
+const notify = useNotify()
 import Select from 'primevue/select'
 import { useRoute, useRouter } from 'vue-router'
 import { HttpError } from '@/composables/useApi'
 import { useAppConfirm } from '@/composables/useAppConfirm'
+import { useNotify } from '@/composables/useNotify'
 import { useBudgetRequest, useUpdateBudgetRequest } from '@/queries/useBudgetRequests'
 import { useFiscalYearList, useFiscalYearOptions } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
@@ -73,7 +73,7 @@ watch(
     if (!req || loaded.value) return
 
     if (req.request_status !== 'draft' && req.request_status !== 'saved') {
-      toast.add({ severity: 'warn', summary: 'คำขอนี้ไม่อยู่ในสถานะที่แก้ไขได้', life: 5000 })
+      notify.warn('คำขอนี้ไม่อยู่ในสถานะที่แก้ไขได้')
       router.replace(`/requests/${requestId.value}`)
       return
     }

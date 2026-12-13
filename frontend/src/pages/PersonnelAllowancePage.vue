@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { Plus } from '@lucide/vue'
 import { ref, computed } from 'vue'
-import { useToast } from 'primevue/usetoast'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
@@ -15,6 +14,7 @@ import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useNotify } from '@/composables/useNotify'
 import { formatThaiDate } from '@/lib/date'
 import {
   usePersonnelAllowanceList,
@@ -24,7 +24,7 @@ import {
 import { usePositionList } from '@/queries/usePositions'
 import { useAllowanceTypeList } from '@/queries/useAllowances'
 
-const toast = useToast()
+const notify = useNotify()
 const confirmDeletePrompt = useDeleteConfirm()
 
 const page = ref(1)
@@ -61,7 +61,7 @@ async function onSave(): Promise<void> {
   if (!form.value.allowance_type_id) missing.push('ชนิดเงินเพิ่ม')
   if (!form.value.effective_from) missing.push('วันเริ่มรับ')
   if (missing.length > 0) {
-    toast.add({ severity: 'error', summary: 'กรุณากรอกข้อมูลให้ครบ', detail: `ยังขาด: ${missing.join('、 ')}`, life: 5000 })
+    notify.error('กรุณากรอกข้อมูลให้ครบ', `ยังขาด: ${missing.join('、 ')}`)
     return
   }
   try {
@@ -73,11 +73,10 @@ async function onSave(): Promise<void> {
       effective_from: form.value.effective_from,
       doc_no: form.value.doc_no || null,
     })
-    toast.add({ severity: 'success', summary: 'บันทึกการรับจริงสำเร็จ', life: 3000 })
+    notify.success('บันทึกการรับจริงสำเร็จ')
     showDialog.value = false
   } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-    toast.add({ severity: 'error', summary: 'บันทึกไม่สำเร็จ', detail: message, life: 5000 })
+    notify.error('บันทึกไม่สำเร็จ', e)
   }
 }
 
@@ -89,10 +88,9 @@ function confirmDelete(id: number): void {
     accept: async () => {
       try {
         await deleteMutation.mutateAsync(id)
-        toast.add({ severity: 'success', summary: 'ลบสำเร็จ', life: 3000 })
+        notify.success('ลบสำเร็จ')
       } catch (e: unknown) {
-        const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-        toast.add({ severity: 'error', summary: 'ลบไม่สำเร็จ', detail: message, life: 5000 })
+        notify.error('ลบไม่สำเร็จ', e)
       }
     },
   })

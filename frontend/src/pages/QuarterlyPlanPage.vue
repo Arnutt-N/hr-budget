@@ -9,7 +9,6 @@ import InputNumber from 'primevue/inputnumber'
 import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import Tag from 'primevue/tag'
-import { useToast } from 'primevue/usetoast'
 import PageHeader from '@/components/PageHeader.vue'
 import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
@@ -17,6 +16,7 @@ import ListEmptyState from '@/components/ListEmptyState.vue'
 import ComparisonChart from '@/components/ComparisonChart.vue'
 import { numberFormats } from '@/lib/format'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useNotify } from '@/composables/useNotify'
 import { useSelectedFiscalYear, useFiscalYearOptions } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
 import { usePlanList } from '@/queries/usePlans'
@@ -34,7 +34,7 @@ import type {
   QuarterlyPlanPayload,
 } from '@/types/budget-document'
 
-const toast = useToast()
+const notify = useNotify()
 const confirmDelete = useDeleteConfirm()
 
 const { selected: selectedYear } = useSelectedFiscalYear()
@@ -215,19 +215,14 @@ async function save(): Promise<void> {
   try {
     if (editingId.value === null) {
       await createMutation.mutateAsync(payload)
-      toast.add({ severity: 'success', summary: 'เพิ่มแผนรายไตรมาสสำเร็จ', life: 3000 })
+      notify.success('เพิ่มแผนรายไตรมาสสำเร็จ')
     } else {
       await updateMutation.mutateAsync({ id: editingId.value, payload })
-      toast.add({ severity: 'success', summary: 'แก้ไขแผนรายไตรมาสสำเร็จ', life: 3000 })
+      notify.success('แก้ไขแผนรายไตรมาสสำเร็จ')
     }
     showDialog.value = false
   } catch (e: unknown) {
-    toast.add({
-      severity: 'error',
-      summary: 'บันทึกไม่สำเร็จ',
-      detail: e instanceof Error ? e.message : 'เกิดข้อผิดพลาด',
-      life: 5000,
-    })
+    notify.error('บันทึกไม่สำเร็จ', e)
   } finally {
     saving.value = false
   }
@@ -239,14 +234,9 @@ function onDelete(row: QuarterlyPlan): void {
     accept: async () => {
       try {
         await deleteMutation.mutateAsync(row.id)
-        toast.add({ severity: 'success', summary: 'ลบแผนรายไตรมาสสำเร็จ', life: 3000 })
+        notify.success('ลบแผนรายไตรมาสสำเร็จ')
       } catch (e: unknown) {
-        toast.add({
-          severity: 'error',
-          summary: 'ลบไม่สำเร็จ',
-          detail: e instanceof Error ? e.message : 'เกิดข้อผิดพลาด',
-          life: 5000,
-        })
+        notify.error('ลบไม่สำเร็จ', e)
       }
     },
   })

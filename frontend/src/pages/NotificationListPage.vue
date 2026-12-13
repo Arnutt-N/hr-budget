@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { useToast } from 'primevue/usetoast'
 import { CheckCheck, Inbox } from '@lucide/vue'
 import PageHeader from '@/components/PageHeader.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
+import { useNotify } from '@/composables/useNotify'
 import {
   useNotificationList,
   useUnreadCount,
@@ -13,7 +13,7 @@ import {
 } from '@/queries/useNotifications'
 
 const router = useRouter()
-const toast = useToast()
+const notify = useNotify()
 const listQuery = useNotificationList(true)
 const unreadQuery = useUnreadCount()
 const markRead = useMarkRead()
@@ -29,7 +29,7 @@ async function open(id: number, link: string | null, isRead: boolean) {
   try {
     if (!isRead) await markRead.mutateAsync(id)
   } catch {
-    toast.add({ severity: 'error', summary: 'ทำรายการไม่สำเร็จ', detail: 'ลองใหม่อีกครั้ง', life: 5000 })
+    notify.error('ทำรายการไม่สำเร็จ', 'ลองใหม่อีกครั้ง')
     return
   }
   if (link && link.startsWith('/')) router.push(link)
@@ -39,7 +39,7 @@ async function markAll() {
   try {
     await markAllRead.mutateAsync()
   } catch {
-    toast.add({ severity: 'error', summary: 'ทำรายการไม่สำเร็จ', detail: 'ลองใหม่อีกครั้ง', life: 5000 })
+    notify.error('ทำรายการไม่สำเร็จ', 'ลองใหม่อีกครั้ง')
   }
 }
 

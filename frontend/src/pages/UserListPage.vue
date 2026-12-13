@@ -5,7 +5,6 @@ import { useRouter } from 'vue-router'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { z } from 'zod'
-import { useToast } from 'primevue/usetoast'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
@@ -20,12 +19,13 @@ import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useNotify } from '@/composables/useNotify'
 import type { User, UpdateUser } from '@/types/user'
 import { useUserPage, useCreateUser, useUpdateUser, useDeleteUser } from '@/queries/useUsers'
 import { useAuthStore } from '@/stores/auth'
 import { useMyPermissions } from '@/queries/usePermissions'
 
-const toast = useToast()
+const notify = useNotify()
 const confirmDelete = useDeleteConfirm()
 const router = useRouter()
 const auth = useAuthStore()
@@ -111,15 +111,14 @@ const onSave = handleSubmit(async (values) => {
       const { password: pwd, ...rest } = values
       const data: UpdateUser = pwd ? { ...rest, password: pwd } : rest
       await updateMutation.mutateAsync({ id: editingId.value, data })
-      toast.add({ severity: 'success', summary: 'แก้ไขผู้ใช้สำเร็จ', life: 3000 })
+      notify.success('แก้ไขผู้ใช้สำเร็จ')
     } else {
       await createMutation.mutateAsync({ ...values, password: values.password ?? '' })
-      toast.add({ severity: 'success', summary: 'เพิ่มผู้ใช้สำเร็จ', life: 3000 })
+      notify.success('เพิ่มผู้ใช้สำเร็จ')
     }
     showDialog.value = false
   } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-    toast.add({ severity: 'error', summary: 'บันทึกไม่สำเร็จ', detail: message, life: 5000 })
+    notify.error('บันทึกไม่สำเร็จ', e)
   }
 })
 
@@ -130,10 +129,9 @@ function onDelete(user: User): void {
       try {
         await deleteMutation.mutateAsync(user.id)
         page.value = 1
-        toast.add({ severity: 'success', summary: 'ลบผู้ใช้สำเร็จ', life: 3000 })
+        notify.success('ลบผู้ใช้สำเร็จ')
       } catch (e: unknown) {
-        const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-        toast.add({ severity: 'error', summary: 'ลบไม่สำเร็จ', detail: message, life: 5000 })
+        notify.error('ลบไม่สำเร็จ', e)
       }
     },
   })

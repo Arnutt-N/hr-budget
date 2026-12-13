@@ -4,7 +4,6 @@ import { ref, computed } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { z } from 'zod'
-import { useToast } from 'primevue/usetoast'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
@@ -18,6 +17,7 @@ import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useNotify } from '@/composables/useNotify'
 import type { Organization } from '@/types/organization'
 import {
   useOrganizationPage,
@@ -26,7 +26,7 @@ import {
   useDeleteOrganization,
 } from '@/queries/useOrganizations'
 
-const toast = useToast()
+const notify = useNotify()
 const confirmDelete = useDeleteConfirm()
 
 const page = ref(1)
@@ -99,15 +99,14 @@ const onSave = handleSubmit(async (values) => {
   try {
     if (editingId.value) {
       await updateMutation.mutateAsync({ id: editingId.value, data: values })
-      toast.add({ severity: 'success', summary: 'แก้ไขหน่วยงานสำเร็จ', life: 3000 })
+      notify.success('แก้ไขหน่วยงานสำเร็จ')
     } else {
       await createMutation.mutateAsync(values)
-      toast.add({ severity: 'success', summary: 'เพิ่มหน่วยงานสำเร็จ', life: 3000 })
+      notify.success('เพิ่มหน่วยงานสำเร็จ')
     }
     showDialog.value = false
   } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-    toast.add({ severity: 'error', summary: 'บันทึกไม่สำเร็จ', detail: message, life: 5000 })
+    notify.error('บันทึกไม่สำเร็จ', e)
   }
 })
 
@@ -118,10 +117,9 @@ function onDelete(org: Organization): void {
       try {
         await deleteMutation.mutateAsync(org.id)
         page.value = 1
-        toast.add({ severity: 'success', summary: 'ลบหน่วยงานสำเร็จ', life: 3000 })
+        notify.success('ลบหน่วยงานสำเร็จ')
       } catch (e: unknown) {
-        const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-        toast.add({ severity: 'error', summary: 'ลบไม่สำเร็จ', detail: message, life: 5000 })
+        notify.error('ลบไม่สำเร็จ', e)
       }
     },
   })

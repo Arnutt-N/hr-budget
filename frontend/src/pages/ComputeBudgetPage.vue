@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { Eye, Save } from '@lucide/vue'
-import { useToast } from 'primevue/usetoast'
 import Button from 'primevue/button'
 import Select from 'primevue/select'
 import DataTable from 'primevue/datatable'
@@ -10,13 +9,14 @@ import Tag from 'primevue/tag'
 import Message from 'primevue/message'
 import PageHeader from '@/components/PageHeader.vue'
 import { useAppConfirm } from '@/composables/useAppConfirm'
+import { useNotify } from '@/composables/useNotify'
 import { useComputePersonnelBudget } from '@/queries/usePersonnel'
 import { useFiscalYearList } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
 import { useExpenseStructure } from '@/queries/useDisbursements'
 import type { ComputeBudgetResult } from '@/types/personnel'
 
-const toast = useToast()
+const notify = useNotify()
 const confirmAction = useAppConfirm()
 const { data: fiscalYears } = useFiscalYearList()
 const { data: expenseStructure } = useExpenseStructure()
@@ -68,10 +68,9 @@ async function runDryRun(): Promise<void> {
   if (!selectedYearId.value) return
   try {
     result.value = await computeMutation.mutateAsync({ fiscalYearId: selectedYearId.value, dryRun: true })
-    toast.add({ severity: 'success', summary: 'คำนวณ (ทดลอง) สำเร็จ', life: 3000 })
+    notify.success('คำนวณ (ทดลอง) สำเร็จ')
   } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-    toast.add({ severity: 'error', summary: 'คำนวณไม่สำเร็จ', detail: message, life: 5000 })
+    notify.error('คำนวณไม่สำเร็จ', e)
   }
 }
 
@@ -94,14 +93,9 @@ async function runCommit(confirmEmpty = false): Promise<void> {
       })
       return
     }
-    toast.add({
-      severity: 'success',
-      summary: `เขียนงบสำเร็จ ${res?.written ?? 0} รายการ`,
-      life: 5000,
-    })
+    notify.success('เขียนงบสำเร็จ', `${res?.written ?? 0} รายการ`)
   } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-    toast.add({ severity: 'error', summary: 'เขียนงบไม่สำเร็จ', detail: message, life: 5000 })
+    notify.error('เขียนงบไม่สำเร็จ', e)
   }
 }
 

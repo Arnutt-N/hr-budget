@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { Plus } from '@lucide/vue'
 import { ref, computed } from 'vue'
-import { useToast } from 'primevue/usetoast'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
@@ -14,6 +13,7 @@ import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useNotify } from '@/composables/useNotify'
 import { formatThaiDate } from '@/lib/date'
 import { vacancyTypeLabel, VACANCY_TYPE_OPTIONS } from '@/lib/personnel'
 import {
@@ -24,7 +24,7 @@ import {
 import { usePositionList } from '@/queries/usePositions'
 import { useFiscalYearList } from '@/queries/useFiscalYears'
 
-const toast = useToast()
+const notify = useNotify()
 const confirmDeletePrompt = useDeleteConfirm()
 
 const page = ref(1)
@@ -63,11 +63,10 @@ async function onSave(): Promise<void> {
       doc_no: form.value.doc_no || null,
       doc_date: form.value.doc_date || null,
     })
-    toast.add({ severity: 'success', summary: 'บันทึกหลักฐานสรรหาสำเร็จ', life: 3000 })
+    notify.success('บันทึกหลักฐานสรรหาสำเร็จ')
     showDialog.value = false
   } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-    toast.add({ severity: 'error', summary: 'บันทึกไม่สำเร็จ', detail: message, life: 5000 })
+    notify.error('บันทึกไม่สำเร็จ', e)
   }
 }
 
@@ -77,10 +76,9 @@ function confirmDelete(item: { id: number; pay_no: string | null }): void {
     accept: async () => {
       try {
         await deleteMutation.mutateAsync(item.id)
-        toast.add({ severity: 'success', summary: 'ลบหลักฐานสำเร็จ', life: 3000 })
+        notify.success('ลบหลักฐานสำเร็จ')
       } catch (e: unknown) {
-        const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-        toast.add({ severity: 'error', summary: 'ลบไม่สำเร็จ', detail: message, life: 5000 })
+        notify.error('ลบไม่สำเร็จ', e)
       }
     },
   })

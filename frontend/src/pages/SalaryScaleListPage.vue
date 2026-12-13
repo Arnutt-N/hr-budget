@@ -4,7 +4,6 @@ import { ref, computed } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { z } from 'zod'
-import { useToast } from 'primevue/usetoast'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
@@ -18,13 +17,14 @@ import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useNotify } from '@/composables/useNotify'
 import { formatThaiDate } from '@/lib/date'
 import type { SalaryScale } from '@/types/salary'
 import type { EmployeeCategory } from '@/types/position'
 import { CATEGORY_OPTIONS, categoryLabel } from '@/lib/personnel'
 import { useSalaryScaleList, useCreateSalaryScale, useDeleteSalaryScale } from '@/queries/useSalary'
 
-const toast = useToast()
+const notify = useNotify()
 const confirmDelete = useDeleteConfirm()
 
 const { data: scales, isLoading, isError, error, refetch } = useSalaryScaleList()
@@ -69,7 +69,7 @@ function openCreate(): void {
 const onSave = handleSubmit(async (values) => {
   if (values.max_amount < values.min_amount) {
     setFieldError('max_amount', 'อัตราขั้นสูงต้องไม่ต่ำกว่าขั้นต่ำ')
-    toast.add({ severity: 'error', summary: 'อัตราขั้นสูงต้องไม่ต่ำกว่าขั้นต่ำ', life: 5000 })
+    notify.error('อัตราขั้นสูงต้องไม่ต่ำกว่าขั้นต่ำ')
     return
   }
   try {
@@ -81,11 +81,10 @@ const onSave = handleSubmit(async (values) => {
       effective_from: values.effective_from,
       doc_no: values.doc_no || null,
     })
-    toast.add({ severity: 'success', summary: 'เพิ่มอัตราเงินเดือนสำเร็จ', life: 3000 })
+    notify.success('เพิ่มอัตราเงินเดือนสำเร็จ')
     showDialog.value = false
   } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-    toast.add({ severity: 'error', summary: 'บันทึกไม่สำเร็จ', detail: message, life: 5000 })
+    notify.error('บันทึกไม่สำเร็จ', e)
   }
 })
 
@@ -95,10 +94,9 @@ function onDelete(s: SalaryScale): void {
     accept: async () => {
       try {
         await deleteMutation.mutateAsync(s.id)
-        toast.add({ severity: 'success', summary: 'ลบสำเร็จ', life: 3000 })
+        notify.success('ลบสำเร็จ')
       } catch (e: unknown) {
-        const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-        toast.add({ severity: 'error', summary: 'ลบไม่สำเร็จ', detail: message, life: 5000 })
+        notify.error('ลบไม่สำเร็จ', e)
       }
     },
   })

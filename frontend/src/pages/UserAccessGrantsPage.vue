@@ -2,7 +2,6 @@
 import { Plus } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { useToast } from 'primevue/usetoast'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
@@ -15,6 +14,7 @@ import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import { useAppConfirm } from '@/composables/useAppConfirm'
+import { useNotify } from '@/composables/useNotify'
 import type { AccessGrant, ScopeType, AssignGrantPayload } from '@/types/rbac'
 import { useUserGrants, useCreateGrant, useDeleteGrant } from '@/queries/useAccessGrants'
 import { useRoleList } from '@/queries/useRoles'
@@ -24,7 +24,7 @@ import { scopeTypeLabel, activeSeverity } from '@/lib/rbac'
 
 const route = useRoute()
 const confirmAction = useAppConfirm()
-const toast = useToast()
+const notify = useNotify()
 
 // Guard against a non-numeric param (/users/abc/...): fall back to 0 so the
 // query's `enabled: id > 0` short-circuits instead of requesting /users/NaN/…
@@ -87,7 +87,7 @@ async function onSave(): Promise<void> {
   }
   try {
     await createMutation.mutateAsync(payload)
-    toast.add({ severity: 'success', summary: 'มอบสิทธิ์สำเร็จ', life: 3000 })
+    notify.success('มอบสิทธิ์สำเร็จ')
     showDialog.value = false
   } catch (e: unknown) {
     formError.value = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
@@ -112,10 +112,9 @@ function confirmRevoke(g: AccessGrant): void {
     accept: async () => {
       try {
         await deleteMutation.mutateAsync(g.id)
-        toast.add({ severity: 'success', summary: 'ถอนสิทธิ์สำเร็จ', life: 3000 })
+        notify.success('ถอนสิทธิ์สำเร็จ')
       } catch (e: unknown) {
-        const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-        toast.add({ severity: 'error', summary: 'ถอนสิทธิ์ไม่สำเร็จ', detail: message, life: 5000 })
+        notify.error('ถอนสิทธิ์ไม่สำเร็จ', e)
       }
     },
   })

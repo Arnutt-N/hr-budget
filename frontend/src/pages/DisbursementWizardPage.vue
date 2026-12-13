@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { useToast } from 'primevue/usetoast'
 import Select from 'primevue/select'
 import {
   useCreateSession,
@@ -17,6 +16,7 @@ import { useMyPermissions } from '@/queries/usePermissions'
 import { useDisbursementWizard } from '@/stores/disbursementWizard'
 import { HttpError } from '@/composables/useApi'
 import { useAppConfirm } from '@/composables/useAppConfirm'
+import { useNotify } from '@/composables/useNotify'
 import PageHeader from '@/components/PageHeader.vue'
 import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
@@ -29,7 +29,7 @@ import {
 } from '@/types/disbursement'
 
 const router = useRouter()
-const toast = useToast()
+const notify = useNotify()
 const confirmAction = useAppConfirm()
 const wizard = useDisbursementWizard()
 
@@ -345,7 +345,7 @@ async function submitFinal(): Promise<void> {
       id: wizard.record.id,
       body: { revision: seededRevision.value, items },
     })
-    toast.add({ severity: 'success', summary: 'บันทึกการเบิกจ่ายสำเร็จ', life: 3000 })
+    notify.success('บันทึกการเบิกจ่ายสำเร็จ')
     wizard.reset()
     router.push('/disbursements')
   } catch (e) {
@@ -356,12 +356,7 @@ async function submitFinal(): Promise<void> {
     }
     errorMsg.value = e instanceof Error ? e.message : 'บันทึกไม่สำเร็จ'
     failedAction.value = 'save'
-    toast.add({
-      severity: 'error',
-      summary: 'บันทึกไม่สำเร็จ',
-      detail: errorMsg.value,
-      life: 5000,
-    })
+    notify.error('บันทึกไม่สำเร็จ', errorMsg.value)
   }
 }
 

@@ -4,7 +4,6 @@ import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { z } from 'zod'
-import { useToast } from 'primevue/usetoast'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
@@ -18,6 +17,7 @@ import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useNotify } from '@/composables/useNotify'
 import { formatThaiDate } from '@/lib/date'
 import type { Position, EmployeeCategory } from '@/types/position'
 import {
@@ -39,7 +39,7 @@ import { CATEGORY_OPTIONS, OCCUPANCY_OPTIONS, categoryLabel, occupancyTag } from
 import type { PositionFilters } from '@/api/positions'
 
 const confirmDeletePrompt = useDeleteConfirm()
-const toast = useToast()
+const notify = useNotify()
 
 const filters = ref<PositionFilters>({})
 const searchText = ref('')
@@ -161,7 +161,7 @@ const onSave = handleSubmit(async (values) => {
           created_doc_no: values.created_doc_no || null,
         },
       })
-      toast.add({ severity: 'success', summary: 'แก้ไขอัตรากำลังสำเร็จ', life: 3000 })
+      notify.success('แก้ไขอัตรากำลังสำเร็จ')
     } else {
       await createMutation.mutateAsync({
         pay_no: values.pay_no,
@@ -175,12 +175,11 @@ const onSave = handleSubmit(async (values) => {
         months_counted: values.months_counted,
         effective_from: values.effective_from,
       })
-      toast.add({ severity: 'success', summary: 'เพิ่มอัตรากำลังสำเร็จ', life: 3000 })
+      notify.success('เพิ่มอัตรากำลังสำเร็จ')
     }
     showDialog.value = false
   } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-    toast.add({ severity: 'error', summary: 'บันทึกไม่สำเร็จ', detail: message, life: 5000 })
+    notify.error('บันทึกไม่สำเร็จ', e)
   }
 })
 
@@ -191,10 +190,9 @@ function confirmDelete(p: Position): void {
       try {
         await deleteMutation.mutateAsync(p.id)
         page.value = 1
-        toast.add({ severity: 'success', summary: 'ลบอัตรากำลังสำเร็จ', life: 3000 })
+        notify.success('ลบอัตรากำลังสำเร็จ')
       } catch (e: unknown) {
-        const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-        toast.add({ severity: 'error', summary: 'ลบไม่สำเร็จ', detail: message, life: 5000 })
+        notify.error('ลบไม่สำเร็จ', e)
       }
     },
   })
@@ -292,10 +290,9 @@ const onAddVersion = handleVersionSubmit(async (values) => {
         order_doc_no: values.order_doc_no || null,
       },
     })
-    toast.add({ severity: 'success', summary: 'เพิ่มเวอร์ชันสำเร็จ (เวอร์ชันเดิมถูกปิดอัตโนมัติ)', life: 3000 })
+    notify.success('เพิ่มเวอร์ชันสำเร็จ (เวอร์ชันเดิมถูกปิดอัตโนมัติ)')
   } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-    toast.add({ severity: 'error', summary: 'เพิ่มเวอร์ชันไม่สำเร็จ', detail: message, life: 5000 })
+    notify.error('เพิ่มเวอร์ชันไม่สำเร็จ', e)
   }
 })
 
@@ -344,11 +341,10 @@ const onAddAllowance = handleAllowanceSubmit(async (values) => {
         doc_no: values.doc_no || null,
       },
     })
-    toast.add({ severity: 'success', summary: 'เพิ่มสิทธิ์สำเร็จ', life: 3000 })
+    notify.success('เพิ่มสิทธิ์สำเร็จ')
     resetAllowanceForm({ values: { allowance_type_id: 0, effective_from: '', doc_no: '' } })
   } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-    toast.add({ severity: 'error', summary: 'เพิ่มสิทธิ์ไม่สำเร็จ', detail: message, life: 5000 })
+    notify.error('เพิ่มสิทธิ์ไม่สำเร็จ', e)
   }
 })
 
@@ -361,10 +357,9 @@ function confirmDeleteAllowance(allowanceId: number): void {
       if (!allowancePositionId.value) return
       try {
         await deleteAllowanceMutation.mutateAsync({ positionId: allowancePositionId.value, allowanceId })
-        toast.add({ severity: 'success', summary: 'ลบสิทธิ์สำเร็จ', life: 3000 })
+        notify.success('ลบสิทธิ์สำเร็จ')
       } catch (e: unknown) {
-        const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-        toast.add({ severity: 'error', summary: 'ลบไม่สำเร็จ', detail: message, life: 5000 })
+        notify.error('ลบไม่สำเร็จ', e)
       }
     },
   })
