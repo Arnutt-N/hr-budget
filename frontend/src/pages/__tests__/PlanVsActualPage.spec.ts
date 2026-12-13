@@ -3,6 +3,8 @@ import { describe, expect, test, vi } from 'vitest'
 import { ref } from 'vue'
 import { mount } from '@vue/test-utils'
 
+const snapshotDates = ref<string[]>([])
+
 const summaryData = ref({
   fiscal_year: 2569,
   organization_id: null,
@@ -41,7 +43,7 @@ vi.mock('@/queries/useOrganizations', () => ({
   useOrganizationList: () => ({ data: ref([]), isLoading: ref(false) }),
 }))
 vi.mock('@/queries/useBudgetSnapshots', () => ({
-  useSnapshotDates: () => ({ data: ref([]), isLoading: ref(false) }),
+  useSnapshotDates: () => ({ data: snapshotDates, isLoading: ref(false) }),
 }))
 vi.mock('@/queries/usePlanVsActual', () => ({
   usePlanVsActualSummary: () => ({
@@ -61,6 +63,9 @@ vi.mock('@/queries/usePlanVsActual', () => ({
 
 import PlanVsActualPage from '../PlanVsActualPage.vue'
 
+// Keeps `options` readable, which the default stub does not.
+const SelectStub = { name: 'Select', props: ['options'], template: '<div />' }
+
 function mountPage() {
   return mount(PlanVsActualPage, {
     global: {
@@ -71,7 +76,7 @@ function mountPage() {
         },
         TreeTable: true,
         DataTable: true,
-        Select: true,
+        Select: SelectStub,
         Column: true,
         Tag: true,
       },
@@ -82,7 +87,7 @@ function mountPage() {
 describe('PlanVsActualPage', () => {
   test('shows the snapshot badge and the org_only granularity note', () => {
     const wrapper = mountPage()
-    expect(wrapper.text()).toContain('ข้อมูลสะสม ณ วันที่ 2026-09-30 (รายงานสะสม)')
+    expect(wrapper.text()).toContain('ข้อมูลสะสม ณ วันที่ 30 ก.ย. 2569 (รายงานสะสม)')
     expect(wrapper.text()).toContain('ผลเบิกจ่ายจึงเป็นยอดระดับหน่วยงาน')
     expect(wrapper.text()).toContain('ตารางแสดงเฉพาะฝั่งแผน')
   })
@@ -126,5 +131,21 @@ describe('PlanVsActualPage', () => {
     }
     const wrapper = mountPage()
     expect(wrapper.text()).toContain('< 0.01%')
+  })
+  test('labels the as-of dates in the Buddhist era and keeps the ISO value', () => {
+    snapshotDates.value = ['2026-09-30']
+    try {
+      const wrapper = mountPage()
+      const asOf = wrapper
+        .findAllComponents({ name: 'Select' })
+        .find((c) => c.attributes('aria-label') === 'เลือกวันที่ปิดงวด')
+
+      expect(asOf?.props('options')).toEqual([
+        { label: 'ล่าสุด', value: null },
+        { label: '30 ก.ย. 2569', value: '2026-09-30' },
+      ])
+    } finally {
+      snapshotDates.value = []
+    }
   })
 })

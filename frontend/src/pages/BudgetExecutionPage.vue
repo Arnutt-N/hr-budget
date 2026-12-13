@@ -18,6 +18,7 @@ import { useSelectedFiscalYearReady } from '@/queries/useFiscalYears'
 import type { ExecutionProject } from '@/types/budget-execution'
 import { numberFormats } from '@/lib/format'
 import { queryClient } from '@/lib/queryClient'
+import { formatThaiDate } from '@/lib/date'
 
 const { current: currentFiscalYear, selected: selectedYear, year: readyYear } = useSelectedFiscalYearReady()
 const selectedOrg = ref<number | null>(null)
@@ -46,7 +47,7 @@ const orgOptions = computed(() => [
 // null = the latest close-of-period date (server default).
 const asOfOptions = computed(() => [
   { label: 'ล่าสุด', value: null },
-  ...(snapshotDatesQuery.data.value ?? []).map((date) => ({ label: date, value: date })),
+  ...(snapshotDatesQuery.data.value ?? []).map((date) => ({ label: formatThaiDate(date), value: date })),
 ])
 const asOfDisabled = computed(
   () => snapshotDatesQuery.isLoading.value || (snapshotDatesQuery.data.value ?? []).length === 0,
@@ -205,7 +206,7 @@ watch(selectedYear, () => {
         v-if="isSnapshot && asOfDate"
         class="rounded-full border border-sky-800 bg-sky-950/50 px-3 py-1 text-xs font-medium text-sky-300"
       >
-        ข้อมูลสะสม ณ วันที่ {{ asOfDate }}
+        ข้อมูลสะสม ณ วันที่ {{ formatThaiDate(asOfDate) }}
       </span>
       <span class="text-dark-muted">
         {{ isSnapshot ? 'รายงานสะสม' : 'บันทึกเบิกจ่ายรายเดือน' }}

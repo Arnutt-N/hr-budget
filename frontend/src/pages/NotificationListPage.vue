@@ -5,6 +5,7 @@ import { CheckCheck, Inbox } from '@lucide/vue'
 import PageHeader from '@/components/PageHeader.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import { useNotify } from '@/composables/useNotify'
+import { formatThaiDateTime } from '@/lib/date'
 import {
   useNotificationList,
   useUnreadCount,
@@ -43,9 +44,6 @@ async function markAll() {
   }
 }
 
-function formatDate(dateStr: string): string {
-  return new Date(dateStr).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' })
-}
 
 function typeIcon(type: string): string {
   if (type === 'approved') return '✓'
@@ -113,7 +111,7 @@ function typeIcon(type: string): string {
               </span>
             </div>
             <span v-if="n.message" class="mt-1 break-words text-sm text-dark-muted">{{ n.message }}</span>
-            <span class="mt-1 text-xs text-dark-muted">{{ formatDate(n.created_at) }}</span>
+            <span class="mt-1 text-xs text-dark-muted">{{ formatThaiDateTime(n.created_at) }}</span>
           </div>
         </button>
       </li>

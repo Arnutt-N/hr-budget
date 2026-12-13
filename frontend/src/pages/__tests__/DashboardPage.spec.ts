@@ -121,7 +121,7 @@ describe('DashboardPage', () => {
 
   it('shows the snapshot badge and source label', () => {
     const wrapper = mountPage()
-    expect(wrapper.text()).toContain('ข้อมูลสะสม ณ วันที่ 2025-09-30')
+    expect(wrapper.text()).toContain('ข้อมูลสะสม ณ วันที่ 30 ก.ย. 2568')
     expect(wrapper.text()).toContain('รายงานสะสม')
   })
 

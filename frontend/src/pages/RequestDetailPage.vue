@@ -12,6 +12,7 @@ import QueryErrorState from '@/components/QueryErrorState.vue'
 import FileUploader from '@/components/FileUploader.vue'
 import ApprovalChainPanel from '@/components/ApprovalChainPanel.vue'
 import { formatBaht } from '@/lib/format'
+import { formatThaiDateTime } from '@/lib/date'
 
 const route = useRoute()
 const auth = useAuthStore()
@@ -36,10 +37,6 @@ const canEditFiles = computed(
   () => (isOwner.value || isAdmin.value) && (req.value?.request_status === 'draft' || req.value?.request_status === 'saved'),
 )
 
-function formatDate(dateStr: string | null): string {
-  if (!dateStr) return '-'
-  return new Date(dateStr).toLocaleDateString('th-TH', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-}
 
 const actionLabels: Record<string, string> = {
   created: 'สร้าง',
@@ -107,11 +104,11 @@ async function handleSubmit() {
           </div>
           <div>
             <span class="text-dark-muted">วันที่สร้าง</span>
-            <p class="text-white">{{ formatDate(req.created_at) }}</p>
+            <p class="text-white">{{ formatThaiDateTime(req.created_at) }}</p>
           </div>
           <div>
             <span class="text-dark-muted">วันที่ส่ง</span>
-            <p class="text-white">{{ formatDate(req.submitted_at) }}</p>
+            <p class="text-white">{{ formatThaiDateTime(req.submitted_at) }}</p>
           </div>
         </div>
 
@@ -185,7 +182,7 @@ async function handleSubmit() {
                 <span class="text-dark-muted">{{ actionLabels[log.action] || log.action }}</span>
               </p>
               <p v-if="log.note" class="text-sm text-dark-muted">{{ log.note }}</p>
-              <p class="text-xs text-dark-muted">{{ formatDate(log.created_at) }}</p>
+              <p class="text-xs text-dark-muted">{{ formatThaiDateTime(log.created_at) }}</p>
             </div>
           </div>
         </div>

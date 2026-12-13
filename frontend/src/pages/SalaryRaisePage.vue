@@ -10,7 +10,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import { useNotify } from '@/composables/useNotify'
-import { formatThaiDate } from '@/lib/date'
+import { formatThaiDate, formatThaiDateTime } from '@/lib/date'
 import type { SalaryRaiseRound, SalaryRaiseProgress } from '@/types/salary'
 import {
   useSalaryRaiseRounds,
@@ -164,7 +164,7 @@ async function onSeedAll(): Promise<void> {
           </template>
         </Column>
         <Column header="เวลาที่เสร็จ">
-          <template #body="{ data }">{{ data.completed_at ?? '—' }}</template>
+          <template #body="{ data }">{{ data.completed_at ? formatThaiDateTime(data.completed_at) : '—' }}</template>
         </Column>
         <Column header="" class="text-right">
           <template #body="{ data }">

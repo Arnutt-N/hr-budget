@@ -16,6 +16,7 @@ import ListEmptyState from '@/components/ListEmptyState.vue'
 import ComparisonChart from '@/components/ComparisonChart.vue'
 import RowActions from '@/components/RowActions.vue'
 import { numberFormats } from '@/lib/format'
+import { formatThaiDate } from '@/lib/date'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
 import { useNotify } from '@/composables/useNotify'
 import { useSelectedFiscalYear, useFiscalYearOptions } from '@/queries/useFiscalYears'
@@ -297,7 +298,7 @@ const deleteMutation = useDeleteQuarterlyPlan()
           v-if="vs.data_source === 'snapshot' && vs.as_of_date"
           class="rounded-full border border-sky-800 bg-sky-950/50 px-3 py-1 text-xs font-medium text-sky-300"
         >
-          ข้อมูลสะสม ณ วันที่ {{ vs.as_of_date }}
+          ข้อมูลสะสม ณ วันที่ {{ formatThaiDate(vs.as_of_date) }}
         </span>
       </div>
 

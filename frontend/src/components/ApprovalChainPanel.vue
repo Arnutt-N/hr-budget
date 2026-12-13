@@ -11,6 +11,7 @@ import {
 } from '@/queries/useApprovalChain'
 import { useMyPermissions } from '@/queries/usePermissions'
 import { canActOnChain, approvalActionLabel } from '@/lib/rbac'
+import { formatThaiDateTime } from '@/lib/date'
 import { useNotify } from '@/composables/useNotify'
 
 const props = defineProps<{ requestId: number }>()
@@ -63,16 +64,6 @@ function levelClasses(levelNo: number): string {
   }
 }
 
-function formatDate(dateStr: string | null): string {
-  if (!dateStr) return '-'
-  return new Date(dateStr).toLocaleDateString('th-TH', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
 
 function levelName(levelNo: number | null): string {
   if (levelNo === null) return '-'
@@ -193,7 +184,7 @@ async function onReject(): Promise<void> {
           <div>
             <p class="text-dark-text">{{ levelName(item.level) }}</p>
             <p v-if="item.note" class="text-dark-muted">{{ item.note }}</p>
-            <p class="text-xs text-dark-muted">{{ formatDate(item.created_at) }}</p>
+            <p class="text-xs text-dark-muted">{{ formatThaiDateTime(item.created_at) }}</p>
           </div>
         </div>
       </div>

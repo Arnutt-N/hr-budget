@@ -16,6 +16,7 @@ import { useSnapshotDates } from '@/queries/useBudgetSnapshots'
 import { usePlanVsActualHierarchy, usePlanVsActualSummary } from '@/queries/usePlanVsActual'
 import { planVsActualExportUrl } from '@/api/planVsActual'
 import { numberFormats } from '@/lib/format'
+import { formatThaiDate } from '@/lib/date'
 import type {
   PlanVsActualActivityNode,
   PlanVsActualNodeTotals,
@@ -47,7 +48,7 @@ const orgOptions = computed(() => [
 // null = the latest close-of-period date (server default).
 const asOfOptions = computed(() => [
   { label: 'ล่าสุด', value: null },
-  ...(snapshotDatesQuery.data.value ?? []).map((date) => ({ label: date, value: date })),
+  ...(snapshotDatesQuery.data.value ?? []).map((date) => ({ label: formatThaiDate(date), value: date })),
 ])
 const asOfDisabled = computed(
   () => snapshotDatesQuery.isLoading.value || (snapshotDatesQuery.data.value ?? []).length === 0,
@@ -307,7 +308,7 @@ const showFlat = computed(() => treeNodes.value.length === 0 && hasRows.value)
           v-if="isSnapshot && asOfDate"
           class="rounded-full border border-sky-800 bg-sky-950/50 px-3 py-1 text-xs font-medium text-sky-300"
         >
-          ข้อมูลสะสม ณ วันที่ {{ asOfDate }} (รายงานสะสม)
+          ข้อมูลสะสม ณ วันที่ {{ formatThaiDate(asOfDate) }} (รายงานสะสม)
         </span>
         <span v-if="!isSnapshot" class="text-dark-muted">ยังไม่มีผลเบิกจ่ายสะสมในปีงบนี้</span>
         <span v-if="report.organization_label" class="text-dark-muted">{{ report.organization_label }}</span>
