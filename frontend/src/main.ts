@@ -42,7 +42,6 @@ const app = createApp(App)
 app.use(createPinia()) // Pinia MUST be installed before router (guards use stores)
 app.use(router)
 app.use(PrimeVue, {
-  locale: { accept: 'ยืนยัน', reject: 'ยกเลิก' },
   theme: {
     preset: HrBudgetPreset,
     options: { darkModeSelector: '.app-dark' },

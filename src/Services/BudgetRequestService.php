@@ -129,7 +129,7 @@ final class BudgetRequestService
             // allocations for (fiscal_year, org_id) must cover the existing
             // committed total plus this request. No allocation row = no
             // ceiling configured, so the check is skipped (legacy path).
-            if ($dto->orgId !== null && $this->ceilingExceeded($dto->fiscalYear, $dto->orgId, $totalAmount, null)) {
+            if ($dto->orgId !== null && $this->ceilingExceeded($dto->fiscalYear, $dto->orgId, $totalAmount, false)) {
                 throw new BudgetCeilingExceededException('budget ceiling exceeded');
             }
 
@@ -236,7 +236,7 @@ final class BudgetRequestService
         }
     }
 
-    private function ceilingExceeded(int $fiscalYear, int $orgId, string $amount, ?string $selfAmount): bool
+    private function ceilingExceeded(int $fiscalYear, int $orgId, string $amount, bool $amountStored): bool
     {
         try {
             $alloc = Database::queryOne(
@@ -270,10 +270,8 @@ final class BudgetRequestService
             throw self::ceilingUnavailable($e);
         }
         $committed = (string) ($committedRow['committed'] ?? '0');
-        if ($selfAmount !== null) {
-            $committed = bcsub($committed, $selfAmount, 2);
-        }
-        return bccomp(bcadd($committed, $amount, 2), $ceiling, 2) > 0;
+        $total = $amountStored ? $committed : bcadd($committed, $amount, 2);
+        return bccomp($total, $ceiling, 2) > 0;
     }
 
     private static function ceilingUnavailable(\Throwable $cause): BudgetCeilingUnavailableException
@@ -361,7 +359,7 @@ final class BudgetRequestService
      * @param array<string,mixed> $changes
      * @return array{fiscalYear: int, orgId: int, amount: string}|null
      */
-    private static function addedCommitment(array $request, array $changes): ?array
+    private static function grownCommitment(array $request, array $changes): ?array
     {
         $storedOrgId = (int) ($request['org_id'] ?? 0);
         $orgId = (int) ($changes['org_id'] ?? $storedOrgId);
@@ -439,12 +437,12 @@ final class BudgetRequestService
                 throw new ConflictException('stale budget request revision');
             }
 
-            $added = self::addedCommitment($request, $updateData);
+            $grown = self::grownCommitment($request, $updateData);
 
             Database::beginTransaction();
             try {
-                if ($added !== null) {
-                    $this->lockCeiling($added['orgId']);
+                if ($grown !== null) {
+                    $this->lockCeiling($grown['orgId']);
                 }
 
                 $updated = $this->requestRepo->updateWhereRevision(
@@ -457,7 +455,7 @@ final class BudgetRequestService
                     throw new ConflictException('stale budget request revision');
                 }
 
-                if ($added !== null && $this->ceilingExceeded($added['fiscalYear'], $added['orgId'], $added['amount'], $added['amount'])) {
+                if ($grown !== null && $this->ceilingExceeded($grown['fiscalYear'], $grown['orgId'], $grown['amount'], true)) {
                     throw new BudgetCeilingExceededException('budget ceiling exceeded');
                 }
 
