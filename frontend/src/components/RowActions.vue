@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import Button from 'primevue/button'
 
-// The edit and delete buttons of a table row. Extra row buttons go in `before`.
 withDefaults(defineProps<{ showEdit?: boolean; showDelete?: boolean }>(), {
   showEdit: true,
   showDelete: true,

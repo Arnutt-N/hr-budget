@@ -23,10 +23,7 @@ export function formatThaiDate(value: string | Date | null | undefined): string 
   return formatBuddhist(value, DATE_PATTERN)
 }
 
-/**
- * Same as formatThaiDate with a 24-hour time, e.g. "12 มิ.ย. 2569 14:30".
- * A timestamp without a zone is read as local time.
- */
+/** A timestamp without a zone is read as local time. */
 export function formatThaiDateTime(value: string | Date | null | undefined): string {
   return formatBuddhist(value, DATE_TIME_PATTERN)
 }

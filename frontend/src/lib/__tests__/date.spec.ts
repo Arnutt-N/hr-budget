@@ -28,7 +28,6 @@ describe('formatThaiDate', () => {
 
 describe('formatThaiDateTime', () => {
   test('renders the Buddhist-era date and a 24-hour time', () => {
-    // A zone-less timestamp is read as local time, so the result does not depend on the machine's zone.
     expect(formatThaiDateTime('2026-12-12 14:05:00')).toBe('12 ธ.ค. 2569 14:05')
   })
 

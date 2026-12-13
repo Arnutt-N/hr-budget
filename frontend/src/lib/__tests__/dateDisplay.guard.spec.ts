@@ -14,7 +14,6 @@ function sourceFiles(dir: string): string[] {
   })
 }
 
-/** Files (relative to src) whose text matches `pattern`, except the date module itself. */
 function filesMatching(pattern: RegExp): string[] {
   return sourceFiles(SRC)
     .map((path) => relative(SRC, path))
@@ -22,8 +21,6 @@ function filesMatching(pattern: RegExp): string[] {
     .filter((rel) => pattern.test(readFileSync(join(SRC, rel), 'utf8')))
 }
 
-// Dates are shown in the Buddhist era through lib/date.ts only. The browser's own
-// formatters depend on the machine's locale, and a raw ISO value is a CE year.
 describe('Thai date display', () => {
   test('no page formats a date with the browser locale formatters', () => {
     expect(filesMatching(/toLocale(Date|Time)String\(|dateStyle|timeStyle/)).toEqual([])
