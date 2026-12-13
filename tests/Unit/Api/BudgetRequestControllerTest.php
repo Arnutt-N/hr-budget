@@ -6,12 +6,6 @@ namespace Tests\Unit\Api;
 
 use PHPUnit\Framework\TestCase;
 
-/**
- * HTTP status mapping for POST/PUT /api/v1/requests. The controller actions
- * exit through ApiResponse, so each case runs in a child process (see
- * tests/Fixtures/budget_request_controller_probe.php) against the real
- * service and repositories on in-memory SQLite.
- */
 final class BudgetRequestControllerTest extends TestCase
 {
     private const STALE_REVISION_MESSAGE = 'ข้อมูลนี้ถูกแก้ไขโดยผู้ใช้อื่นแล้ว กรุณาโหลดข้อมูลล่าสุดแล้วบันทึกอีกครั้ง';
@@ -52,7 +46,7 @@ final class BudgetRequestControllerTest extends TestCase
 
     /**
      * @param array<string,mixed> $body
-     * @param array<string,mixed> $extra scenario keys (seed)
+     * @param array<string,mixed> $extra
      * @return array{status: ?int, body: ?array<string,mixed>, rows: list<array<string,mixed>>}
      */
     private function post(array $body, array $extra = []): array
@@ -61,10 +55,8 @@ final class BudgetRequestControllerTest extends TestCase
     }
 
     /**
-     * Seeds request 1 at revision 1 (one item of 100), then PUTs the raw body to it.
-     *
-     * @param array<string,mixed> $extra scenario keys (ceiling, ceiling_unreadable)
-     * @param array<string,mixed> $seed seed keys (org_id)
+     * @param array<string,mixed> $extra
+     * @param array<string,mixed> $seed
      * @return array{status: ?int, body: ?array<string,mixed>, rows: list<array<string,mixed>>}
      */
     private function put(string $rawBody, array $extra = [], array $seed = []): array
@@ -75,8 +67,6 @@ final class BudgetRequestControllerTest extends TestCase
             'seed' => ['title' => 'Seeded'] + $seed,
         ] + $extra);
     }
-
-    // --- POST: idempotency key ---
 
     /** @test */
     public function create_replay_with_same_key_and_content_returns_the_same_request(): void
@@ -108,16 +98,12 @@ final class BudgetRequestControllerTest extends TestCase
     /** @test */
     public function create_rejects_an_invalid_idempotency_key_with_422(): void
     {
-        // Every malformed shape is covered in BudgetRequestDtoTest; one probe
-        // proves the controller turns the DTO error into a 422, not a 500.
         $result = $this->post($this->createBody('Same', ['idempotency_key' => 123]));
 
         $this->assertSame(422, $result['status']);
         $this->assertArrayHasKey('idempotency_key', $result['body']['details']);
         $this->assertCount(0, $result['rows'], 'a rejected key must not create a request');
     }
-
-    // --- POST: budget ceiling ---
 
     /** @return array<string,mixed> */
     private function bigBody(): array
@@ -159,8 +145,6 @@ final class BudgetRequestControllerTest extends TestCase
         $this->assertCount(0, $result['rows'], 'the write must not go through unchecked');
     }
 
-    // --- PUT: budget ceiling ---
-
     private function raiseTo(string $unitPrice): string
     {
         return '{"revision":1,"items":[{"item_name":"Item A","quantity":"1","unit_price":"' . $unitPrice . '"}]}';
@@ -199,8 +183,6 @@ final class BudgetRequestControllerTest extends TestCase
         $this->assertSame(1, (int) $result['rows'][0]['revision']);
         $this->assertSame('100.00', $result['rows'][0]['total_amount']);
     }
-
-    // --- PUT: revision ---
 
     /** @test */
     public function update_with_a_stale_revision_is_409_and_leaves_the_request_intact(): void

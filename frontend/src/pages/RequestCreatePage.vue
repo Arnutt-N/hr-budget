@@ -28,8 +28,6 @@ const items = ref<ItemRow[]>([
   { item_name: '', quantity: '0', unit_price: '0', remark: null, category_item_id: null },
 ])
 const errorMsg = ref('')
-// A retry or double click of the same payload replays the same key, so the
-// server returns the request it already created instead of a duplicate.
 const keyFor = createIdempotencyKeyIssuer()
 
 // Template scope can't reference the `window` global — expose reload as a binding.

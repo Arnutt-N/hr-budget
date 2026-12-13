@@ -8,7 +8,6 @@ final class UpdateBudgetRequestDto
 {
     /**
      * @param BudgetRequestItemDto[]|null $items  null = keep existing; array = replace all
-     * @param int $revision  optimistic-lock revision the client loaded; -1 = missing/malformed
      */
     public function __construct(
         public readonly ?string $requestTitle = null,
@@ -25,7 +24,6 @@ final class UpdateBudgetRequestDto
     {
         $errors = [];
 
-        // A no-op update writes nothing, so it needs no revision to guard.
         if ($this->hasUpdates() && $this->revision < 0) {
             $errors['revision'] = 'ไม่พบเวอร์ชันข้อมูล กรุณาโหลดหน้าใหม่แล้วบันทึกอีกครั้ง';
         }
@@ -64,7 +62,7 @@ final class UpdateBudgetRequestDto
         return self::fromArray($raw);
     }
 
-    /** @param array<string,mixed> $raw decoded request body */
+    /** @param array<string,mixed> $raw */
     public static function fromArray(array $raw): self
     {
         $items = null;

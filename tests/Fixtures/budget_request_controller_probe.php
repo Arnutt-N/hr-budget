@@ -2,18 +2,6 @@
 
 declare(strict_types=1);
 
-/**
- * Drives BudgetRequestController in its own process, because its actions take
- * no $exit flag and ApiResponse::error() calls exit(). Same shape as
- * vault_endpoint_probe.php; the real service and repositories run on SQLite.
- *
- * argv[1] is base64(json): {action: create|update, body: <raw request body>,
- * seed?: {title, idempotency_key?, org_id?}, ceiling?: <amount for org 1, 2569>,
- * ceiling_unreadable?: bool}. A seed request (id 1, revision 1, one item of
- * 100) is created through the service before the action runs. The last stdout line is
- * RESULT=<json> with the response status/body and the request rows left behind.
- */
-
 namespace App\Api\Middleware {
     final class AuthMiddleware
     {
@@ -100,8 +88,6 @@ namespace {
          );"
     );
 
-    // ceiling: seeds one 2569 allocation for org 1 with that amount.
-    // ceiling_unreadable: drops the table AFTER the seed request is stored, so the ceiling cannot be read.
     if (isset($scenario['ceiling'])) {
         $db->prepare('INSERT INTO budget_allocations (fiscal_year, organization_id, allocated_received) VALUES (2569, 1, ?)')
             ->execute([$scenario['ceiling']]);

@@ -7,7 +7,6 @@ import ConfirmationService from 'primevue/confirmationservice'
 import AppConfirmDialog from '../AppConfirmDialog.vue'
 import { PRIMARY_CONFIRM_GROUP } from '@/composables/useAppConfirm'
 
-// Mirrors AppLayout: one default dialog and one for the `primary` group.
 const Harness = defineComponent({
   components: { AppConfirmDialog },
   setup: () => ({ PRIMARY_CONFIRM_GROUP }),

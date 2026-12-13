@@ -173,12 +173,7 @@ final class BudgetRequestService
         }
     }
 
-    /**
-     * ID to hand back for a stored request that shares the idempotency key.
-     *
-     * @param array<string,mixed> $existing row with id and content_hash
-     * @throws ConflictException when the stored content differs from this call's
-     */
+    /** @param array<string,mixed> $existing */
     private static function replayId(array $existing, string $contentHash): int
     {
         if (($existing['content_hash'] ?? null) !== $contentHash) {
@@ -212,11 +207,6 @@ final class BudgetRequestService
     }
 
     /**
-     * Serialization point for the ceiling of an organization: the FIRST
-     * statement of every transaction that can add to one of its (fiscal_year,
-     * org) buckets. Writers queue here, so each checks the ceiling against the
-     * committed total of the one before it.
-     *
      * A locking read, taken before any plain SELECT: InnoDB's default
      * REPEATABLE READ fixes the snapshot at the first plain SELECT, and a
      * locking read pins none, so a writer that waited here reads the previous
@@ -233,11 +223,6 @@ final class BudgetRequestService
      * pass in id order over rows no other organization shares, so different
      * organizations never wait on each other and the same one only queues
      * (0 in 12000). The price is that one org's fiscal years share a lock.
-     *
-     * No allocation row means no ceiling, so there is nothing to serialize.
-     * SQLite (tests) has no FOR UPDATE.
-     *
-     * @throws BudgetCeilingUnavailableException the lock could not be taken (timeout, deadlock, missing table)
      */
     private function lockCeiling(int $orgId): void
     {
@@ -251,15 +236,6 @@ final class BudgetRequestService
         }
     }
 
-    /**
-     * True when the committed total for (fiscal_year, org), counting this
-     * request at $amount, would exceed the ceiling. $selfAmount is what this
-     * request already contributes to the committed total read here (an edit
-     * passes its stored amount, or its new amount once its own write is in);
-     * it is taken out first so a request is never counted twice.
-     * Reads budget_allocations directly (see ponytail note in create()).
-     * Callers hold lockCeiling() for the organization.
-     */
     private function ceilingExceeded(int $fiscalYear, int $orgId, string $amount, ?string $selfAmount): bool
     {
         try {
@@ -300,7 +276,6 @@ final class BudgetRequestService
         return bccomp(bcadd($committed, $amount, 2), $ceiling, 2) > 0;
     }
 
-    /** Fail closed: a ceiling that cannot be read must stop the write, not wave it through. */
     private static function ceilingUnavailable(\Throwable $cause): BudgetCeilingUnavailableException
     {
         error_log("[BudgetRequestService::ceilingExceeded] cannot read the budget ceiling: {$cause->getMessage()}");
@@ -382,15 +357,8 @@ final class BudgetRequestService
     }
 
     /**
-     * The bucket and amount an edit must fit under its ceiling, or null when
-     * the edit adds no commitment: nothing but a title, a total that is not
-     * higher in the same (fiscal_year, org), or a request without an org.
-     * A move into another bucket always adds to that bucket, whatever the
-     * amount. So a request that is already over its ceiling can still be
-     * lowered, renamed or rewritten to the same total.
-     *
-     * @param array<string,mixed> $request the stored row
-     * @param array<string,mixed> $changes the header fields the edit writes
+     * @param array<string,mixed> $request
+     * @param array<string,mixed> $changes
      * @return array{fiscalYear: int, orgId: int, amount: string}|null
      */
     private static function addedCommitment(array $request, array $changes): ?array
@@ -398,7 +366,7 @@ final class BudgetRequestService
         $storedOrgId = (int) ($request['org_id'] ?? 0);
         $orgId = (int) ($changes['org_id'] ?? $storedOrgId);
         if ($orgId === 0) {
-            return null; // legacy request without an org: no ceiling applies
+            return null;
         }
 
         $fiscalYear = (int) ($changes['fiscal_year'] ?? $request['fiscal_year'] ?? 0);
@@ -415,9 +383,6 @@ final class BudgetRequestService
 
     /**
      * Update a draft/saved request.
-     *
-     * An edit that adds commitment to a (fiscal year, org) bucket is held to
-     * that bucket's ceiling, serialized with every other writer to it.
      *
      * @throws ConflictException                 the revision is stale (HTTP 409)
      * @throws BudgetCeilingExceededException    the edit would push the bucket over its ceiling (HTTP 422)
@@ -470,8 +435,6 @@ final class BudgetRequestService
             // PR-09 P1 optimistic lock: the client seeds its edit from the
             // revision it loaded. A second tab that still holds the old
             // revision loses with a 409 and the first save stays intact.
-            // -1 means the client sent no revision; the DTO rejects that with
-            // a 422 before this point, so reaching it is a caller bug.
             if ($expectedRevision < 0) {
                 throw new ConflictException('stale budget request revision');
             }
@@ -480,8 +443,6 @@ final class BudgetRequestService
 
             Database::beginTransaction();
             try {
-                // First statement of the transaction when the edit adds to a
-                // bucket: see lockCeiling().
                 if ($added !== null) {
                     $this->lockCeiling($added['orgId']);
                 }
@@ -496,9 +457,6 @@ final class BudgetRequestService
                     throw new ConflictException('stale budget request revision');
                 }
 
-                // After the revision matched, so a stale tab gets its 409 before
-                // a ceiling verdict, and $request is known to be current. The
-                // committed total now holds this request at its new amount.
                 if ($added !== null && $this->ceilingExceeded($added['fiscalYear'], $added['orgId'], $added['amount'], $added['amount'])) {
                     throw new BudgetCeilingExceededException('budget ceiling exceeded');
                 }

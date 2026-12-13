@@ -22,7 +22,6 @@ describe('useAppConfirm', () => {
       acceptLabel: 'ยืนยัน',
       rejectLabel: 'ยกเลิก',
     })
-    // No group = the default ConfirmDialog instance, which shows the warning icon.
     expect(lastOptions()).not.toHaveProperty('group')
   })
 

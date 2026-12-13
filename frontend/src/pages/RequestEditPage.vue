@@ -30,9 +30,6 @@ const fiscalYear = ref(0)
 const orgId = ref<number | null>(null)
 const items = ref<ItemRow[]>([])
 const errorMsg = ref('')
-// Optimistic-lock seed: the revision this tab loaded. A stale second tab sends
-// the old value and the server answers 409 instead of silently overwriting the
-// first save. The form renders only after load, so 0 is never sent.
 const revision = ref(0)
 
 const CONFLICT_MESSAGE =

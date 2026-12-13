@@ -12,7 +12,6 @@ export interface BudgetRequest {
   request_title: string
   request_status: RequestStatus
   total_amount: string | null
-  /** Optimistic-lock counter, starts at 1. Send it back on every update. */
   revision: number
   created_by: number
   org_id: number | null
@@ -53,13 +52,11 @@ export interface CreateBudgetRequest {
   request_title: string
   fiscal_year: number
   org_id?: number | null
-  /** At most 191 chars. The same key with the same content returns the same request. */
   idempotency_key?: string
   items: Omit<BudgetRequestItem, 'id' | 'budget_request_id' | 'amount'>[]
 }
 
 export interface UpdateBudgetRequest {
-  /** The `revision` the form was loaded with. A stale value is rejected with 409. */
   revision: number
   request_title?: string
   fiscal_year?: number

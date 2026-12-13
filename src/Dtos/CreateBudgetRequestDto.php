@@ -11,7 +11,7 @@ final class CreateBudgetRequestDto
 
     /**
      * @param BudgetRequestItemDto[] $items
-     * @param array<string,string> $rawErrors parse-time errors (key sent as a non-string)
+     * @param array<string,string> $rawErrors
      */
     public function __construct(
         public readonly string $requestTitle,
@@ -73,7 +73,7 @@ final class CreateBudgetRequestDto
         return self::fromArray($raw);
     }
 
-    /** @param array<string,mixed> $raw decoded request body */
+    /** @param array<string,mixed> $raw */
     public static function fromArray(array $raw): self
     {
         $items = [];
@@ -88,7 +88,6 @@ final class CreateBudgetRequestDto
 
         $orgIdRaw = $raw['org_id'] ?? null;
         $titleRaw = $raw['request_title'] ?? '';
-        // null counts as absent; any other non-string is a 422, never coerced.
         $keyRaw = $raw['idempotency_key'] ?? null;
         $keyMalformed = $keyRaw !== null && !is_string($keyRaw);
 

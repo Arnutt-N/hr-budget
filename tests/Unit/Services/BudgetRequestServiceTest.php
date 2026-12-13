@@ -84,11 +84,6 @@ class StubRequestRepo extends BudgetRequestRepository
     public function count(array $filters): int { return 0; }
 }
 
-/**
- * Loses the idempotency insert race: the lookup before the insert finds
- * nothing, the insert hits the UNIQUE index (MySQL 1062) because a parallel
- * request committed the same key first, and later lookups see that winner.
- */
 class RacedInsertRequestRepo extends StubRequestRepo
 {
     public int $lookups = 0;
@@ -113,11 +108,6 @@ class RacedInsertRequestRepo extends StubRequestRepo
     }
 }
 
-/**
- * Records every executed statement, so a test can pin the ORDER of the ceiling
- * lock against the reads of the same transaction. SQLite has no FOR UPDATE, so
- * the order is the one thing a unit test can see of the MySQL locking protocol.
- */
 final class SqlLogStatement extends \PDOStatement
 {
     /** @var list<string> */
@@ -478,10 +468,6 @@ class BudgetRequestServiceTest extends TestCase
         $this->assertSame(1, $service->create(5, $dto, 'admin'));
     }
 
-    // --- PR-09 P1 (R09): revision / idempotency / ceiling ---
-    // ponytail: the ceiling reads budget_allocations through Database directly
-    // in BudgetRequestService. Upgrade path: dedicated AllocationRepository when a second caller needs it.
-
     /** @test */
     public function stale_tab_update_throws_conflict_and_first_save_stays_intact(): void
     {
@@ -617,11 +603,7 @@ class BudgetRequestServiceTest extends TestCase
         $this->assertArrayHasKey('3:shared-key', $reqRepo->idempotencyRows, 'different users may reuse the same key string independently');
     }
 
-    /**
-     * The winner's stored row for $dto, as a real create() would have written it.
-     *
-     * @return array{id:int,content_hash:?string}
-     */
+    /** @return array{id:int,content_hash:?string} */
     private function committedWinner(CreateBudgetRequestDto $dto, int $id = 41): array
     {
         [$service, $repo] = $this->makeService();
@@ -688,7 +670,6 @@ class BudgetRequestServiceTest extends TestCase
             $service->update(5, 'staff', 1, new UpdateBudgetRequestDto(requestTitle: 'Stale'), expectedRevision: 1);
             $this->fail('expected ConflictException');
         } catch (ConflictException) {
-            // expected: the stale revision loses
         }
 
         $this->assertTrue(Database::getInstance()->inTransaction(), 'a lost revision must only unwind its own savepoint');
@@ -710,7 +691,6 @@ class BudgetRequestServiceTest extends TestCase
     /** @test */
     public function two_concurrent_requests_against_one_ceiling_only_one_passes(): void
     {
-        // Ceiling 30,000 for (2569, org 1); no live commitments yet.
         $this->seedCeiling('30000.00');
         $service = new BudgetRequestService();
         $mk = fn (): CreateBudgetRequestDto => new CreateBudgetRequestDto('Big', 2569, 1, [
@@ -769,13 +749,6 @@ class BudgetRequestServiceTest extends TestCase
         ])), 'no allocation row = no ceiling configured: the legacy path stays open');
     }
 
-    // --- Budget ceiling on edit and under concurrency ---
-    // Edit rule: an edit is refused only when it ADDS commitment to a
-    // (fiscal year, org) bucket (a higher total, or a move into another bucket)
-    // and the bucket would then exceed its ceiling. A request that is already
-    // over its ceiling can still be lowered, renamed or rewritten to the same
-    // total, so nobody is trapped in a request they cannot fix downward.
-
     private function storeRequest(BudgetRequestService $service, string $amount, int $orgId = 1, int $fiscalYear = 2569): int
     {
         $id = $service->create(5, new CreateBudgetRequestDto('Stored', $fiscalYear, $orgId, [
@@ -821,7 +794,6 @@ class BudgetRequestServiceTest extends TestCase
             $this->setAmount($service, $id, '25000');
             $this->fail('10000 + 25000 against a 30000 ceiling must be refused');
         } catch (BudgetCeilingExceededException) {
-            // expected
         }
 
         $this->assertSame(['total_amount' => '10000.00', 'revision' => 1, 'org_id' => 1, 'fiscal_year' => 2569, 'items' => '10000.00'], $this->stored($id));
@@ -837,7 +809,6 @@ class BudgetRequestServiceTest extends TestCase
         $this->storeRequest($service, '10000');
         $id = $this->storeRequest($service, '10000');
 
-        // Own 10000 is replaced, not added: 10000 (other) + 20000 = 30000.
         $this->assertTrue($this->setAmount($service, $id, '20000'));
         $this->assertSame('20000.00', $this->stored($id)['total_amount']);
         $this->assertSame(2, $this->stored($id)['revision']);
@@ -846,11 +817,11 @@ class BudgetRequestServiceTest extends TestCase
         $this->setAmount($service, $id, '20000.01', 2);
     }
 
-    /** @return array{0: BudgetRequestService, 1: int} a 40000 request under a 30000 ceiling */
+    /** @return array{0: BudgetRequestService, 1: int} */
     private function requestAlreadyOverItsCeiling(): array
     {
         $service = new BudgetRequestService();
-        $id = $this->storeRequest($service, '40000'); // stored while no ceiling was configured
+        $id = $this->storeRequest($service, '40000');
         $this->seedCeiling('30000.00');
 
         return [$service, $id];
@@ -890,18 +861,17 @@ class BudgetRequestServiceTest extends TestCase
         $this->seedCeiling('30000.00', 2);
         $service = new BudgetRequestService();
         $this->storeRequest($service, '25000', 2);
-        $id = $this->storeRequest($service, '10000'); // org 1, no ceiling there
+        $id = $this->storeRequest($service, '10000');
 
         try {
             $service->update(5, 'admin', $id, new UpdateBudgetRequestDto(orgId: 2), 1);
             $this->fail('10000 into an org holding 25000 of 30000 must be refused');
         } catch (BudgetCeilingExceededException) {
-            // expected: same amount, but it is new commitment for org 2
         }
         $this->assertSame(1, $this->stored($id)['org_id']);
         $this->assertSame(1, $this->stored($id)['revision']);
 
-        $this->seedCeiling('50000.00', 3); // org 3: room for it
+        $this->seedCeiling('50000.00', 3);
         $this->assertTrue($service->update(5, 'admin', $id, new UpdateBudgetRequestDto(orgId: 3), 1));
         $this->assertSame(3, $this->stored($id)['org_id']);
     }
@@ -917,7 +887,6 @@ class BudgetRequestServiceTest extends TestCase
             $service->update(5, 'admin', $id, new UpdateBudgetRequestDto(fiscalYear: 2570), 1);
             $this->fail('10000 into a 5000 ceiling must be refused');
         } catch (BudgetCeilingExceededException) {
-            // expected
         }
         $this->assertSame(2569, $this->stored($id)['fiscal_year']);
 
@@ -944,7 +913,6 @@ class BudgetRequestServiceTest extends TestCase
             $this->setAmount($service, $id, '9000000');
             $this->fail('an unreadable ceiling must stop a raising edit');
         } catch (BudgetCeilingUnavailableException) {
-            // expected
         }
         $this->assertSame('100.00', $this->stored($id)['total_amount']);
         $this->assertFalse(Database::getInstance()->inTransaction());
@@ -967,11 +935,7 @@ class BudgetRequestServiceTest extends TestCase
         $this->assertSame($first, $service->create(5, $mk(), idempotencyKey: 'fill-1'), 'the replay is not a new commitment, so the full ceiling must not refuse it');
     }
 
-    /**
-     * Index of the first logged statement that starts with $prefix, or null.
-     *
-     * @param list<string> $log
-     */
+    /** @param list<string> $log */
     private function firstIndexOf(array $log, string $prefix): ?int
     {
         foreach ($log as $i => $sql) {
@@ -983,13 +947,7 @@ class BudgetRequestServiceTest extends TestCase
         return null;
     }
 
-    /**
-     * REPEATABLE READ pins a transaction's snapshot at its first plain SELECT.
-     * The ceiling lock (a locking read, which pins nothing) has to come first,
-     * or the committed total read after waiting on the lock would be stale.
-     *
-     * @test
-     */
+    /** @test */
     public function create_takes_the_ceiling_lock_before_its_first_read_of_the_transaction(): void
     {
         $this->seedCeiling('30000.00');

@@ -2,7 +2,6 @@
 import ConfirmDialog from 'primevue/confirmdialog'
 import { AlertTriangle, Info } from '@lucide/vue'
 
-// One fixed width for every confirm box (it used to follow the message length).
 const BOX_WIDTH = '28rem'
 const BOX_BREAKPOINTS = { '575px': '90vw' }
 

@@ -112,9 +112,6 @@ if ($code !== 0) {
 }
 ok('pre-102 record seeded without a revision column');
 
-// 115 gets the same treatment: the pre-115 schema has no revision,
-// idempotency_key or content_hash, and one known request row must exist before
-// the forward run so the revision backfill is observable.
 [$code, $out] = mysqlRun($mysql, [...$db, '-N', '-B', '-e',
     "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
     . "AND TABLE_NAME = 'budget_requests' AND COLUMN_NAME IN ('revision', 'idempotency_key', 'content_hash')"], $pass);
@@ -143,8 +140,6 @@ $runEnv = [
     'DB_PASSWORD' => $pass,
     'CONFIRM' => 'yes',
 ];
-// Pass ENV_FILE through when the caller set it, so a run pointed at a missing
-// file keeps the app .env out of the runner.
 $envFileOverride = getenv('ENV_FILE');
 if ($envFileOverride !== false && $envFileOverride !== '') {
     $runEnv['ENV_FILE'] = $envFileOverride;
@@ -312,8 +307,6 @@ if ($code !== 0 || trim($out) !== '1') {
 }
 ok('113 rollback reconciles and a forward run restores active-only uniques');
 
-// 8. 115 budget_requests revision, idempotency_key, content_hash. The first
-// forward run applied 115 on top of the pre-115 request seeded before it.
 $scalar = static function (string $sql) use ($mysql, $db, $pass): string {
     [$code, $out, $err] = mysqlRun($mysql, [...$db, '-N', '-B', '-e', $sql], $pass);
     if ($code !== 0) {
@@ -349,9 +342,6 @@ if ($code !== 0 || !str_contains($out, 'SKIP 115_add_budget_request_revision_ide
 }
 ok('115 repeat forward run is a no-op');
 
-// Rollback drops the index before the columns (dropping idempotency_key alone
-// would shrink the unique index to created_by), reconciles the ledger, and a
-// forward run restores everything with the existing row back at revision 1.
 $rollback115 = (string) file_get_contents($root . '/database/migrations/115_rollback_add_budget_request_revision_idempotency.sql');
 [$code, , $err] = mysqlRun($mysql, $db, $pass, $rollback115);
 if ($code !== 0) {
@@ -376,7 +366,6 @@ if ($scalar($columns115) !== '3' || $scalar($index115) === '0' || $scalar($preRo
 }
 ok('115 rollback removes columns and ledger row, and a forward run restores them');
 
-// The unique index: one (created_by, idempotency_key) per creator, NULL keys repeat.
 $insert115 = static fn (string $title, string $key): string => "INSERT INTO budget_requests "
     . "(fiscal_year, request_title, created_by, idempotency_key, content_hash) "
     . "SELECT 2569, '{$title}', MIN(id), {$key}, NULL FROM users";

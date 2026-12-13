@@ -58,9 +58,6 @@ describe('RequestCreatePage submit-once (double-submit regression)', () => {
   })
 })
 
-// The backend replays a POST that repeats a key with the same content and
-// rejects the same key with different content (409), so the key must follow
-// the payload: stable across retries, fresh once the user changes anything.
 describe('RequestCreatePage idempotency key', () => {
   const MAX_KEY_LENGTH = 191
 
@@ -82,8 +79,6 @@ describe('RequestCreatePage idempotency key', () => {
     await flushPromises()
   }
 
-  // Every create call must carry a key, so an equality check below can never
-  // pass vacuously on two missing keys.
   function sentKeys(): string[] {
     return createMock.mock.calls.map(([payload]) => {
       expect(payload.idempotency_key).toEqual(expect.any(String))
