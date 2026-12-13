@@ -2,9 +2,10 @@
 import { ref, computed, watch } from 'vue'
 import { useToast } from 'primevue/usetoast'
 const toast = useToast()
-import { useConfirm } from 'primevue/useconfirm'
 import Select from 'primevue/select'
 import { useRoute, useRouter } from 'vue-router'
+import { HttpError } from '@/composables/useApi'
+import { useAppConfirm } from '@/composables/useAppConfirm'
 import { useBudgetRequest, useUpdateBudgetRequest } from '@/queries/useBudgetRequests'
 import { useFiscalYearList, useFiscalYearOptions } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
@@ -29,20 +30,30 @@ const fiscalYear = ref(0)
 const orgId = ref<number | null>(null)
 const items = ref<ItemRow[]>([])
 const errorMsg = ref('')
-// Optimistic-lock seed (PR-09 P1): the revision this tab loaded. A stale
-// second tab sends the old value and the server answers 409 instead of
-// silently overwriting the first save.
-// ponytail: the backend reads `revision` from the request body via
-// UpdateBudgetRequestDto::fromRequest() once that DTO gains the field;
-// until then this page forwards it in the payload and shows the 409.
-const revision = ref(-1)
+// Optimistic-lock seed: the revision this tab loaded. A stale second tab sends
+// the old value and the server answers 409 instead of silently overwriting the
+// first save. The form renders only after load, so 0 is never sent.
+const revision = ref(0)
+
+const CONFLICT_MESSAGE =
+  'ข้อมูลนี้ถูกแก้ไขในแท็บอื่นแล้ว กรุณาโหลดหน้าใหม่ก่อนบันทึกอีกครั้ง งานที่บันทึกไปแล้วจะไม่ถูกทับ'
+const MISSING_REVISION_MESSAGE =
+  'ไม่พบเลขเวอร์ชันของข้อมูล กรุณาโหลดหน้าใหม่แล้วบันทึกอีกครั้ง'
+
+function saveErrorMessage(e: unknown): string {
+  if (e instanceof HttpError) {
+    if (e.status === 409) return CONFLICT_MESSAGE
+    if (e.status === 422 && e.details?.revision) return MISSING_REVISION_MESSAGE
+  }
+  return e instanceof Error ? e.message : 'ไม่สามารถบันทึกได้'
+}
 
 // Template scope can't reference the `window` global — expose reload as a binding.
 function reloadPage(): void {
   window.location.reload()
 }
 const loaded = ref(false)
-const confirm = useConfirm()
+const confirmAction = useAppConfirm()
 const snapshot = ref('')
 const saving = computed(() => updateMut.isPending.value)
 
@@ -73,9 +84,7 @@ watch(
     requestTitle.value = req.request_title
     fiscalYear.value = req.fiscal_year
     orgId.value = req.org_id
-    revision.value = typeof (req as { revision?: unknown }).revision === 'number'
-      ? ((req as { revision: number }).revision)
-      : -1
+    revision.value = req.revision
     items.value = (req.items || []).map((item) => ({
       item_name: item.item_name,
       quantity: item.quantity,
@@ -103,7 +112,8 @@ function cancelEdit(): void {
     back()
     return
   }
-  confirm.require({
+  confirmAction({
+    tone: 'danger',
     header: 'ยกเลิกการแก้ไข?',
     message: 'การเปลี่ยนแปลงที่ยังไม่บันทึกจะหายไป ยืนยันการยกเลิกหรือไม่',
     acceptLabel: 'ยกเลิกการแก้ไข',
@@ -124,21 +134,16 @@ async function handleSave() {
     await updateMut.mutateAsync({
       id: requestId.value,
       data: {
+        revision: revision.value,
         request_title: requestTitle.value.trim(),
         fiscal_year: fiscalYear.value,
         org_id: orgId.value,
         items: validItems,
-        // Forwarded for the backend optimistic lock; the shared
-        // UpdateBudgetRequest type gains `revision?` when the DTO is wired.
-        revision: revision.value,
-      } as never,
+      },
     })
     router.push(`/requests/${requestId.value}`)
   } catch (e) {
-    const msg = e instanceof Error ? e.message : 'ไม่สามารถบันทึกได้'
-    errorMsg.value = /409|conflict|แก้ไขโดยผู้อื่น|เวอร์ชัน/i.test(msg)
-      ? 'ข้อมูลนี้ถูกแก้ไขในแท็บอื่นแล้ว กรุณาโหลดหน้าใหม่ก่อนบันทึกอีกครั้ง งานที่บันทึกไปแล้วจะไม่ถูกทับ'
-      : msg
+    errorMsg.value = saveErrorMessage(e)
   }
 }
 </script>

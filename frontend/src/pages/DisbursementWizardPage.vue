@@ -2,7 +2,6 @@
 import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
-import { useConfirm } from 'primevue/useconfirm'
 import Select from 'primevue/select'
 import {
   useCreateSession,
@@ -17,6 +16,7 @@ import { useOrganizationList } from '@/queries/useOrganizations'
 import { useMyPermissions } from '@/queries/usePermissions'
 import { useDisbursementWizard } from '@/stores/disbursementWizard'
 import { HttpError } from '@/composables/useApi'
+import { useAppConfirm } from '@/composables/useAppConfirm'
 import PageHeader from '@/components/PageHeader.vue'
 import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
@@ -30,7 +30,7 @@ import {
 
 const router = useRouter()
 const toast = useToast()
-const confirm = useConfirm()
+const confirmAction = useAppConfirm()
 const wizard = useDisbursementWizard()
 
 // A failed action retries that action; a page reload would drop the draft (M7).
@@ -397,7 +397,8 @@ function cancel(): void {
     discard()
     return
   }
-  confirm.require({
+  confirmAction({
+    tone: 'danger',
     header: 'ยกเลิกการบันทึก?',
     message: 'ข้อมูลที่กรอกไว้จะหายไป ยืนยันการยกเลิกหรือไม่',
     acceptLabel: 'ยกเลิกการบันทึก',

@@ -11,6 +11,7 @@ import QueryErrorState from '@/components/QueryErrorState.vue'
 import FormField from '@/components/FormField.vue'
 import ItemEditor from '@/components/ItemEditor.vue'
 import type { ItemRow } from '@/components/ItemEditor.vue'
+import { createIdempotencyKeyIssuer } from '@/lib/idempotencyKey'
 
 const router = useRouter()
 const toast = useToast()
@@ -27,6 +28,9 @@ const items = ref<ItemRow[]>([
   { item_name: '', quantity: '0', unit_price: '0', remark: null, category_item_id: null },
 ])
 const errorMsg = ref('')
+// A retry or double click of the same payload replays the same key, so the
+// server returns the request it already created instead of a duplicate.
+const keyFor = createIdempotencyKeyIssuer()
 
 // Template scope can't reference the `window` global — expose reload as a binding.
 function reloadPage(): void {
@@ -82,12 +86,17 @@ async function doCreate(): Promise<number | null> {
     return null
   }
 
+  const payload = {
+    request_title: requestTitle.value.trim(),
+    fiscal_year: fiscalYear.value,
+    org_id: orgId.value,
+    items: validItems,
+  }
+
   try {
     const created = await createMut.mutateAsync({
-      request_title: requestTitle.value.trim(),
-      fiscal_year: fiscalYear.value,
-      org_id: orgId.value,
-      items: validItems,
+      ...payload,
+      idempotency_key: keyFor(payload),
     })
     return created.id
   } catch (e) {

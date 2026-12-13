@@ -32,10 +32,10 @@ import {
   Gauge,
   LogOut,
   Menu,
-  AlertTriangle,
 } from '@lucide/vue'
 import Toast from 'primevue/toast'
-import ConfirmDialog from 'primevue/confirmdialog'
+import AppConfirmDialog from '@/components/AppConfirmDialog.vue'
+import { PRIMARY_CONFIRM_GROUP } from '@/composables/useAppConfirm'
 import { useAuthStore } from '@/stores/auth'
 import { useCurrentFiscalYear } from '@/queries/useFiscalYears'
 import { useMyPermissions } from '@/queries/usePermissions'
@@ -132,16 +132,8 @@ async function onLogout(): Promise<void> {
   <div class="min-h-screen flex overflow-x-clip bg-dark-bg text-dark-text">
     <a href="#main" @click.prevent="focusMain" class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded focus:bg-primary-600 focus:px-4 focus:py-2 focus:text-white">ข้ามไปเนื้อหา</a>
     <Toast position="top-right" />
-    <ConfirmDialog>
-      <template #icon="{ class: iconClass }">
-        <Calendar
-          v-if="typeof iconClass === 'string' && iconClass.includes('calendar')"
-          aria-hidden="true"
-          class="h-6 w-6 text-primary-400"
-        />
-        <AlertTriangle v-else aria-hidden="true" class="h-6 w-6 text-amber-400" />
-      </template>
-    </ConfirmDialog>
+    <AppConfirmDialog />
+    <AppConfirmDialog :group="PRIMARY_CONFIRM_GROUP" icon="info" />
 
     <!-- Mobile Overlay -->
     <div

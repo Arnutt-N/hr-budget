@@ -42,6 +42,9 @@ const app = createApp(App)
 app.use(createPinia()) // Pinia MUST be installed before router (guards use stores)
 app.use(router)
 app.use(PrimeVue, {
+  // Merged over PrimeVue's English defaults; a confirm box with no explicit
+  // labels would otherwise show "Yes" / "No".
+  locale: { accept: 'ยืนยัน', reject: 'ยกเลิก' },
   theme: {
     preset: HrBudgetPreset,
     options: { darkModeSelector: '.app-dark' },
