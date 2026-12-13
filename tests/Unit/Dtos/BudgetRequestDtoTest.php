@@ -186,7 +186,177 @@ class BudgetRequestDtoTest extends TestCase
         $this->assertArrayHasKey('request_title', $errors);
     }
 
+    /** @test */
+    public function create_dto_without_key_has_null_key_and_is_valid(): void
+    {
+        $dto = CreateBudgetRequestDto::fromArray($this->createPayload());
+
+        $this->assertNull($dto->idempotencyKey);
+        $this->assertEmpty($dto->validate());
+    }
+
+    /** @test */
+    public function create_dto_from_array_parses_the_idempotency_key(): void
+    {
+        $dto = CreateBudgetRequestDto::fromArray($this->createPayload(['idempotency_key' => 'tab-1']));
+
+        $this->assertSame('tab-1', $dto->idempotencyKey);
+        $this->assertEmpty($dto->validate());
+    }
+
+    /** @test */
+    public function create_dto_treats_a_null_key_as_absent(): void
+    {
+        $dto = CreateBudgetRequestDto::fromArray($this->createPayload(['idempotency_key' => null]));
+
+        $this->assertNull($dto->idempotencyKey);
+        $this->assertEmpty($dto->validate());
+    }
+
+    /** @test */
+    public function create_dto_accepts_a_key_of_191_chars(): void
+    {
+        $dto = CreateBudgetRequestDto::fromArray($this->createPayload(['idempotency_key' => str_repeat('k', 191)]));
+
+        $this->assertEmpty($dto->validate());
+    }
+
+    /**
+     * @test
+     * @dataProvider invalidIdempotencyKeys
+     */
+    public function create_dto_rejects_an_invalid_idempotency_key(mixed $key): void
+    {
+        $dto = CreateBudgetRequestDto::fromArray($this->createPayload(['idempotency_key' => $key]));
+
+        $this->assertArrayHasKey('idempotency_key', $dto->validate());
+    }
+
+    /** @return array<string,array{mixed}> */
+    public static function invalidIdempotencyKeys(): array
+    {
+        return [
+            'integer' => [123],
+            'boolean' => [true],
+            'array' => [['a']],
+            'empty string' => [''],
+            '192 chars' => [str_repeat('k', 192)],
+            '192 multibyte chars' => [str_repeat('ก', 192)],
+        ];
+    }
+
+    /** @test */
+    public function create_dto_constructor_key_over_191_chars_fails(): void
+    {
+        $dto = new CreateBudgetRequestDto('Test', 2569, null, [new BudgetRequestItemDto('A', '1', '1')], str_repeat('k', 192));
+
+        $this->assertArrayHasKey('idempotency_key', $dto->validate());
+    }
+
+    /** @return array<string,mixed> */
+    private function createPayload(array $extra = []): array
+    {
+        return array_merge([
+            'request_title' => 'Test',
+            'fiscal_year' => 2569,
+            'items' => [['item_name' => 'Item A', 'quantity' => '2', 'unit_price' => '100']],
+        ], $extra);
+    }
+
     // --- UpdateBudgetRequestDto ---
+
+    /** @test */
+    public function update_dto_with_changes_and_no_revision_fails_on_revision(): void
+    {
+        $dto = UpdateBudgetRequestDto::fromArray(['request_title' => 'New']);
+
+        $this->assertSame(-1, $dto->revision);
+        $this->assertArrayHasKey('revision', $dto->validate());
+    }
+
+    /**
+     * @test
+     * @dataProvider validRevisions
+     */
+    public function update_dto_parses_int_and_digit_string_revisions(mixed $raw, int $expected): void
+    {
+        $dto = UpdateBudgetRequestDto::fromArray(['request_title' => 'New', 'revision' => $raw]);
+
+        $this->assertSame($expected, $dto->revision);
+        $this->assertEmpty($dto->validate());
+    }
+
+    /** @return array<string,array{mixed,int}> */
+    public static function validRevisions(): array
+    {
+        return [
+            'int' => [3, 3],
+            'digit string' => ['3', 3],
+            'zero' => [0, 0],
+            'zero string' => ['0', 0],
+        ];
+    }
+
+    /**
+     * @test
+     * @dataProvider malformedRevisions
+     */
+    public function update_dto_treats_a_malformed_revision_as_missing(mixed $raw): void
+    {
+        $dto = UpdateBudgetRequestDto::fromArray(['request_title' => 'New', 'revision' => $raw]);
+
+        $this->assertArrayHasKey('revision', $dto->validate(), 'a malformed revision must surface as a 422 on revision');
+    }
+
+    /** @return array<string,array{mixed}> */
+    public static function malformedRevisions(): array
+    {
+        return [
+            'negative int' => [-2],
+            'negative string' => ['-2'],
+            'text' => ['abc'],
+            'float string' => ['1.5'],
+            'float' => [1.5],
+            'boolean' => [true],
+            'array' => [[1]],
+            'null' => [null],
+        ];
+    }
+
+    /** @test */
+    public function update_dto_items_only_change_also_needs_a_revision(): void
+    {
+        $dto = UpdateBudgetRequestDto::fromArray(['items' => [['item_name' => 'A', 'quantity' => '1', 'unit_price' => '1']]]);
+
+        $this->assertArrayHasKey('revision', $dto->validate());
+    }
+
+    /** @test */
+    public function update_dto_with_changes_and_a_revision_is_valid(): void
+    {
+        $dto = UpdateBudgetRequestDto::fromArray(['request_title' => 'New', 'org_id' => 4, 'revision' => 7]);
+
+        $this->assertSame(7, $dto->revision);
+        $this->assertEmpty($dto->validate());
+    }
+
+    /** @test */
+    public function update_dto_empty_payload_stays_a_valid_no_op_without_a_revision(): void
+    {
+        $dto = UpdateBudgetRequestDto::fromArray([]);
+
+        $this->assertFalse($dto->hasUpdates());
+        $this->assertEmpty($dto->validate());
+    }
+
+    /** @test */
+    public function update_dto_revision_alone_is_a_valid_no_op(): void
+    {
+        $dto = UpdateBudgetRequestDto::fromArray(['revision' => 2]);
+
+        $this->assertFalse($dto->hasUpdates());
+        $this->assertEmpty($dto->validate());
+    }
 
     /** @test */
     public function update_dto_all_null_is_valid_no_op(): void

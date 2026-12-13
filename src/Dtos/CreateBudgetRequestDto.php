@@ -6,14 +6,20 @@ namespace App\Dtos;
 
 final class CreateBudgetRequestDto
 {
+    private const IDEMPOTENCY_KEY_MAX_LENGTH = 191;
+    private const IDEMPOTENCY_KEY_ERROR = 'idempotency_key ต้องเป็นข้อความที่ไม่ว่างและยาวไม่เกิน ' . self::IDEMPOTENCY_KEY_MAX_LENGTH . ' ตัวอักษร';
+
     /**
      * @param BudgetRequestItemDto[] $items
+     * @param array<string,string> $rawErrors parse-time errors (key sent as a non-string)
      */
     public function __construct(
         public readonly string $requestTitle,
         public readonly int $fiscalYear,
         public readonly ?int $orgId,
         public readonly array $items,
+        public readonly ?string $idempotencyKey = null,
+        private readonly array $rawErrors = [],
     ) {}
 
     /**
@@ -21,7 +27,13 @@ final class CreateBudgetRequestDto
      */
     public function validate(): array
     {
-        $errors = [];
+        $errors = $this->rawErrors;
+
+        if ($this->idempotencyKey !== null
+            && ($this->idempotencyKey === '' || mb_strlen($this->idempotencyKey) > self::IDEMPOTENCY_KEY_MAX_LENGTH)
+        ) {
+            $errors['idempotency_key'] = self::IDEMPOTENCY_KEY_ERROR;
+        }
 
         if ($this->requestTitle === '') {
             $errors['request_title'] = 'กรุณาระบุชื่อคำขอ';
@@ -58,6 +70,12 @@ final class CreateBudgetRequestDto
             }
         }
 
+        return self::fromArray($raw);
+    }
+
+    /** @param array<string,mixed> $raw decoded request body */
+    public static function fromArray(array $raw): self
+    {
         $items = [];
         $rawItems = $raw['items'] ?? [];
         if (is_array($rawItems)) {
@@ -70,12 +88,17 @@ final class CreateBudgetRequestDto
 
         $orgIdRaw = $raw['org_id'] ?? null;
         $titleRaw = $raw['request_title'] ?? '';
+        // null counts as absent; any other non-string is a 422, never coerced.
+        $keyRaw = $raw['idempotency_key'] ?? null;
+        $keyMalformed = $keyRaw !== null && !is_string($keyRaw);
 
         return new self(
             requestTitle: is_scalar($titleRaw) ? trim((string) $titleRaw) : '',
             fiscalYear: is_scalar($raw['fiscal_year'] ?? null) ? (int) $raw['fiscal_year'] : 0,
             orgId: is_scalar($orgIdRaw) ? (int) $orgIdRaw : null,
             items: $items,
+            idempotencyKey: is_string($keyRaw) ? $keyRaw : null,
+            rawErrors: $keyMalformed ? ['idempotency_key' => self::IDEMPOTENCY_KEY_ERROR] : [],
         );
     }
 }

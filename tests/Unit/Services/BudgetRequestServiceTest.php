@@ -15,6 +15,8 @@ use App\Repositories\BudgetRequestItemRepository;
 use App\Repositories\BudgetRequestApprovalRepository;
 use App\Core\Database;
 use App\Core\ConflictException;
+use App\Core\BudgetCeilingExceededException;
+use App\Core\BudgetCeilingUnavailableException;
 use App\Dtos\TrackingItemDto;
 
 /**
@@ -80,6 +82,57 @@ class StubRequestRepo extends BudgetRequestRepository
     }
     public function findAll(array $filters, int $limit, int $offset): array { return []; }
     public function count(array $filters): int { return 0; }
+}
+
+/**
+ * Loses the idempotency insert race: the lookup before the insert finds
+ * nothing, the insert hits the UNIQUE index (MySQL 1062) because a parallel
+ * request committed the same key first, and later lookups see that winner.
+ */
+class RacedInsertRequestRepo extends StubRequestRepo
+{
+    public int $lookups = 0;
+
+    /** @param array{id:int,content_hash:?string}|null $winner */
+    public function __construct(private readonly ?array $winner)
+    {
+        parent::__construct([]);
+    }
+
+    public function findByIdempotencyKey(int $userId, string $key): ?array
+    {
+        return $this->lookups++ === 0 ? null : $this->winner;
+    }
+
+    public function insert(array $data): int
+    {
+        $message = "SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry '5-k' for key 'budget_requests.uq_budget_requests_creator_idem'";
+        $e = new \PDOException($message);
+        $e->errorInfo = ['23000', 1062, "Duplicate entry '5-k' for key 'budget_requests.uq_budget_requests_creator_idem'"];
+        throw $e;
+    }
+}
+
+/**
+ * Records every executed statement, so a test can pin the ORDER of the ceiling
+ * lock against the reads of the same transaction. SQLite has no FOR UPDATE, so
+ * the order is the one thing a unit test can see of the MySQL locking protocol.
+ */
+final class SqlLogStatement extends \PDOStatement
+{
+    /** @var list<string> */
+    public static array $log = [];
+
+    protected function __construct()
+    {
+    }
+
+    public function execute(?array $params = null): bool
+    {
+        self::$log[] = $this->queryString;
+
+        return parent::execute($params);
+    }
 }
 
 class StubItemRepo extends BudgetRequestItemRepository
@@ -150,12 +203,6 @@ class BudgetRequestServiceTest extends TestCase
                 net_budget TEXT DEFAULT '0.00', disbursed TEXT DEFAULT '0.00',
                 po_commitment TEXT DEFAULT '0.00', remaining TEXT DEFAULT '0.00',
                 status TEXT DEFAULT 'active', deleted_at TEXT
-             );
-             CREATE TABLE budget_transfers (
-                id INTEGER PRIMARY KEY AUTOINCREMENT, fiscal_year INTEGER,
-                source_allocation_id INTEGER, destination_allocation_id INTEGER,
-                amount TEXT, status TEXT DEFAULT 'draft',
-                approved_by INTEGER, approved_at TEXT, created_by INTEGER
              );
              CREATE TABLE budget_request_approvals (
                 id INTEGER PRIMARY KEY, budget_request_id INTEGER, action TEXT,
@@ -431,10 +478,9 @@ class BudgetRequestServiceTest extends TestCase
         $this->assertSame(1, $service->create(5, $dto, 'admin'));
     }
 
-    // --- PR-09 P1 (R09): revision / idempotency / ceiling / double-sided transfer ---
-    // ponytail: ceiling + transfer read/write budget_allocations +
-    // budget_transfers through Database directly in BudgetRequestService.
-    // Upgrade path: dedicated AllocationRepository when a second caller needs it.
+    // --- PR-09 P1 (R09): revision / idempotency / ceiling ---
+    // ponytail: the ceiling reads budget_allocations through Database directly
+    // in BudgetRequestService. Upgrade path: dedicated AllocationRepository when a second caller needs it.
 
     /** @test */
     public function stale_tab_update_throws_conflict_and_first_save_stays_intact(): void
@@ -470,6 +516,39 @@ class BudgetRequestServiceTest extends TestCase
         $this->assertSame(2, (int) $after['revision']);
         $this->assertCount(1, $after['items']);
         $this->assertSame('Item A', $after['items'][0]['item_name']);
+    }
+
+    /** @test */
+    public function findById_returns_revision_and_it_advances_once_per_update(): void
+    {
+        $service = new BudgetRequestService();
+        $id = $service->create(5, new CreateBudgetRequestDto('Rev', 2569, 1, [
+            new BudgetRequestItemDto('Item A', '1', '100'),
+        ]));
+        $this->assertNotNull($id);
+
+        $created = $service->findById(5, 'staff', $id);
+        $this->assertArrayHasKey('revision', $created, 'GET payload must carry the optimistic-lock revision');
+        $this->assertSame(1, (int) $created['revision']);
+
+        $this->assertTrue($service->update(5, 'staff', $id, new UpdateBudgetRequestDto(requestTitle: 'Saved'), expectedRevision: 1));
+
+        $saved = $service->findById(5, 'staff', $id);
+        $this->assertSame(2, (int) $saved['revision'], 'one accepted update bumps revision by exactly one');
+    }
+
+    /** @test */
+    public function update_with_nothing_to_change_does_not_bump_revision(): void
+    {
+        $service = new BudgetRequestService();
+        $id = $service->create(5, new CreateBudgetRequestDto('Noop', 2569, 1, [
+            new BudgetRequestItemDto('Item A', '1', '100'),
+        ]));
+        $this->assertNotNull($id);
+
+        $this->assertTrue($service->update(5, 'staff', $id, new UpdateBudgetRequestDto()));
+
+        $this->assertSame(1, (int) $service->findById(5, 'staff', $id)['revision']);
     }
 
     /** @test */
@@ -538,146 +617,417 @@ class BudgetRequestServiceTest extends TestCase
         $this->assertArrayHasKey('3:shared-key', $reqRepo->idempotencyRows, 'different users may reuse the same key string independently');
     }
 
+    /**
+     * The winner's stored row for $dto, as a real create() would have written it.
+     *
+     * @return array{id:int,content_hash:?string}
+     */
+    private function committedWinner(CreateBudgetRequestDto $dto, int $id = 41): array
+    {
+        [$service, $repo] = $this->makeService();
+        $repo->insertResult = $id;
+        $service->create(5, $dto, idempotencyKey: 'k');
+
+        return $repo->idempotencyRows['5:k'];
+    }
+
+    private function raceDto(string $title): CreateBudgetRequestDto
+    {
+        return new CreateBudgetRequestDto($title, 2569, 1, [new BudgetRequestItemDto('Item A', '1', '100')]);
+    }
+
+    /** @test */
+    public function create_that_loses_the_idempotency_insert_race_returns_the_winners_id(): void
+    {
+        $repo = new RacedInsertRequestRepo($this->committedWinner($this->raceDto('Same')));
+        $itemRepo = new StubItemRepo();
+        $approvalRepo = new StubApprovalRepo();
+        $service = new BudgetRequestService($repo, $itemRepo, $approvalRepo);
+
+        $id = $service->create(5, $this->raceDto('Same'), idempotencyKey: 'k');
+
+        $this->assertSame(41, $id, 'same key + same content: the loser answers with the winner request ID');
+        $this->assertFalse(Database::getInstance()->inTransaction(), 'the failed transaction is rolled back');
+        $this->assertSame([], $itemRepo->insertedItems, 'the loser writes no items');
+        $this->assertSame([], $approvalRepo->logs, 'the loser logs no approval');
+    }
+
+    /** @test */
+    public function create_that_loses_the_insert_race_with_other_content_is_a_conflict(): void
+    {
+        $repo = new RacedInsertRequestRepo($this->committedWinner($this->raceDto('Winner')));
+        $service = new BudgetRequestService($repo, new StubItemRepo(), new StubApprovalRepo());
+
+        $this->expectException(ConflictException::class);
+        try {
+            $service->create(5, $this->raceDto('Loser, other content'), idempotencyKey: 'k');
+        } finally {
+            $this->assertFalse(Database::getInstance()->inTransaction());
+        }
+    }
+
+    /** @test */
+    public function create_still_returns_null_when_a_duplicate_key_has_no_winner_to_replay(): void
+    {
+        $repo = new RacedInsertRequestRepo(null);
+        $service = new BudgetRequestService($repo, new StubItemRepo(), new StubApprovalRepo());
+
+        $this->assertNull($service->create(5, $this->raceDto('Same'), idempotencyKey: 'k'));
+        $this->assertFalse(Database::getInstance()->inTransaction());
+    }
+
+    /** @test */
+    public function update_conflict_inside_an_outer_transaction_leaves_that_transaction_alive(): void
+    {
+        [$service, $reqRepo] = $this->makeService(['id' => 1, 'created_by' => 5, 'request_status' => 'draft']);
+        $reqRepo->setUpdateWhereRevisionResult(false);
+
+        Database::beginTransaction();
+        Database::insert('activity_logs', ['user_id' => 5, 'action' => 'outer.marker', 'details' => '{}']);
+        try {
+            $service->update(5, 'staff', 1, new UpdateBudgetRequestDto(requestTitle: 'Stale'), expectedRevision: 1);
+            $this->fail('expected ConflictException');
+        } catch (ConflictException) {
+            // expected: the stale revision loses
+        }
+
+        $this->assertTrue(Database::getInstance()->inTransaction(), 'a lost revision must only unwind its own savepoint');
+        Database::commit();
+        $this->assertCount(1, Database::query("SELECT id FROM activity_logs WHERE action = 'outer.marker'"));
+    }
+
+    private function seedCeiling(string $amount, int $orgId = 1, int $fiscalYear = 2569): void
+    {
+        Database::insert('budget_allocations', [
+            'fiscal_year' => $fiscalYear, 'organization_id' => $orgId,
+            'allocated_pba' => $amount, 'allocated_received' => $amount,
+            'transfer_in' => '0.00', 'transfer_out' => '0.00', 'net_budget' => $amount,
+            'disbursed' => '0.00', 'po_commitment' => '0.00', 'remaining' => $amount,
+            'status' => 'active',
+        ]);
+    }
+
     /** @test */
     public function two_concurrent_requests_against_one_ceiling_only_one_passes(): void
     {
         // Ceiling 30,000 for (2569, org 1); no live commitments yet.
-        Database::insert('budget_allocations', [
-            'fiscal_year' => 2569, 'organization_id' => 1,
-            'allocated_pba' => '30000.00', 'allocated_received' => '30000.00',
-            'transfer_in' => '0.00', 'transfer_out' => '0.00', 'net_budget' => '30000.00',
-            'disbursed' => '0.00', 'po_commitment' => '0.00', 'remaining' => '30000.00',
-            'status' => 'active',
-        ]);
+        $this->seedCeiling('30000.00');
         $service = new BudgetRequestService();
         $mk = fn (): CreateBudgetRequestDto => new CreateBudgetRequestDto('Big', 2569, 1, [
             new BudgetRequestItemDto('Item A', '1', '20000'),
         ]);
 
         $first = $service->create(5, $mk());
-        $second = $service->create(5, $mk());
-
         $this->assertNotNull($first, 'first 20k against a 30k ceiling passes');
-        $this->assertNull($second, 'second 20k (20k+20k > 30k) must be rejected');
-        $this->assertCount(1, Database::query('SELECT id FROM budget_requests'));
+
+        $this->expectException(BudgetCeilingExceededException::class);
+        try {
+            $service->create(5, $mk());
+        } finally {
+            $this->assertCount(1, Database::query('SELECT id FROM budget_requests'), 'second 20k (20k+20k > 30k) writes nothing');
+            $this->assertFalse(Database::getInstance()->inTransaction());
+        }
     }
 
     /** @test */
-    public function transfer_moves_amount_net_zero_with_single_approval(): void
+    public function create_fails_closed_when_the_ceiling_cannot_be_read(): void
     {
-        Database::insert('budget_allocations', [
-            'fiscal_year' => 2569, 'organization_id' => 1,
-            'allocated_pba' => '100000.00', 'allocated_received' => '100000.00',
-            'transfer_in' => '0.00', 'transfer_out' => '0.00', 'net_budget' => '100000.00',
-            'disbursed' => '0.00', 'po_commitment' => '0.00', 'remaining' => '100000.00',
-            'status' => 'active',
-        ]);
-        $src = (int) Database::getInstance()->lastInsertId();
-        Database::insert('budget_allocations', [
-            'fiscal_year' => 2569, 'organization_id' => 1,
-            'allocated_pba' => '10000.00', 'allocated_received' => '10000.00',
-            'transfer_in' => '0.00', 'transfer_out' => '0.00', 'net_budget' => '10000.00',
-            'disbursed' => '0.00', 'po_commitment' => '0.00', 'remaining' => '10000.00',
-            'status' => 'active',
-        ]);
-        $dst = (int) Database::getInstance()->lastInsertId();
-
+        Database::getInstance()->exec('DROP TABLE budget_allocations');
         $service = new BudgetRequestService();
-        $transferId = $service->transferBudget(5, 'staff', $src, $dst, '10000.00');
-        $this->assertNotNull($transferId);
 
-        $s = Database::queryOne('SELECT * FROM budget_allocations WHERE id = ?', [$src]);
-        $d = Database::queryOne('SELECT * FROM budget_allocations WHERE id = ?', [$dst]);
-        $this->assertSame('10000.00', bcadd((string) $s['transfer_out'], '0', 2));
-        $this->assertSame('10000.00', bcadd((string) $d['transfer_in'], '0', 2));
-        $net = bcadd(bcadd((string) $s['transfer_in'], (string) $d['transfer_in'], 2), bcsub('0', bcadd((string) $s['transfer_out'], (string) $d['transfer_out'], 2), 2), 2);
-        $this->assertSame('0.00', $net, 'double-sided transfer must net to zero');
-        $this->assertSame('90000.00', bcadd((string) $s['net_budget'], '0', 2));
-        $this->assertSame('20000.00', bcadd((string) $d['net_budget'], '0', 2));
-        $this->assertSame('90000.00', bcadd((string) $s['remaining'], '0', 2));
-        $this->assertSame('20000.00', bcadd((string) $d['remaining'], '0', 2));
-
-        $row = Database::queryOne('SELECT * FROM budget_transfers WHERE id = ?', [$transferId]);
-        $this->assertSame($src, (int) $row['source_allocation_id']);
-        $this->assertSame($dst, (int) $row['destination_allocation_id']);
-        $this->assertSame('approved', $row['status'], 'one transfer row, one approval');
-        $this->assertSame(5, (int) $row['approved_by']);
-        $this->assertNotNull($row['approved_at']);
+        $this->expectException(BudgetCeilingUnavailableException::class);
+        try {
+            $service->create(5, new CreateBudgetRequestDto('Blind', 2569, 1, [
+                new BudgetRequestItemDto('Item A', '1', '20000'),
+            ]));
+        } finally {
+            $this->assertCount(0, Database::query('SELECT id FROM budget_requests'), 'an unreadable ceiling must not let the write through');
+            $this->assertFalse(Database::getInstance()->inTransaction());
+        }
     }
 
     /** @test */
-    public function transfer_across_fiscal_years_is_rejected_without_moving_money(): void
+    public function create_fails_closed_when_the_commitments_cannot_be_read(): void
     {
-        Database::insert('budget_allocations', [
-            'fiscal_year' => 2569, 'organization_id' => 1,
-            'allocated_pba' => '0.00', 'allocated_received' => '0.00',
-            'transfer_in' => '0.00', 'transfer_out' => '0.00', 'net_budget' => '100000.00',
-            'disbursed' => '0.00', 'po_commitment' => '0.00', 'remaining' => '100000.00',
-            'status' => 'active',
-        ]);
-        $src = (int) Database::getInstance()->lastInsertId();
-        Database::insert('budget_allocations', [
-            'fiscal_year' => 2570, 'organization_id' => 1,
-            'allocated_pba' => '0.00', 'allocated_received' => '0.00',
-            'transfer_in' => '0.00', 'transfer_out' => '0.00', 'net_budget' => '10000.00',
-            'disbursed' => '0.00', 'po_commitment' => '0.00', 'remaining' => '10000.00',
-            'status' => 'active',
-        ]);
-        $dst = (int) Database::getInstance()->lastInsertId();
+        $this->seedCeiling('30000.00');
+        Database::getInstance()->exec('DROP TABLE budget_requests');
+        $service = new BudgetRequestService(new StubRequestRepo(), new StubItemRepo(), new StubApprovalRepo());
 
-        $service = new BudgetRequestService();
-        $this->assertNull($service->transferBudget(5, 'staff', $src, $dst, '10000.00'));
-
-        $s = Database::queryOne('SELECT transfer_out, net_budget FROM budget_allocations WHERE id = ?', [$src]);
-        $this->assertSame('0.00', bcadd((string) $s['transfer_out'], '0', 2));
-        $this->assertSame('100000.00', bcadd((string) $s['net_budget'], '0', 2));
-        $this->assertCount(0, Database::query('SELECT id FROM budget_transfers'));
+        $this->expectException(BudgetCeilingUnavailableException::class);
+        $service->create(5, new CreateBudgetRequestDto('Blind', 2569, 1, [
+            new BudgetRequestItemDto('Item A', '1', '20000'),
+        ]));
     }
 
     /** @test */
-    public function transfer_without_write_permission_on_either_side_is_rejected(): void
+    public function create_without_an_allocation_for_the_org_still_has_no_ceiling(): void
     {
-        // org 1 is the caller's granted org; org 77 is outside reach.
-        Database::insert('budget_allocations', [
-            'fiscal_year' => 2569, 'organization_id' => 1,
-            'allocated_pba' => '0.00', 'allocated_received' => '0.00',
-            'transfer_in' => '0.00', 'transfer_out' => '0.00', 'net_budget' => '100000.00',
-            'disbursed' => '0.00', 'po_commitment' => '0.00', 'remaining' => '100000.00',
-            'status' => 'active',
-        ]);
-        $src = (int) Database::getInstance()->lastInsertId();
-        Database::insert('budget_allocations', [
-            'fiscal_year' => 2569, 'organization_id' => 77,
-            'allocated_pba' => '0.00', 'allocated_received' => '0.00',
-            'transfer_in' => '0.00', 'transfer_out' => '0.00', 'net_budget' => '10000.00',
-            'disbursed' => '0.00', 'po_commitment' => '0.00', 'remaining' => '10000.00',
-            'status' => 'active',
-        ]);
-        $dst = (int) Database::getInstance()->lastInsertId();
-
         $service = new BudgetRequestService();
-        $this->assertNull($service->transferBudget(5, 'staff', $src, $dst, '10000.00'),
-            'destination org outside write reach must block the transfer');
-        $this->assertCount(0, Database::query('SELECT id FROM budget_transfers'));
-        $s = Database::queryOne('SELECT transfer_out FROM budget_allocations WHERE id = ?', [$src]);
-        $this->assertSame('0.00', bcadd((string) $s['transfer_out'], '0', 2));
+
+        $this->assertNotNull($service->create(5, new CreateBudgetRequestDto('Free', 2569, 1, [
+            new BudgetRequestItemDto('Item A', '1', '20000'),
+        ])), 'no allocation row = no ceiling configured: the legacy path stays open');
+    }
+
+    // --- Budget ceiling on edit and under concurrency ---
+    // Edit rule: an edit is refused only when it ADDS commitment to a
+    // (fiscal year, org) bucket (a higher total, or a move into another bucket)
+    // and the bucket would then exceed its ceiling. A request that is already
+    // over its ceiling can still be lowered, renamed or rewritten to the same
+    // total, so nobody is trapped in a request they cannot fix downward.
+
+    private function storeRequest(BudgetRequestService $service, string $amount, int $orgId = 1, int $fiscalYear = 2569): int
+    {
+        $id = $service->create(5, new CreateBudgetRequestDto('Stored', $fiscalYear, $orgId, [
+            new BudgetRequestItemDto('Item A', '1', $amount),
+        ]), 'admin');
+        $this->assertNotNull($id);
+
+        return $id;
+    }
+
+    private function setAmount(BudgetRequestService $service, int $id, string $amount, int $revision = 1): bool
+    {
+        return $service->update(5, 'admin', $id, new UpdateBudgetRequestDto(
+            items: [new BudgetRequestItemDto('Item A', '1', $amount)],
+        ), $revision);
+    }
+
+    /** @return array{total_amount: string, revision: int, org_id: ?int, fiscal_year: int, items: string} */
+    private function stored(int $id): array
+    {
+        $row = Database::queryOne('SELECT total_amount, revision, org_id, fiscal_year FROM budget_requests WHERE id = ?', [$id]);
+        $this->assertNotNull($row);
+        $items = Database::queryOne('SELECT COALESCE(SUM(amount), 0) AS s FROM budget_request_items WHERE budget_request_id = ?', [$id]);
+
+        return [
+            'total_amount' => (string) $row['total_amount'],
+            'revision' => (int) $row['revision'],
+            'org_id' => $row['org_id'] === null ? null : (int) $row['org_id'],
+            'fiscal_year' => (int) $row['fiscal_year'],
+            'items' => number_format((float) ($items['s'] ?? 0), 2, '.', ''),
+        ];
     }
 
     /** @test */
-    public function transfer_to_self_is_rejected(): void
+    public function update_that_raises_the_total_past_the_ceiling_is_refused_and_writes_nothing(): void
     {
-        Database::insert('budget_allocations', [
-            'fiscal_year' => 2569, 'organization_id' => 1,
-            'allocated_pba' => '0.00', 'allocated_received' => '0.00',
-            'transfer_in' => '0.00', 'transfer_out' => '0.00', 'net_budget' => '100000.00',
-            'disbursed' => '0.00', 'po_commitment' => '0.00', 'remaining' => '100000.00',
-            'status' => 'active',
-        ]);
-        $src = (int) Database::getInstance()->lastInsertId();
-
+        $this->seedCeiling('30000.00');
         $service = new BudgetRequestService();
-        $this->assertNull($service->transferBudget(5, 'staff', $src, $src, '1000.00'));
-        $this->assertCount(0, Database::query('SELECT id FROM budget_transfers'));
+        $this->storeRequest($service, '10000');
+        $id = $this->storeRequest($service, '10000');
+
+        try {
+            $this->setAmount($service, $id, '25000');
+            $this->fail('10000 + 25000 against a 30000 ceiling must be refused');
+        } catch (BudgetCeilingExceededException) {
+            // expected
+        }
+
+        $this->assertSame(['total_amount' => '10000.00', 'revision' => 1, 'org_id' => 1, 'fiscal_year' => 2569, 'items' => '10000.00'], $this->stored($id));
+        $this->assertSame([], Database::query("SELECT id FROM budget_request_approvals WHERE action = 'modified'"), 'a refused edit leaves no audit row');
+        $this->assertFalse(Database::getInstance()->inTransaction());
+    }
+
+    /** @test */
+    public function update_that_raises_the_total_exactly_to_the_ceiling_is_allowed(): void
+    {
+        $this->seedCeiling('30000.00');
+        $service = new BudgetRequestService();
+        $this->storeRequest($service, '10000');
+        $id = $this->storeRequest($service, '10000');
+
+        // Own 10000 is replaced, not added: 10000 (other) + 20000 = 30000.
+        $this->assertTrue($this->setAmount($service, $id, '20000'));
+        $this->assertSame('20000.00', $this->stored($id)['total_amount']);
+        $this->assertSame(2, $this->stored($id)['revision']);
+
+        $this->expectException(BudgetCeilingExceededException::class);
+        $this->setAmount($service, $id, '20000.01', 2);
+    }
+
+    /** @return array{0: BudgetRequestService, 1: int} a 40000 request under a 30000 ceiling */
+    private function requestAlreadyOverItsCeiling(): array
+    {
+        $service = new BudgetRequestService();
+        $id = $this->storeRequest($service, '40000'); // stored while no ceiling was configured
+        $this->seedCeiling('30000.00');
+
+        return [$service, $id];
+    }
+
+    /** @test */
+    public function update_that_lowers_the_total_is_allowed_while_the_request_is_still_over_the_ceiling(): void
+    {
+        [$service, $id] = $this->requestAlreadyOverItsCeiling();
+
+        $this->assertTrue($this->setAmount($service, $id, '35000'), '40000 -> 35000 is still over 30000, but it is a decrease');
+        $this->assertSame('35000.00', $this->stored($id)['total_amount']);
+    }
+
+    /** @test */
+    public function update_that_keeps_the_total_is_allowed_while_the_request_is_over_the_ceiling(): void
+    {
+        [$service, $id] = $this->requestAlreadyOverItsCeiling();
+
+        $this->assertTrue($service->update(5, 'admin', $id, new UpdateBudgetRequestDto(requestTitle: 'Renamed'), 1), 'title only');
+        $this->assertTrue($this->setAmount($service, $id, '40000', 2), 'items rewritten to the same total');
+        $this->assertSame(3, $this->stored($id)['revision']);
+    }
+
+    /** @test */
+    public function update_that_raises_the_total_is_refused_while_the_request_is_over_the_ceiling(): void
+    {
+        [$service, $id] = $this->requestAlreadyOverItsCeiling();
+
+        $this->expectException(BudgetCeilingExceededException::class);
+        $this->setAmount($service, $id, '40000.01');
+    }
+
+    /** @test */
+    public function update_moving_a_request_into_another_org_counts_it_against_that_orgs_ceiling(): void
+    {
+        $this->seedCeiling('30000.00', 2);
+        $service = new BudgetRequestService();
+        $this->storeRequest($service, '25000', 2);
+        $id = $this->storeRequest($service, '10000'); // org 1, no ceiling there
+
+        try {
+            $service->update(5, 'admin', $id, new UpdateBudgetRequestDto(orgId: 2), 1);
+            $this->fail('10000 into an org holding 25000 of 30000 must be refused');
+        } catch (BudgetCeilingExceededException) {
+            // expected: same amount, but it is new commitment for org 2
+        }
+        $this->assertSame(1, $this->stored($id)['org_id']);
+        $this->assertSame(1, $this->stored($id)['revision']);
+
+        $this->seedCeiling('50000.00', 3); // org 3: room for it
+        $this->assertTrue($service->update(5, 'admin', $id, new UpdateBudgetRequestDto(orgId: 3), 1));
+        $this->assertSame(3, $this->stored($id)['org_id']);
+    }
+
+    /** @test */
+    public function update_moving_a_request_into_another_fiscal_year_counts_it_against_that_years_ceiling(): void
+    {
+        $this->seedCeiling('5000.00', 1, 2570);
+        $service = new BudgetRequestService();
+        $id = $this->storeRequest($service, '10000');
+
+        try {
+            $service->update(5, 'admin', $id, new UpdateBudgetRequestDto(fiscalYear: 2570), 1);
+            $this->fail('10000 into a 5000 ceiling must be refused');
+        } catch (BudgetCeilingExceededException) {
+            // expected
+        }
+        $this->assertSame(2569, $this->stored($id)['fiscal_year']);
+
+        $this->assertTrue($service->update(5, 'admin', $id, new UpdateBudgetRequestDto(fiscalYear: 2571), 1), 'no allocation for 2571 = no ceiling');
+    }
+
+    /** @test */
+    public function update_without_an_allocation_for_the_org_has_no_ceiling(): void
+    {
+        $service = new BudgetRequestService();
+        $id = $this->storeRequest($service, '100');
+
+        $this->assertTrue($this->setAmount($service, $id, '9000000'), 'no allocation row = no ceiling configured');
+    }
+
+    /** @test */
+    public function update_fails_closed_when_the_ceiling_cannot_be_read(): void
+    {
+        $service = new BudgetRequestService();
+        $id = $this->storeRequest($service, '100');
+        Database::getInstance()->exec('DROP TABLE budget_allocations');
+
+        try {
+            $this->setAmount($service, $id, '9000000');
+            $this->fail('an unreadable ceiling must stop a raising edit');
+        } catch (BudgetCeilingUnavailableException) {
+            // expected
+        }
+        $this->assertSame('100.00', $this->stored($id)['total_amount']);
+        $this->assertFalse(Database::getInstance()->inTransaction());
+
+        $this->assertTrue($service->update(5, 'admin', $id, new UpdateBudgetRequestDto(requestTitle: 'Still editable'), 1), 'an edit that adds no commitment never needs the ceiling');
+    }
+
+    /** @test */
+    public function create_replay_of_a_request_that_fills_the_ceiling_returns_the_original_id(): void
+    {
+        $this->seedCeiling('30000.00');
+        $service = new BudgetRequestService();
+        $mk = fn (): CreateBudgetRequestDto => new CreateBudgetRequestDto('Fills it', 2569, 1, [
+            new BudgetRequestItemDto('Item A', '1', '30000'),
+        ]);
+
+        $first = $service->create(5, $mk(), idempotencyKey: 'fill-1');
+
+        $this->assertNotNull($first);
+        $this->assertSame($first, $service->create(5, $mk(), idempotencyKey: 'fill-1'), 'the replay is not a new commitment, so the full ceiling must not refuse it');
+    }
+
+    /**
+     * Index of the first logged statement that starts with $prefix, or null.
+     *
+     * @param list<string> $log
+     */
+    private function firstIndexOf(array $log, string $prefix): ?int
+    {
+        foreach ($log as $i => $sql) {
+            if (str_starts_with(ltrim($sql), $prefix)) {
+                return $i;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * REPEATABLE READ pins a transaction's snapshot at its first plain SELECT.
+     * The ceiling lock (a locking read, which pins nothing) has to come first,
+     * or the committed total read after waiting on the lock would be stale.
+     *
+     * @test
+     */
+    public function create_takes_the_ceiling_lock_before_its_first_read_of_the_transaction(): void
+    {
+        $this->seedCeiling('30000.00');
+        SqlLogStatement::$log = [];
+        Database::getInstance()->setAttribute(\PDO::ATTR_STATEMENT_CLASS, [SqlLogStatement::class, []]);
+
+        (new BudgetRequestService())->create(5, new CreateBudgetRequestDto('Ordered', 2569, 1, [
+            new BudgetRequestItemDto('Item A', '1', '100'),
+        ]), idempotencyKey: 'order-1');
+
+        $log = SqlLogStatement::$log;
+        $lock = $this->firstIndexOf($log, 'SELECT id FROM budget_allocations');
+        $idempotency = $this->firstIndexOf($log, 'SELECT id, content_hash FROM budget_requests');
+        $committed = $this->firstIndexOf($log, 'SELECT COALESCE(SUM(total_amount)');
+        $this->assertNotNull($lock, 'create() must lock the allocation rows of the organization it checks');
+        $this->assertNotNull($idempotency);
+        $this->assertNotNull($committed);
+        $this->assertLessThan($idempotency, $lock, 'the idempotency lookup is a plain SELECT: the lock must come before it');
+        $this->assertLessThan($committed, $lock);
+    }
+
+    /** @test */
+    public function update_takes_the_ceiling_lock_before_it_reads_the_committed_total(): void
+    {
+        $this->seedCeiling('30000.00');
+        $service = new BudgetRequestService();
+        $id = $this->storeRequest($service, '100');
+        SqlLogStatement::$log = [];
+        Database::getInstance()->setAttribute(\PDO::ATTR_STATEMENT_CLASS, [SqlLogStatement::class, []]);
+
+        $this->assertTrue($this->setAmount($service, $id, '200'));
+
+        $log = SqlLogStatement::$log;
+        $lock = $this->firstIndexOf($log, 'SELECT id FROM budget_allocations');
+        $committed = $this->firstIndexOf($log, 'SELECT COALESCE(SUM(total_amount)');
+        $this->assertNotNull($lock, 'a raising edit must lock the allocation rows of the target organization');
+        $this->assertNotNull($committed);
+        $this->assertLessThan($committed, $lock);
     }
 
     /** @test */

@@ -8,12 +8,14 @@ final class UpdateBudgetRequestDto
 {
     /**
      * @param BudgetRequestItemDto[]|null $items  null = keep existing; array = replace all
+     * @param int $revision  optimistic-lock revision the client loaded; -1 = missing/malformed
      */
     public function __construct(
         public readonly ?string $requestTitle = null,
         public readonly ?int $fiscalYear = null,
         public readonly ?int $orgId = null,
         public readonly ?array $items = null,
+        public readonly int $revision = -1,
     ) {}
 
     /**
@@ -22,6 +24,11 @@ final class UpdateBudgetRequestDto
     public function validate(): array
     {
         $errors = [];
+
+        // A no-op update writes nothing, so it needs no revision to guard.
+        if ($this->hasUpdates() && $this->revision < 0) {
+            $errors['revision'] = 'ไม่พบเวอร์ชันข้อมูล กรุณาโหลดหน้าใหม่แล้วบันทึกอีกครั้ง';
+        }
 
         if ($this->fiscalYear !== null && ($this->fiscalYear < 2400 || $this->fiscalYear > 2700)) {
             $errors['fiscal_year'] = 'ปีงบประมาณไม่ถูกต้อง';
@@ -54,6 +61,12 @@ final class UpdateBudgetRequestDto
             }
         }
 
+        return self::fromArray($raw);
+    }
+
+    /** @param array<string,mixed> $raw decoded request body */
+    public static function fromArray(array $raw): self
+    {
         $items = null;
         if (array_key_exists('items', $raw)) {
             $items = [];
@@ -71,6 +84,14 @@ final class UpdateBudgetRequestDto
         $fiscalYearRaw = $raw['fiscal_year'] ?? null;
         $orgIdRaw = $raw['org_id'] ?? null;
 
+        $revision = -1;
+        if (isset($raw['revision'])
+            && (is_int($raw['revision'])
+                || (is_string($raw['revision']) && preg_match('/^\d+$/', $raw['revision']) === 1))
+        ) {
+            $revision = (int) $raw['revision'];
+        }
+
         return new self(
             requestTitle: array_key_exists('request_title', $raw)
                 ? (is_scalar($titleRaw) ? trim((string) $titleRaw) : '')
@@ -80,6 +101,7 @@ final class UpdateBudgetRequestDto
                 : null,
             orgId: is_scalar($orgIdRaw) ? (int) $orgIdRaw : null,
             items: $items,
+            revision: $revision,
         );
     }
 

@@ -25,8 +25,16 @@ abstract class BudgetRequestScopeTestCase extends RbacSqliteTestCase
                 total_amount REAL DEFAULT 0,
                 created_by INTEGER,
                 org_id INTEGER,
+                revision INTEGER NOT NULL DEFAULT 0,
+                idempotency_key TEXT,
+                content_hash TEXT,
                 submitted_at TEXT,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP
+             );
+             CREATE TABLE budget_allocations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, fiscal_year INTEGER, organization_id INTEGER,
+                allocated_received TEXT DEFAULT '0.00', transfer_in TEXT DEFAULT '0.00', transfer_out TEXT DEFAULT '0.00',
+                status TEXT DEFAULT 'active', deleted_at TEXT
              );
              CREATE TABLE budget_request_items (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
