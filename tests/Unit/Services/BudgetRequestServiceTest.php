@@ -403,7 +403,7 @@ class BudgetRequestServiceTest extends TestCase
     {
         [$service, $reqRepo, , $approvalRepo] = $this->makeService(['id' => 1, 'created_by' => 5, 'request_status' => 'draft']);
 
-        $this->assertTrue($service->update(5, 'staff', 1, new UpdateBudgetRequestDto(requestTitle: 'Updated'), expectedRevision: 1));
+        $this->assertTrue($service->update(5, 'staff', 1, new UpdateBudgetRequestDto(requestTitle: 'Updated', revision: 1)));
         $this->assertSame('Updated', $reqRepo->lastUpdateData['data']['request_title']);
         $this->assertSame('modified', $approvalRepo->logs[0]['action']);
     }
@@ -438,7 +438,7 @@ class BudgetRequestServiceTest extends TestCase
 
         $threw = false;
         try {
-            $service->update(5, 'staff', 1, new UpdateBudgetRequestDto(requestTitle: 'Updated'), expectedRevision: 1);
+            $service->update(5, 'staff', 1, new UpdateBudgetRequestDto(requestTitle: 'Updated', revision: 1));
         } catch (ConflictException) {
             $threw = true;
         }
@@ -484,14 +484,16 @@ class BudgetRequestServiceTest extends TestCase
         $this->assertTrue($service->update(5, 'staff', $id, new UpdateBudgetRequestDto(
             requestTitle: 'First save',
             items: [new BudgetRequestItemDto('Item A', '1', '100')],
-        ), expectedRevision: 1));
+            revision: 1,
+        )));
 
         $threw = false;
         try {
             $service->update(5, 'staff', $id, new UpdateBudgetRequestDto(
                 requestTitle: 'Stale tab',
                 items: [new BudgetRequestItemDto('Item B', '9', '999')],
-            ), expectedRevision: 1);
+                revision: 1,
+            ));
         } catch (ConflictException) {
             $threw = true;
         }
@@ -517,7 +519,7 @@ class BudgetRequestServiceTest extends TestCase
         $this->assertArrayHasKey('revision', $created, 'GET payload must carry the optimistic-lock revision');
         $this->assertSame(1, (int) $created['revision']);
 
-        $this->assertTrue($service->update(5, 'staff', $id, new UpdateBudgetRequestDto(requestTitle: 'Saved'), expectedRevision: 1));
+        $this->assertTrue($service->update(5, 'staff', $id, new UpdateBudgetRequestDto(requestTitle: 'Saved', revision: 1)));
 
         $saved = $service->findById(5, 'staff', $id);
         $this->assertSame(2, (int) $saved['revision'], 'one accepted update bumps revision by exactly one');
@@ -532,13 +534,27 @@ class BudgetRequestServiceTest extends TestCase
         ]));
         $this->assertNotNull($id);
 
-        $this->assertTrue($service->update(5, 'staff', $id, new UpdateBudgetRequestDto()));
+        $this->assertTrue($service->update(5, 'staff', $id, new UpdateBudgetRequestDto(revision: 1)));
 
         $this->assertSame(1, (int) $service->findById(5, 'staff', $id)['revision']);
     }
 
     /** @test */
-    public function update_without_expected_revision_is_rejected(): void
+    public function update_with_nothing_to_change_and_a_stale_revision_is_a_conflict(): void
+    {
+        $service = new BudgetRequestService();
+        $id = $service->create(5, new CreateBudgetRequestDto('Noop', 2569, 1, [
+            new BudgetRequestItemDto('Item A', '1', '100'),
+        ]));
+        $this->assertNotNull($id);
+        $this->assertTrue($service->update(5, 'staff', $id, new UpdateBudgetRequestDto(requestTitle: 'Saved', revision: 1)));
+
+        $this->expectException(ConflictException::class);
+        $service->update(5, 'staff', $id, new UpdateBudgetRequestDto(revision: 1));
+    }
+
+    /** @test */
+    public function update_without_a_revision_writes_nothing(): void
     {
         $service = new BudgetRequestService();
         $id = $service->create(5, new CreateBudgetRequestDto('NoRev', 2569, 1, [
@@ -546,25 +562,24 @@ class BudgetRequestServiceTest extends TestCase
         ]));
         $this->assertNotNull($id);
 
-        $threw = false;
         try {
             $service->update(5, 'staff', $id, new UpdateBudgetRequestDto(requestTitle: 'x'));
-        } catch (ConflictException) {
-            $threw = true;
+            $this->fail('a DTO that skipped validate() must not reach the write');
+        } catch (\LogicException) {
         }
-        $this->assertTrue($threw, 'missing expectedRevision (-1) must not silently overwrite');
+        $this->assertSame('NoRev', $service->findById(5, 'staff', $id)['request_title']);
     }
 
     /** @test */
     public function create_with_same_idempotency_key_and_content_returns_same_id(): void
     {
         [$service] = $this->makeService();
-        $mk = fn (): CreateBudgetRequestDto => new CreateBudgetRequestDto('Same', 2569, 1, [
+        $mk = fn (?string $key = null): CreateBudgetRequestDto => new CreateBudgetRequestDto('Same', 2569, 1, [
             new BudgetRequestItemDto('Item A', '1', '100'),
-        ]);
+        ], $key);
 
-        $first = $service->create(5, $mk(), idempotencyKey: 'tab-1-key');
-        $second = $service->create(5, $mk(), idempotencyKey: 'tab-1-key');
+        $first = $service->create(5, $mk('tab-1-key'));
+        $second = $service->create(5, $mk('tab-1-key'));
         $this->assertNotNull($first);
         $this->assertSame($first, $second, 'resubmit with same key + same content returns the original ID');
     }
@@ -575,13 +590,13 @@ class BudgetRequestServiceTest extends TestCase
         [$service] = $this->makeService();
         $service->create(5, new CreateBudgetRequestDto('A', 2569, 1, [
             new BudgetRequestItemDto('Item A', '1', '100'),
-        ]), idempotencyKey: 'tab-1-key');
+        ], 'tab-1-key'));
 
         $threw = false;
         try {
             $service->create(5, new CreateBudgetRequestDto('B', 2569, 1, [
                 new BudgetRequestItemDto('Item A', '1', '100'),
-            ]), idempotencyKey: 'tab-1-key');
+            ], 'tab-1-key'));
         } catch (ConflictException) {
             $threw = true;
         }
@@ -592,11 +607,11 @@ class BudgetRequestServiceTest extends TestCase
     public function create_idempotency_key_is_scoped_per_user(): void
     {
         [$service, $reqRepo] = $this->makeService();
-        $mk = fn (): CreateBudgetRequestDto => new CreateBudgetRequestDto('A', 2569, 1, [
+        $mk = fn (?string $key = null): CreateBudgetRequestDto => new CreateBudgetRequestDto('A', 2569, 1, [
             new BudgetRequestItemDto('Item A', '1', '100'),
-        ]);
-        $a = $service->create(5, $mk(), 'admin', 'shared-key');
-        $b = $service->create(3, $mk(), 'admin', 'shared-key');
+        ], $key);
+        $a = $service->create(5, $mk('shared-key'), 'admin');
+        $b = $service->create(3, $mk('shared-key'), 'admin');
         $this->assertNotNull($a);
         $this->assertNotNull($b);
         $this->assertArrayHasKey('5:shared-key', $reqRepo->idempotencyRows);
@@ -608,25 +623,25 @@ class BudgetRequestServiceTest extends TestCase
     {
         [$service, $repo] = $this->makeService();
         $repo->insertResult = $id;
-        $service->create(5, $dto, idempotencyKey: 'k');
+        $service->create(5, $dto);
 
         return $repo->idempotencyRows['5:k'];
     }
 
-    private function raceDto(string $title): CreateBudgetRequestDto
+    private function raceDto(string $title, ?string $key = null): CreateBudgetRequestDto
     {
-        return new CreateBudgetRequestDto($title, 2569, 1, [new BudgetRequestItemDto('Item A', '1', '100')]);
+        return new CreateBudgetRequestDto($title, 2569, 1, [new BudgetRequestItemDto('Item A', '1', '100')], $key);
     }
 
     /** @test */
     public function create_that_loses_the_idempotency_insert_race_returns_the_winners_id(): void
     {
-        $repo = new RacedInsertRequestRepo($this->committedWinner($this->raceDto('Same')));
+        $repo = new RacedInsertRequestRepo($this->committedWinner($this->raceDto('Same', 'k')));
         $itemRepo = new StubItemRepo();
         $approvalRepo = new StubApprovalRepo();
         $service = new BudgetRequestService($repo, $itemRepo, $approvalRepo);
 
-        $id = $service->create(5, $this->raceDto('Same'), idempotencyKey: 'k');
+        $id = $service->create(5, $this->raceDto('Same', 'k'));
 
         $this->assertSame(41, $id, 'same key + same content: the loser answers with the winner request ID');
         $this->assertFalse(Database::getInstance()->inTransaction(), 'the failed transaction is rolled back');
@@ -637,12 +652,12 @@ class BudgetRequestServiceTest extends TestCase
     /** @test */
     public function create_that_loses_the_insert_race_with_other_content_is_a_conflict(): void
     {
-        $repo = new RacedInsertRequestRepo($this->committedWinner($this->raceDto('Winner')));
+        $repo = new RacedInsertRequestRepo($this->committedWinner($this->raceDto('Winner', 'k')));
         $service = new BudgetRequestService($repo, new StubItemRepo(), new StubApprovalRepo());
 
         $this->expectException(ConflictException::class);
         try {
-            $service->create(5, $this->raceDto('Loser, other content'), idempotencyKey: 'k');
+            $service->create(5, $this->raceDto('Loser, other content', 'k'));
         } finally {
             $this->assertFalse(Database::getInstance()->inTransaction());
         }
@@ -654,7 +669,7 @@ class BudgetRequestServiceTest extends TestCase
         $repo = new RacedInsertRequestRepo(null);
         $service = new BudgetRequestService($repo, new StubItemRepo(), new StubApprovalRepo());
 
-        $this->assertNull($service->create(5, $this->raceDto('Same'), idempotencyKey: 'k'));
+        $this->assertNull($service->create(5, $this->raceDto('Same', 'k')));
         $this->assertFalse(Database::getInstance()->inTransaction());
     }
 
@@ -667,7 +682,7 @@ class BudgetRequestServiceTest extends TestCase
         Database::beginTransaction();
         Database::insert('activity_logs', ['user_id' => 5, 'action' => 'outer.marker', 'details' => '{}']);
         try {
-            $service->update(5, 'staff', 1, new UpdateBudgetRequestDto(requestTitle: 'Stale'), expectedRevision: 1);
+            $service->update(5, 'staff', 1, new UpdateBudgetRequestDto(requestTitle: 'Stale', revision: 1));
             $this->fail('expected ConflictException');
         } catch (ConflictException) {
         }
@@ -693,9 +708,9 @@ class BudgetRequestServiceTest extends TestCase
     {
         $this->seedCeiling('30000.00');
         $service = new BudgetRequestService();
-        $mk = fn (): CreateBudgetRequestDto => new CreateBudgetRequestDto('Big', 2569, 1, [
+        $mk = fn (?string $key = null): CreateBudgetRequestDto => new CreateBudgetRequestDto('Big', 2569, 1, [
             new BudgetRequestItemDto('Item A', '1', '20000'),
-        ]);
+        ], $key);
 
         $first = $service->create(5, $mk());
         $this->assertNotNull($first, 'first 20k against a 30k ceiling passes');
@@ -763,7 +778,8 @@ class BudgetRequestServiceTest extends TestCase
     {
         return $service->update(5, 'admin', $id, new UpdateBudgetRequestDto(
             items: [new BudgetRequestItemDto('Item A', '1', $amount)],
-        ), $revision);
+            revision: $revision,
+        ));
     }
 
     /** @return array{total_amount: string, revision: int, org_id: ?int, fiscal_year: int, items: string} */
@@ -841,7 +857,7 @@ class BudgetRequestServiceTest extends TestCase
     {
         [$service, $id] = $this->requestAlreadyOverItsCeiling();
 
-        $this->assertTrue($service->update(5, 'admin', $id, new UpdateBudgetRequestDto(requestTitle: 'Renamed'), 1), 'title only');
+        $this->assertTrue($service->update(5, 'admin', $id, new UpdateBudgetRequestDto(requestTitle: 'Renamed', revision: 1)), 'title only');
         $this->assertTrue($this->setAmount($service, $id, '40000', 2), 'items rewritten to the same total');
         $this->assertSame(3, $this->stored($id)['revision']);
     }
@@ -864,7 +880,7 @@ class BudgetRequestServiceTest extends TestCase
         $id = $this->storeRequest($service, '10000');
 
         try {
-            $service->update(5, 'admin', $id, new UpdateBudgetRequestDto(orgId: 2), 1);
+            $service->update(5, 'admin', $id, new UpdateBudgetRequestDto(orgId: 2, revision: 1));
             $this->fail('10000 into an org holding 25000 of 30000 must be refused');
         } catch (BudgetCeilingExceededException) {
         }
@@ -872,7 +888,7 @@ class BudgetRequestServiceTest extends TestCase
         $this->assertSame(1, $this->stored($id)['revision']);
 
         $this->seedCeiling('50000.00', 3);
-        $this->assertTrue($service->update(5, 'admin', $id, new UpdateBudgetRequestDto(orgId: 3), 1));
+        $this->assertTrue($service->update(5, 'admin', $id, new UpdateBudgetRequestDto(orgId: 3, revision: 1)));
         $this->assertSame(3, $this->stored($id)['org_id']);
     }
 
@@ -884,13 +900,13 @@ class BudgetRequestServiceTest extends TestCase
         $id = $this->storeRequest($service, '10000');
 
         try {
-            $service->update(5, 'admin', $id, new UpdateBudgetRequestDto(fiscalYear: 2570), 1);
+            $service->update(5, 'admin', $id, new UpdateBudgetRequestDto(fiscalYear: 2570, revision: 1));
             $this->fail('10000 into a 5000 ceiling must be refused');
         } catch (BudgetCeilingExceededException) {
         }
         $this->assertSame(2569, $this->stored($id)['fiscal_year']);
 
-        $this->assertTrue($service->update(5, 'admin', $id, new UpdateBudgetRequestDto(fiscalYear: 2571), 1), 'no allocation for 2571 = no ceiling');
+        $this->assertTrue($service->update(5, 'admin', $id, new UpdateBudgetRequestDto(fiscalYear: 2571, revision: 1)), 'no allocation for 2571 = no ceiling');
     }
 
     /** @test */
@@ -917,7 +933,7 @@ class BudgetRequestServiceTest extends TestCase
         $this->assertSame('100.00', $this->stored($id)['total_amount']);
         $this->assertFalse(Database::getInstance()->inTransaction());
 
-        $this->assertTrue($service->update(5, 'admin', $id, new UpdateBudgetRequestDto(requestTitle: 'Still editable'), 1), 'an edit that adds no commitment never needs the ceiling');
+        $this->assertTrue($service->update(5, 'admin', $id, new UpdateBudgetRequestDto(requestTitle: 'Still editable', revision: 1)), 'an edit that adds no commitment never needs the ceiling');
     }
 
     /** @test */
@@ -925,14 +941,14 @@ class BudgetRequestServiceTest extends TestCase
     {
         $this->seedCeiling('30000.00');
         $service = new BudgetRequestService();
-        $mk = fn (): CreateBudgetRequestDto => new CreateBudgetRequestDto('Fills it', 2569, 1, [
+        $mk = fn (?string $key = null): CreateBudgetRequestDto => new CreateBudgetRequestDto('Fills it', 2569, 1, [
             new BudgetRequestItemDto('Item A', '1', '30000'),
-        ]);
+        ], $key);
 
-        $first = $service->create(5, $mk(), idempotencyKey: 'fill-1');
+        $first = $service->create(5, $mk('fill-1'));
 
         $this->assertNotNull($first);
-        $this->assertSame($first, $service->create(5, $mk(), idempotencyKey: 'fill-1'), 'the replay is not a new commitment, so the full ceiling must not refuse it');
+        $this->assertSame($first, $service->create(5, $mk('fill-1')), 'the replay is not a new commitment, so the full ceiling must not refuse it');
     }
 
     /** @param list<string> $log */
@@ -956,7 +972,7 @@ class BudgetRequestServiceTest extends TestCase
 
         (new BudgetRequestService())->create(5, new CreateBudgetRequestDto('Ordered', 2569, 1, [
             new BudgetRequestItemDto('Item A', '1', '100'),
-        ]), idempotencyKey: 'order-1');
+        ], 'order-1'));
 
         $log = SqlLogStatement::$log;
         $lock = $this->firstIndexOf($log, 'SELECT id FROM budget_allocations');

@@ -98,9 +98,8 @@ namespace {
             5,
             new CreateBudgetRequestDto($scenario['seed']['title'], 2569, $scenario['seed']['org_id'] ?? null, [
                 new BudgetRequestItemDto('Item A', '1', '100'),
-            ]),
+            ], $scenario['seed']['idempotency_key'] ?? null),
             'admin',
-            $scenario['seed']['idempotency_key'] ?? null,
         );
     }
 

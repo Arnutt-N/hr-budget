@@ -90,7 +90,7 @@ final class BudgetRequestService
      * @throws BudgetCeilingUnavailableException the ceiling could not be read, nothing was written (HTTP 503)
      * @throws ConflictException                 the idempotency key belongs to a request with other content (HTTP 409)
      */
-    public function create(int $userId, CreateBudgetRequestDto $dto, string $role = 'staff', ?string $idempotencyKey = null): ?int
+    public function create(int $userId, CreateBudgetRequestDto $dto, string $role = 'staff'): ?int
     {
         if (!$this->canWriteOrg($userId, $role, $dto->orgId, 'request.create')) {
             throw new WriteDeniedException();
@@ -104,7 +104,7 @@ final class BudgetRequestService
             $totalAmount = bcadd($totalAmount, $item->amount(), 2);
         }
 
-        $key = ($idempotencyKey !== null && $idempotencyKey !== '') ? $idempotencyKey : null;
+        $key = $dto->idempotencyKey;
         $contentHash = self::contentHash($dto);
 
         Database::beginTransaction();
@@ -386,7 +386,7 @@ final class BudgetRequestService
      * @throws BudgetCeilingExceededException    the edit would push the bucket over its ceiling (HTTP 422)
      * @throws BudgetCeilingUnavailableException the ceiling could not be read, nothing was written (HTTP 503)
      */
-    public function update(int $userId, string $role, int $id, UpdateBudgetRequestDto $dto, int $expectedRevision = -1): bool
+    public function update(int $userId, string $role, int $id, UpdateBudgetRequestDto $dto): bool
     {
         $request = $this->requestRepo->findById($id);
         if ($request === null) {
@@ -429,50 +429,54 @@ final class BudgetRequestService
             $updateData['total_amount'] = $totalAmount;
         }
 
-        if (!empty($updateData) || $dto->items !== null) {
-            // PR-09 P1 optimistic lock: the client seeds its edit from the
-            // revision it loaded. A second tab that still holds the old
-            // revision loses with a 409 and the first save stays intact.
-            if ($expectedRevision < 0) {
+        $revision = $dto->revision ?? throw new \LogicException('UpdateBudgetRequestDto::validate() requires a revision');
+
+        // PR-09 P1 optimistic lock: the client seeds its edit from the
+        // revision it loaded. A second tab that still holds the old revision
+        // loses with a 409 and the first save stays intact, even when the
+        // stale payload changes nothing.
+        if ($updateData === []) {
+            if ((int) ($request['revision'] ?? 0) !== $revision) {
+                throw new ConflictException('stale budget request revision');
+            }
+            return true;
+        }
+
+        $grown = self::grownCommitment($request, $updateData);
+
+        Database::beginTransaction();
+        try {
+            if ($grown !== null) {
+                $this->lockCeiling($grown['orgId']);
+            }
+
+            $updated = $this->requestRepo->updateWhereRevision(
+                $id,
+                (string) $request['request_status'],
+                $revision,
+                $updateData,
+            );
+            if (!$updated) {
                 throw new ConflictException('stale budget request revision');
             }
 
-            $grown = self::grownCommitment($request, $updateData);
-
-            Database::beginTransaction();
-            try {
-                if ($grown !== null) {
-                    $this->lockCeiling($grown['orgId']);
-                }
-
-                $updated = $this->requestRepo->updateWhereRevision(
-                    $id,
-                    (string) $request['request_status'],
-                    $expectedRevision,
-                    $updateData,
-                );
-                if (!$updated) {
-                    throw new ConflictException('stale budget request revision');
-                }
-
-                if ($grown !== null && $this->ceilingExceeded($grown['fiscalYear'], $grown['orgId'], $grown['amount'], true)) {
-                    throw new BudgetCeilingExceededException('budget ceiling exceeded');
-                }
-
-                if ($dto->items !== null) {
-                    $this->itemRepo->replaceItemsUnsafe($id, $itemRows);
-                }
-
-                $this->approvalRepo->log($id, 'modified', $userId);
-                Database::commit();
-            } catch (ConflictException | BudgetCeilingExceededException | BudgetCeilingUnavailableException $e) {
-                Database::rollback();
-                throw $e;
-            } catch (\Throwable $e) {
-                Database::rollback();
-                error_log("[BudgetRequestService::update] {$e->getMessage()}");
-                return false;
+            if ($grown !== null && $this->ceilingExceeded($grown['fiscalYear'], $grown['orgId'], $grown['amount'], true)) {
+                throw new BudgetCeilingExceededException('budget ceiling exceeded');
             }
+
+            if ($dto->items !== null) {
+                $this->itemRepo->replaceItemsUnsafe($id, $itemRows);
+            }
+
+            $this->approvalRepo->log($id, 'modified', $userId);
+            Database::commit();
+        } catch (ConflictException | BudgetCeilingExceededException | BudgetCeilingUnavailableException $e) {
+            Database::rollback();
+            throw $e;
+        } catch (\Throwable $e) {
+            Database::rollback();
+            error_log("[BudgetRequestService::update] {$e->getMessage()}");
+            return false;
         }
 
         return true;

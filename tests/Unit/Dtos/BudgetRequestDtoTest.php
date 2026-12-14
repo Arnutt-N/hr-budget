@@ -270,7 +270,7 @@ class BudgetRequestDtoTest extends TestCase
     {
         $dto = UpdateBudgetRequestDto::fromArray(['request_title' => 'New']);
 
-        $this->assertSame(-1, $dto->revision);
+        $this->assertNull($dto->revision);
         $this->assertArrayHasKey('revision', $dto->validate());
     }
 
@@ -341,35 +341,18 @@ class BudgetRequestDtoTest extends TestCase
     }
 
     /** @test */
-    public function update_dto_empty_payload_stays_a_valid_no_op_without_a_revision(): void
+    public function update_dto_empty_payload_still_needs_a_revision(): void
     {
         $dto = UpdateBudgetRequestDto::fromArray([]);
 
-        $this->assertFalse($dto->hasUpdates());
-        $this->assertEmpty($dto->validate());
+        $this->assertArrayHasKey('revision', $dto->validate(), 'a no-op PUT must still prove it holds the current revision');
     }
 
     /** @test */
-    public function update_dto_revision_alone_is_a_valid_no_op(): void
+    public function update_dto_revision_alone_is_valid(): void
     {
         $dto = UpdateBudgetRequestDto::fromArray(['revision' => 2]);
 
-        $this->assertFalse($dto->hasUpdates());
         $this->assertEmpty($dto->validate());
-    }
-
-    /** @test */
-    public function update_dto_all_null_is_valid_no_op(): void
-    {
-        $dto = new UpdateBudgetRequestDto();
-        $this->assertEmpty($dto->validate());
-        $this->assertFalse($dto->hasUpdates());
-    }
-
-    /** @test */
-    public function update_dto_with_title_has_updates(): void
-    {
-        $dto = new UpdateBudgetRequestDto(requestTitle: 'New title');
-        $this->assertTrue($dto->hasUpdates());
     }
 }
