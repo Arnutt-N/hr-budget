@@ -86,6 +86,7 @@ final class BudgetRequestIdempotencyTest extends BudgetRequestServiceTestCase
         $id = $service->create(5, $this->raceDto('Same', 'k'));
 
         $this->assertSame(41, $id, 'same key + same content: the loser answers with the winner request ID');
+        $this->assertSame(1, $repo->insertAttempts, 'the answer comes from the collision, not an earlier lookup');
         $this->assertFalse(Database::getInstance()->inTransaction(), 'the failed transaction is rolled back');
         $this->assertSame([], $itemRepo->insertedItems, 'the loser writes no items');
         $this->assertSame([], $approvalRepo->logs, 'the loser logs no approval');
@@ -101,6 +102,7 @@ final class BudgetRequestIdempotencyTest extends BudgetRequestServiceTestCase
         try {
             $service->create(5, $this->raceDto('Loser, other content', 'k'));
         } finally {
+            $this->assertSame(1, $repo->insertAttempts);
             $this->assertFalse(Database::getInstance()->inTransaction());
         }
     }
