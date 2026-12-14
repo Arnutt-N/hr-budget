@@ -612,4 +612,107 @@ final class BudgetExecutionServiceTest extends TestCase
         $this->assertSame(800.0, $report['stats']['disbursed']);
         $this->assertCount(1, $report['projects']);
     }
+
+    /** @test */
+    public function org_total_snapshots_serve_as_fallback_when_no_activity_item_snapshots_exist(): void
+    {
+        foreach (['2026-12-31' => 100, '2027-03-31' => 250, '2027-09-30' => 500] as $date => $disbursed) {
+            $this->seedSnapshot($this->pdo, [
+                'organization_id' => 1,
+                'fiscal_year' => 2570,
+                'snapshot_scope' => 'org_total',
+                'snapshot_date' => $date,
+                'fiscal_month' => (int) substr($date, 5, 2),
+                'allocated_pba' => 900,
+                'allocated_received' => 1000,
+                'disbursed' => $disbursed,
+                'remaining' => 1000 - $disbursed,
+            ]);
+        }
+        $this->seedSnapshot($this->pdo, [
+            'organization_id' => 2,
+            'fiscal_year' => 2570,
+            'snapshot_scope' => 'org_total',
+            'snapshot_date' => '2027-09-30',
+            'fiscal_month' => 9,
+            'allocated_pba' => 1800,
+            'allocated_received' => 2000,
+            'disbursed' => 800,
+            'po_commitment' => 50,
+            'pending' => 20,
+            'remaining' => 1130,
+        ]);
+
+        $report = $this->service()->report(2570, null);
+
+        $this->assertSame('snapshot', $report['data_source']);
+        $this->assertSame('org_total', $report['grain']);
+        $this->assertSame('2027-09-30', $report['as_of_date']);
+
+        $this->assertSame(3000.0, $report['stats']['allocated']);
+        $this->assertSame(1300.0, $report['stats']['disbursed']);
+        $this->assertSame(50.0, $report['stats']['po']);
+        $this->assertSame(20.0, $report['stats']['pending']);
+        $this->assertSame(1370.0, $report['stats']['total_used']);
+
+        $this->assertCount(2, $report['projects']);
+        $this->assertSame('กองคลัง', $report['projects'][0]['project_name']);
+        $this->assertSame(2000.0, $report['projects'][0]['allocated']);
+        $this->assertSame('กองการเจ้าหน้าที่', $report['projects'][1]['project_name']);
+        $this->assertSame(1000.0, $report['projects'][1]['allocated']);
+        $this->assertSame(100.0, $report['projects'][1]['q1']);
+        $this->assertSame(150.0, $report['projects'][1]['q2']);
+        $this->assertSame(0.0, $report['projects'][1]['q3']);
+        $this->assertSame(250.0, $report['projects'][1]['q4']);
+
+        $this->assertSame(['กองคลัง', 'กองการเจ้าหน้าที่'], $report['org_chart']['labels']);
+
+        $exportRows = $this->service()->exportRows(2570, null);
+        $this->assertCount(2, $exportRows);
+        $this->assertSame('2027-09-30', $exportRows[0]['as_of_date']);
+    }
+
+    /** @test */
+    public function activity_item_snapshots_take_precedence_over_org_total_snapshots(): void
+    {
+        $this->seedSnapshot($this->pdo, [
+            'organization_id' => 2,
+            'fiscal_year' => 2570,
+            'snapshot_scope' => 'org_total',
+            'snapshot_date' => '2027-09-30',
+            'fiscal_month' => 9,
+            'allocated_received' => 2000,
+            'disbursed' => 800,
+        ]);
+        $this->seedActivitySnapshots();
+
+        $report = $this->service()->report(2570, null);
+
+        $this->assertSame('snapshot', $report['data_source']);
+        $this->assertSame('activity_item', $report['grain']);
+        $this->assertSame('โครงการพัฒนาบุคลากร', $report['projects'][0]['project_name']);
+    }
+
+    /** @test */
+    public function source_tracking_forces_tracking_path_over_org_total_snapshots(): void
+    {
+        $this->seedSnapshot($this->pdo, [
+            'organization_id' => 1,
+            'fiscal_year' => 2569,
+            'snapshot_scope' => 'org_total',
+            'snapshot_date' => '2026-09-30',
+            'fiscal_month' => 9,
+            'allocated_received' => 99999,
+            'disbursed' => 12345,
+        ]);
+
+        $snapshotReport = $this->service()->report(2569, null);
+        $this->assertSame('snapshot', $snapshotReport['data_source']);
+        $this->assertSame('org_total', $snapshotReport['grain']);
+
+        $trackingReport = $this->service()->report(2569, null, null, 'tracking');
+        $this->assertSame('tracking', $trackingReport['data_source']);
+        $this->assertSame('activity', $trackingReport['grain']);
+        $this->assertSame(3800.0, $trackingReport['stats']['allocated']);
+    }
 }

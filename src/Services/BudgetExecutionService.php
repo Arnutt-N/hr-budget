@@ -76,15 +76,15 @@ final class BudgetExecutionService
             // unrestricted caller.
             $orgIds = [$orgId];
         }
-        // Only activity-grained snapshots can rebuild the per-activity shape;
-        // a year with just org_total rows keeps the tracking path rather than
-        // inventing an org-level report the SPA does not render.
+        // Prefer activity_item snapshots; fall back to org_total snapshots when
+        // no activity_item rows exist; otherwise use the tracking path.
         // F6: an explicit as_of_date pins the source to snapshots (the
         // builder decides; before the first snapshot its rows are empty).
-        $useSnapshots = $this->snapshotBuilder->shouldUseSnapshots($fiscalYear, $orgIds, $source, $asOfDate);
+        $snapshotScope = $this->snapshotBuilder->resolveScope($fiscalYear, $orgIds, $source, $asOfDate);
+        $useSnapshots = $snapshotScope !== null;
 
-        $rows = $useSnapshots
-            ? $this->snapshotBuilder->breakdownRows($fiscalYear, $orgId, AccessScopeResolver::idsFilter($orgIds), $asOfDate)
+        $rows = $snapshotScope !== null
+            ? $this->snapshotBuilder->breakdownRows($fiscalYear, $orgId, AccessScopeResolver::idsFilter($orgIds), $asOfDate, $snapshotScope)
             : $this->repo->breakdownRows($fiscalYear, $orgId, $filter);
 
         $grouped = [];
@@ -134,10 +134,10 @@ final class BudgetExecutionService
             'fiscal_year' => $fiscalYear,
             'organization_id' => $orgId,
             'organization_label' => $organizationLabel,
-            'grain' => $useSnapshots ? 'activity_item' : 'activity',
+            'grain' => $snapshotScope ?? 'activity',
             'data_source' => $useSnapshots ? 'snapshot' : 'tracking',
-            'as_of_date' => $useSnapshots
-                ? $this->snapshotBuilder->latestDate($fiscalYear, $orgIds, $asOfDate)
+            'as_of_date' => $snapshotScope !== null
+                ? $this->snapshotBuilder->latestDate($fiscalYear, $orgIds, $asOfDate, $snapshotScope)
                 : null,
             'stats' => $this->grandTotals($projects),
             'projects' => $projects,

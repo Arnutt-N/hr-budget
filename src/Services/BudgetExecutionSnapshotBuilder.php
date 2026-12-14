@@ -18,6 +18,7 @@ final class BudgetExecutionSnapshotBuilder
 {
     private const ORG_CHART_LIMIT = 6;
     private const UNNAMED_LABEL = 'ไม่ระบุ';
+    private const ORG_TOTAL_ACTIVITY_LABEL = 'ยอดรวมงบประมาณหน่วยงาน';
 
     public function __construct(
         private readonly BudgetExecutionRepository $repo = new BudgetExecutionRepository(),
@@ -44,30 +45,61 @@ final class BudgetExecutionSnapshotBuilder
      *
      * @param list<int>|null $orgIds
      */
-    public function shouldUseSnapshots(int $fiscalYear, ?array $orgIds, ?string $source, ?string $asOfDate): bool
+    /**
+     * Resolve which snapshot scope to read ('activity_item' first, then
+     * 'org_total' fallback), or null when the tracking path should be used.
+     *
+     * @param list<int>|null $orgIds
+     */
+    public function resolveScope(int $fiscalYear, ?array $orgIds, ?string $source, ?string $asOfDate): ?string
     {
-        if ($this->snapshots->shouldUseSnapshots($fiscalYear, $orgIds, $source, 'activity_item')) {
-            return true;
+        if ($source === 'tracking') {
+            return null;
         }
 
-        return $asOfDate !== null
-            && $source !== 'tracking'
-            && $this->snapshotRepo->latestDate($fiscalYear, $orgIds, null, 'activity_item') !== null;
+        foreach (['activity_item', 'org_total'] as $scope) {
+            if ($this->snapshots->shouldUseSnapshots($fiscalYear, $orgIds, $source, $scope)) {
+                return $scope;
+            }
+            if ($asOfDate !== null && $this->snapshotRepo->latestDate($fiscalYear, $orgIds, null, $scope) !== null) {
+                return $scope;
+            }
+        }
+
+        return null;
     }
 
     /**
-     * Latest snapshot date in scope at/before $asOfDate (activity_item grain),
+     * Whether this year/scope should be read from snapshots.
+     *
+     * @param list<int>|null $orgIds
+     */
+    public function shouldUseSnapshots(int $fiscalYear, ?array $orgIds, ?string $source, ?string $asOfDate): bool
+    {
+        return $this->resolveScope($fiscalYear, $orgIds, $source, $asOfDate) !== null;
+    }
+
+    /**
+     * Latest snapshot date in scope at/before $asOfDate,
      * or null when the year has no snapshot rows there.
      *
      * @param list<int>|null $orgIds
      */
-    public function latestDate(int $fiscalYear, ?array $orgIds, ?string $asOfDate): ?string
+    public function latestDate(int $fiscalYear, ?array $orgIds, ?string $asOfDate, string $scope = 'activity_item'): ?string
     {
-        return $this->snapshotRepo->latestDate($fiscalYear, $orgIds, $asOfDate, 'activity_item');
+        return $this->snapshotRepo->latestDate($fiscalYear, $orgIds, $asOfDate, $scope);
     }
 
-    public function breakdownRows(int $fiscalYear, ?int $orgId, ?array $filter, ?string $asOfDate): array
+    /**
+     * @param array{sql:string,params:array<int,mixed>}|null $filter
+     * @return array<int,array<string,mixed>>
+     */
+    public function breakdownRows(int $fiscalYear, ?int $orgId, ?array $filter, ?string $asOfDate, string $scope = 'activity_item'): array
     {
+        if ($scope === 'org_total') {
+            return $this->orgTotalBreakdownRows($fiscalYear, $orgId, $filter, $asOfDate);
+        }
+
         // P1: one full-year scan feeds both the latest-grain aggregation and
         // the quarter splits (previously activityRows ran twice).
         $history = $this->snapshotRepo->activityRows($fiscalYear, $orgId, $filter, $asOfDate);
@@ -135,6 +167,79 @@ final class BudgetExecutionSnapshotBuilder
                 'q4' => $split[3],
                 'allocated_pba' => $amounts['allocated_pba'],
                 'as_of_date' => $amounts['as_of_date'],
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Org-level fallback rows when a year has org_total snapshots and no
+     * activity_item snapshots. Each organization becomes one synthetic
+     * project group (negative project_id) with one activity row.
+     *
+     * @param array{sql:string,params:array<int,mixed>}|null $filter
+     * @return array<int,array<string,mixed>>
+     */
+    private function orgTotalBreakdownRows(int $fiscalYear, ?int $orgId, ?array $filter, ?string $asOfDate): array
+    {
+        $history = $this->snapshotRepo->orgTotalRows($fiscalYear, $orgId, $filter, $asOfDate);
+        if ($history === []) {
+            return [];
+        }
+
+        $latestByOrg = [];
+        $perOrgMonth = [];
+        foreach ($history as $row) {
+            $organizationId = (int) ($row['organization_id'] ?? 0);
+            $date = (string) $row['snapshot_date'];
+            if (!isset($latestByOrg[$organizationId]) || $date > (string) $latestByOrg[$organizationId]['snapshot_date']) {
+                $latestByOrg[$organizationId] = $row;
+            }
+            $month = BudgetSnapshotRepository::monthOf($date);
+            if ($month !== null) {
+                $current = $perOrgMonth[$organizationId][$month] ?? null;
+                if ($current === null || $date > (string) $current['snapshot_date']) {
+                    $perOrgMonth[$organizationId][$month] = $row;
+                }
+            }
+        }
+
+        $names = $this->repo->snapshotDisplayNames(array_keys($latestByOrg), [], []);
+
+        $rows = [];
+        foreach ($latestByOrg as $organizationId => $latestRow) {
+            $ytdByMonth = [];
+            foreach ($perOrgMonth[$organizationId] ?? [] as $month => $monthRow) {
+                $ytdByMonth[(int) $month] = (float) ($monthRow['disbursed'] ?? 0);
+            }
+            $ends = $this->snapshots->quarterEndValues($ytdByMonth);
+            $split = [];
+            $previous = 0.0;
+            foreach ($ends as $end) {
+                $split[] = round($end - $previous, 2);
+                $previous = $end;
+            }
+
+            $orgName = $names['organizations'][$organizationId] ?? self::UNNAMED_LABEL;
+            $rows[] = [
+                'project_id' => -$organizationId,
+                'project_name' => $orgName,
+                'activity_id' => $organizationId,
+                'activity_name' => self::ORG_TOTAL_ACTIVITY_LABEL,
+                'organization_id' => $organizationId,
+                'org_name' => $orgName,
+                'allocated' => (float) ($latestRow['allocated_received'] ?? 0),
+                'transfer' => (float) ($latestRow['transfer'] ?? 0),
+                'disbursed' => (float) ($latestRow['disbursed'] ?? 0),
+                'po' => (float) ($latestRow['po_commitment'] ?? 0),
+                'pending' => (float) ($latestRow['pending'] ?? 0),
+                'q1' => $split[0] ?? 0.0,
+                'q2' => $split[1] ?? 0.0,
+                'q3' => $split[2] ?? 0.0,
+                'q4' => $split[3] ?? 0.0,
+                'allocated_pba' => (float) ($latestRow['allocated_pba'] ?? 0),
+                'as_of_date' => (string) $latestRow['snapshot_date'],
             ];
         }
 
