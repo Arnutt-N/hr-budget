@@ -98,6 +98,25 @@ describe('RequestEditPage optimistic lock', () => {
     expect(pushMock).toHaveBeenCalledWith('/requests/5')
   })
 
+  test('leaves the items out when only the title changed, so the stored total stays', async () => {
+    const wrapper = mountPage()
+
+    await clickSave(wrapper)
+
+    expect(updateMock.mock.calls[0][0].data).not.toHaveProperty('items')
+  })
+
+  test('sends the items once they were edited', async () => {
+    const wrapper = mountPage()
+    const edited = [{ ...loadedRequest.items![0], quantity: '2' }]
+    wrapper.findComponent({ name: 'ItemEditor' }).vm.$emit('update:modelValue', edited)
+    await flushPromises()
+
+    await clickSave(wrapper)
+
+    expect(updateMock.mock.calls[0][0].data.items).toEqual([expect.objectContaining({ quantity: '2' })])
+  })
+
   test('shows the Thai conflict message on a 409 and stays on the form', async () => {
     updateMock.mockRejectedValueOnce(new HttpError('ข้อมูลนี้ถูกแก้ไขโดยผู้ใช้อื่นแล้ว', 409))
     const wrapper = mountPage()

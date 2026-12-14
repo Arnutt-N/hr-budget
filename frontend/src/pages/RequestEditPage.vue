@@ -15,6 +15,7 @@ import FormField from '@/components/FormField.vue'
 import ItemEditor from '@/components/ItemEditor.vue'
 import FileUploader from '@/components/FileUploader.vue'
 import type { ItemRow } from '@/components/ItemEditor.vue'
+import type { UpdateBudgetRequest } from '@/types/budget-request'
 
 const route = useRoute()
 const router = useRouter()
@@ -31,6 +32,7 @@ const orgId = ref<number | null>(null)
 const items = ref<ItemRow[]>([])
 const errorMsg = ref('')
 const revision = ref(0)
+const loadedItems = ref('')
 
 const CONFLICT_MESSAGE =
   'ข้อมูลนี้ถูกแก้ไขในแท็บอื่นแล้ว กรุณาโหลดหน้าใหม่ก่อนบันทึกอีกครั้ง งานที่บันทึกไปแล้วจะไม่ถูกทับ'
@@ -89,6 +91,7 @@ watch(
       remark: item.remark,
       category_item_id: item.category_item_id,
     }))
+    loadedItems.value = JSON.stringify(items.value)
 
     snapshot.value = JSON.stringify({
       t: requestTitle.value,
@@ -121,23 +124,26 @@ function cancelEdit(): void {
 
 async function handleSave() {
   errorMsg.value = ''
-  const validItems = items.value.filter((i) => i.item_name.trim() !== '')
-  if (validItems.length === 0) {
-    errorMsg.value = 'ต้องมีรายการอย่างน้อย 1 รายการ'
-    return
+  const data: UpdateBudgetRequest = {
+    revision: revision.value,
+    request_title: requestTitle.value.trim(),
+    fiscal_year: fiscalYear.value,
+    org_id: orgId.value,
+  }
+
+  // Items go out only when edited: the server recomputes the total from
+  // them, which would rewrite a legacy total that its items do not add up to.
+  if (JSON.stringify(items.value) !== loadedItems.value) {
+    const validItems = items.value.filter((i) => i.item_name.trim() !== '')
+    if (validItems.length === 0) {
+      errorMsg.value = 'ต้องมีรายการอย่างน้อย 1 รายการ'
+      return
+    }
+    data.items = validItems
   }
 
   try {
-    await updateMut.mutateAsync({
-      id: requestId.value,
-      data: {
-        revision: revision.value,
-        request_title: requestTitle.value.trim(),
-        fiscal_year: fiscalYear.value,
-        org_id: orgId.value,
-        items: validItems,
-      },
-    })
+    await updateMut.mutateAsync({ id: requestId.value, data })
     router.push(`/requests/${requestId.value}`)
   } catch (e) {
     errorMsg.value = saveErrorMessage(e)
