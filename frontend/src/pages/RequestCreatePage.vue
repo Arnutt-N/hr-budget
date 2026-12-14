@@ -12,6 +12,7 @@ import FormField from '@/components/FormField.vue'
 import ItemEditor from '@/components/ItemEditor.vue'
 import type { ItemRow } from '@/components/ItemEditor.vue'
 import { createIdempotencyKeyIssuer } from '@/lib/idempotencyKey'
+import { errorMessage } from '@/lib/errorMessage'
 
 const router = useRouter()
 const toast = useToast()
@@ -68,7 +69,7 @@ async function saveAndSubmit() {
     toast.add({
       severity: 'warn',
       summary: 'ส่งอนุมัติไม่สำเร็จ',
-      detail: e instanceof Error ? e.message : 'บันทึกร่างแล้ว – ลองส่งอนุมัติอีกครั้งในหน้ารายละเอียด',
+      detail: errorMessage(e, 'บันทึกร่างแล้ว – ลองส่งอนุมัติอีกครั้งในหน้ารายละเอียด'),
       life: 6000,
     })
   }
@@ -98,7 +99,7 @@ async function doCreate(): Promise<number | null> {
     })
     return created.id
   } catch (e) {
-    errorMsg.value = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
+    errorMsg.value = errorMessage(e, 'เกิดข้อผิดพลาด')
     return null
   }
 }
