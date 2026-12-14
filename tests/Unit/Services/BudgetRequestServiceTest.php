@@ -18,6 +18,7 @@ use App\Core\ConflictException;
 use App\Core\BudgetCeilingExceededException;
 use App\Core\BudgetCeilingUnavailableException;
 use App\Dtos\TrackingItemDto;
+use Tests\Support\BudgetRequestSchema;
 
 /**
  * Lightweight stubs for repository classes.
@@ -171,33 +172,6 @@ class BudgetRequestServiceTest extends TestCase
              CREATE TABLE activity_logs (
                 id INTEGER PRIMARY KEY, user_id INTEGER, action TEXT, details TEXT
              );
-             CREATE TABLE budget_requests (
-                id INTEGER PRIMARY KEY AUTOINCREMENT, fiscal_year INTEGER, request_title TEXT, request_status TEXT,
-                current_level INTEGER, total_amount TEXT DEFAULT '0.00', created_by INTEGER, org_id INTEGER,
-                revision INTEGER NOT NULL DEFAULT 0,
-                idempotency_key TEXT, content_hash TEXT,
-                approved_at TEXT, rejected_at TEXT, rejected_reason TEXT
-             );
-             CREATE UNIQUE INDEX uidx_budget_requests_idem
-                ON budget_requests (created_by, idempotency_key) WHERE idempotency_key IS NOT NULL;
-             CREATE TABLE budget_request_items (
-                id INTEGER PRIMARY KEY AUTOINCREMENT, budget_request_id INTEGER,
-                category_item_id INTEGER, item_name TEXT,
-                quantity TEXT, unit_price TEXT, amount TEXT, remark TEXT
-             );
-             CREATE TABLE budget_allocations (
-                id INTEGER PRIMARY KEY AUTOINCREMENT, fiscal_year INTEGER, organization_id INTEGER,
-                plan_id INTEGER, category_id INTEGER, item_id INTEGER, activity_id INTEGER,
-                allocated_pba TEXT DEFAULT '0.00', allocated_received NUMERIC DEFAULT 0,
-                transfer_in NUMERIC DEFAULT 0, transfer_out NUMERIC DEFAULT 0,
-                net_budget TEXT DEFAULT '0.00', disbursed TEXT DEFAULT '0.00',
-                po_commitment TEXT DEFAULT '0.00', remaining TEXT DEFAULT '0.00',
-                status TEXT DEFAULT 'active', deleted_at TEXT
-             );
-             CREATE TABLE budget_request_approvals (
-                id INTEGER PRIMARY KEY, budget_request_id INTEGER, action TEXT,
-                level INTEGER, user_id INTEGER, note TEXT, created_at TEXT
-             );
              CREATE TABLE approval_levels (
                 id INTEGER PRIMARY KEY, level INTEGER, role_code TEXT, is_active INTEGER DEFAULT 1
              );
@@ -206,6 +180,7 @@ class BudgetRequestServiceTest extends TestCase
                 message TEXT, link TEXT, is_read INTEGER DEFAULT 0
              );"
         );
+        BudgetRequestSchema::create($pdo);
         // A configured single-level chain: submit starts at its first active level.
         $pdo->exec("INSERT INTO approval_levels (id, level, role_code, is_active) VALUES (1, 1, 'approver_division', 1)");
         // H3: mutation tests act as user 5 with request write permissions.

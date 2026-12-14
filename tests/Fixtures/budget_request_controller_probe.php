@@ -54,6 +54,7 @@ namespace {
     use App\Dtos\CreateBudgetRequestDto;
     use App\Services\BudgetRequestService;
     use Tests\Fixtures\FakeInputStream;
+    use Tests\Support\BudgetRequestSchema;
 
     require dirname(__DIR__, 2) . '/vendor/autoload.php';
 
@@ -64,29 +65,9 @@ namespace {
     Database::setInstance($db);
     $db->exec(
         "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
-         CREATE TABLE organizations (id INTEGER PRIMARY KEY, parent_id INTEGER, name_th TEXT);
-         CREATE TABLE budget_requests (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, fiscal_year INTEGER, request_title TEXT, request_status TEXT,
-            current_level INTEGER, total_amount TEXT DEFAULT '0.00', created_by INTEGER, org_id INTEGER,
-            revision INTEGER NOT NULL DEFAULT 0, idempotency_key TEXT, content_hash TEXT,
-            approved_at TEXT, rejected_at TEXT, rejected_reason TEXT
-         );
-         CREATE UNIQUE INDEX uidx_budget_requests_idem
-            ON budget_requests (created_by, idempotency_key) WHERE idempotency_key IS NOT NULL;
-         CREATE TABLE budget_request_items (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, budget_request_id INTEGER,
-            category_item_id INTEGER, item_name TEXT, quantity TEXT, unit_price TEXT, amount TEXT, remark TEXT
-         );
-         CREATE TABLE budget_allocations (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, fiscal_year INTEGER, organization_id INTEGER,
-            allocated_received NUMERIC DEFAULT 0, transfer_in NUMERIC DEFAULT 0, transfer_out NUMERIC DEFAULT 0,
-            status TEXT DEFAULT 'active', deleted_at TEXT
-         );
-         CREATE TABLE budget_request_approvals (
-            id INTEGER PRIMARY KEY, budget_request_id INTEGER, action TEXT,
-            level INTEGER, user_id INTEGER, note TEXT, created_at TEXT
-         );"
+         CREATE TABLE organizations (id INTEGER PRIMARY KEY, parent_id INTEGER, name_th TEXT);"
     );
+    BudgetRequestSchema::create($db);
 
     if (isset($scenario['ceiling'])) {
         $db->prepare('INSERT INTO budget_allocations (fiscal_year, organization_id, allocated_received) VALUES (2569, 1, ?)')
