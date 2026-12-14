@@ -339,6 +339,42 @@ class BudgetSnapshotRepository
         return Database::query($sql, $params);
     }
 
+    /**
+     * Every dimensionless org_total row for the year (all close-of-period dates)
+     * within scope/asOfDate — feeds the org-level budget-execution fallback.
+     *
+     * @param array{sql:string,params:array<int,mixed>}|null $scopeFilter
+     * @return array<int,array<string,mixed>>
+     */
+    public function orgTotalRows(
+        int $fiscalYear,
+        ?int $orgId,
+        ?array $scopeFilter = null,
+        ?string $asOfDate = null,
+    ): array {
+        $sql = "SELECT organization_id, snapshot_date"
+            . $this->amountSelect()
+            . " FROM budget_monthly_snapshots
+              WHERE fiscal_year = ? AND snapshot_scope = 'org_total'
+                AND organization_id IS NOT NULL
+                AND plan_id IS NULL AND project_id IS NULL AND activity_id IS NULL
+                AND expense_type_id IS NULL AND expense_item_id IS NULL AND allocation_id IS NULL
+                AND (? IS NULL OR snapshot_date <= ?)";
+        $params = [$fiscalYear, $asOfDate, $asOfDate];
+        if ($orgId !== null) {
+            $sql .= " AND organization_id = ?";
+            $params[] = $orgId;
+        }
+        if ($scopeFilter !== null && $scopeFilter['sql'] !== '1=1') {
+            $sql .= " AND {$scopeFilter['sql']}";
+            foreach ($scopeFilter['params'] as $param) {
+                $params[] = $param;
+            }
+        }
+
+        return Database::query($sql, $params);
+    }
+
     /** @param array<string,mixed> $row */
     public static function activityReadGrainKey(array $row): string
     {
