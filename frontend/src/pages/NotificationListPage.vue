@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { useToast } from 'primevue/usetoast'
 import { CheckCheck, Inbox } from '@lucide/vue'
 import PageHeader from '@/components/PageHeader.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
+import { useNotify } from '@/composables/useNotify'
+import { formatThaiDateTime } from '@/lib/date'
 import {
   useNotificationList,
   useUnreadCount,
@@ -13,7 +14,7 @@ import {
 } from '@/queries/useNotifications'
 
 const router = useRouter()
-const toast = useToast()
+const notify = useNotify()
 const listQuery = useNotificationList(true)
 const unreadQuery = useUnreadCount()
 const markRead = useMarkRead()
@@ -29,7 +30,7 @@ async function open(id: number, link: string | null, isRead: boolean) {
   try {
     if (!isRead) await markRead.mutateAsync(id)
   } catch {
-    toast.add({ severity: 'error', summary: 'ทำรายการไม่สำเร็จ', detail: 'ลองใหม่อีกครั้ง', life: 5000 })
+    notify.error('ทำรายการไม่สำเร็จ', 'ลองใหม่อีกครั้ง')
     return
   }
   if (link && link.startsWith('/')) router.push(link)
@@ -39,13 +40,10 @@ async function markAll() {
   try {
     await markAllRead.mutateAsync()
   } catch {
-    toast.add({ severity: 'error', summary: 'ทำรายการไม่สำเร็จ', detail: 'ลองใหม่อีกครั้ง', life: 5000 })
+    notify.error('ทำรายการไม่สำเร็จ', 'ลองใหม่อีกครั้ง')
   }
 }
 
-function formatDate(dateStr: string): string {
-  return new Date(dateStr).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' })
-}
 
 function typeIcon(type: string): string {
   if (type === 'approved') return '✓'
@@ -113,7 +111,7 @@ function typeIcon(type: string): string {
               </span>
             </div>
             <span v-if="n.message" class="mt-1 break-words text-sm text-dark-muted">{{ n.message }}</span>
-            <span class="mt-1 text-xs text-dark-muted">{{ formatDate(n.created_at) }}</span>
+            <span class="mt-1 text-xs text-dark-muted">{{ formatThaiDateTime(n.created_at) }}</span>
           </div>
         </button>
       </li>

@@ -16,6 +16,7 @@ import { useSelectedFiscalYear, useFiscalYearOptions } from '@/queries/useFiscal
 import { useKpiDashboard } from '@/queries/useKpi'
 import { useMyPermissions } from '@/queries/usePermissions'
 import { numberFormats } from '@/lib/format'
+import { formatThaiDate } from '@/lib/date'
 import type { KpiDashboardRow, KpiLevel, KpiStatus } from '@/types/kpi'
 
 const { selected: selectedYear } = useSelectedFiscalYear()
@@ -131,7 +132,7 @@ function openEntry(target: KpiDashboardRow): void {
         v-if="isSnapshot && asOfDate"
         class="rounded-full border border-sky-800 bg-sky-950/50 px-3 py-1 text-xs font-medium text-sky-300"
       >
-        ข้อมูลสะสม ณ วันที่ {{ asOfDate }} (รายงานสะสม)
+        ข้อมูลสะสม ณ วันที่ {{ formatThaiDate(asOfDate) }} (รายงานสะสม)
       </span>
       <span v-if="!isSnapshot" class="text-dark-muted">ยังไม่มีผลเบิกจ่ายสะสมในปีงบนี้</span>
     </div>

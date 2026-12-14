@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { Plus } from '@lucide/vue'
 import { ref, computed } from 'vue'
-import { useToast } from 'primevue/usetoast'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
@@ -14,6 +13,8 @@ import PageHeader from '@/components/PageHeader.vue'
 import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
+import RowActions from '@/components/RowActions.vue'
+import { useNotify } from '@/composables/useNotify'
 import { formatThaiDate } from '@/lib/date'
 import { vacancyTypeLabel, VACANCY_TYPE_OPTIONS, CALC_MODE_OPTIONS } from '@/lib/personnel'
 import {
@@ -23,7 +24,7 @@ import {
 } from '@/queries/usePersonnel'
 import { useFiscalYearList } from '@/queries/useFiscalYears'
 
-const toast = useToast()
+const notify = useNotify()
 
 const { data: policies, isLoading, isError, error } = usePersonnelBudgetPolicies()
 const createMutation = useCreatePersonnelBudgetPolicy()
@@ -73,7 +74,7 @@ async function onSave(): Promise<void> {
           reference_date: form.value.reference_date || null,
         },
       })
-      toast.add({ severity: 'success', summary: 'แก้ไขนโยบายสำเร็จ', life: 3000 })
+      notify.success('แก้ไขนโยบายสำเร็จ')
     } else {
       if (!form.value.fiscal_year_id) return
       await createMutation.mutateAsync({
@@ -83,12 +84,11 @@ async function onSave(): Promise<void> {
         buffer_percent: form.value.buffer_percent,
         reference_date: form.value.reference_date || null,
       })
-      toast.add({ severity: 'success', summary: 'สร้างนโยบายสำเร็จ', life: 3000 })
+      notify.success('สร้างนโยบายสำเร็จ')
     }
     showDialog.value = false
   } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-    toast.add({ severity: 'error', summary: 'บันทึกไม่สำเร็จ', detail: message, life: 5000 })
+    notify.error('บันทึกไม่สำเร็จ', e)
   }
 }
 </script>
@@ -133,7 +133,7 @@ async function onSave(): Promise<void> {
       </Column>
       <Column header="จัดการ" class="text-right">
         <template #body="{ data }">
-          <Button label="แก้ไข" size="small" text @click="openEdit(data)" />
+          <RowActions :show-delete="false" @edit="openEdit(data)" />
         </template>
       </Column>
     </DataTable>

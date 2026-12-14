@@ -4,7 +4,6 @@ import { Plus, Pencil, Trash2 } from '@lucide/vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { z } from 'zod'
-import { useToast } from 'primevue/usetoast'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
@@ -20,6 +19,7 @@ import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import { useAppConfirm } from '@/composables/useAppConfirm'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useNotify } from '@/composables/useNotify'
 import type { Role, Permission } from '@/types/rbac'
 import {
   useRoleList,
@@ -32,7 +32,7 @@ import { activeSeverity } from '@/lib/rbac'
 
 const confirmAction = useAppConfirm()
 const confirmDelete = useDeleteConfirm()
-const toast = useToast()
+const notify = useNotify()
 
 const { data: roles, isLoading, isError, error } = useRoleList()
 const { data: permissions } = usePermissionCatalogue()
@@ -135,7 +135,7 @@ const onSave = handleSubmit(async (values) => {
           permissions: selectedPerms.value,
         },
       })
-      toast.add({ severity: 'success', summary: 'แก้ไขบทบาทสำเร็จ', life: 3000 })
+      notify.success('แก้ไขบทบาทสำเร็จ')
     } else {
       await createMutation.mutateAsync({
         code: values.code.trim(),
@@ -144,7 +144,7 @@ const onSave = handleSubmit(async (values) => {
         description: values.description?.trim() || null,
         permissions: selectedPerms.value,
       })
-      toast.add({ severity: 'success', summary: 'สร้างบทบาทสำเร็จ', life: 3000 })
+      notify.success('สร้างบทบาทสำเร็จ')
     }
     showDialog.value = false
   } catch (e: unknown) {
@@ -164,10 +164,9 @@ function confirmToggle(role: Role): void {
     accept: async () => {
       try {
         await updateMutation.mutateAsync({ id: role.id, data: { is_active: !role.is_active } })
-        toast.add({ severity: 'success', summary: 'อัปเดตสถานะบทบาทแล้ว', life: 3000 })
+        notify.success('อัปเดตสถานะบทบาทแล้ว')
       } catch (e: unknown) {
-        const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-        toast.add({ severity: 'error', summary: 'อัปเดตไม่สำเร็จ', detail: message, life: 5000 })
+        notify.error('อัปเดตไม่สำเร็จ', e)
       }
     },
   })
@@ -181,10 +180,9 @@ function onDelete(role: Role): void {
     accept: async () => {
       try {
         await deleteMutation.mutateAsync(role.id)
-        toast.add({ severity: 'success', summary: 'ลบบทบาทสำเร็จ', life: 3000 })
+        notify.success('ลบบทบาทสำเร็จ')
       } catch (e: unknown) {
-        const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-        toast.add({ severity: 'error', summary: 'ลบไม่สำเร็จ', detail: message, life: 5000 })
+        notify.error('ลบไม่สำเร็จ', e)
       }
     },
   })

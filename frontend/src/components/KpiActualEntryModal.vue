@@ -1,24 +1,23 @@
 <script setup lang="ts">
 import { reactive, ref, watch } from 'vue'
 import { z } from 'zod'
-import { useToast } from 'primevue/usetoast'
 import Dialog from 'primevue/dialog'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import Textarea from 'primevue/textarea'
-import DatePicker from 'primevue/datepicker'
 import FormField from '@/components/FormField.vue'
+import { useNotify } from '@/composables/useNotify'
 import { useRecordKpiActual } from '@/queries/useKpi'
 import type { KpiDashboardRow } from '@/types/kpi'
 
 const props = defineProps<{ visible: boolean; target: KpiDashboardRow | null }>()
 const emit = defineEmits<{ 'update:visible': [value: boolean] }>()
 
-const toast = useToast()
+const notify = useNotify()
 const mutation = useRecordKpiActual()
 
 const actualValue = ref('')
-const recordedDate = ref<Date | null>(new Date())
+const recordedDate = ref(todayYmd())
 const remarks = ref('')
 const sourceReference = ref('')
 const errors = reactive<Record<string, string | undefined>>({})
@@ -33,10 +32,9 @@ const schema = z.object({
       (value) => /^\d+(\.\d+)?$/.test(value) && Number.isFinite(Number(value)),
       'ต้องเป็นตัวเลขตั้งแต่ 0 ขึ้นไป',
     ),
-  recorded_date: z.date({
-    required_error: 'กรุณาเลือกวันที่บันทึกผล',
-    invalid_type_error: 'กรุณาเลือกวันที่บันทึกผล',
-  }),
+  recorded_date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'กรุณาเลือกวันที่บันทึกผล'),
   remarks: z.string(),
   source_reference: z.string().max(255, 'แหล่งอ้างอิงต้องไม่เกิน 255 ตัวอักษร'),
 })
@@ -48,7 +46,7 @@ function clearErrors(): void {
 
 function reset(): void {
   actualValue.value = ''
-  recordedDate.value = new Date()
+  recordedDate.value = todayYmd()
   remarks.value = ''
   sourceReference.value = ''
   clearErrors()
@@ -61,7 +59,8 @@ watch(
   },
 )
 
-function formatYmd(date: Date): string {
+function todayYmd(): string {
+  const date = new Date()
   const year = date.getFullYear()
   const month = String(date.getMonth() + 1).padStart(2, '0')
   const day = String(date.getDate()).padStart(2, '0')
@@ -90,11 +89,11 @@ async function onSubmit(): Promise<void> {
     await mutation.mutateAsync({
       kpi_target_id: props.target.id,
       actual_value: parsed.data.actual_value,
-      recorded_date: formatYmd(parsed.data.recorded_date),
+      recorded_date: parsed.data.recorded_date,
       remarks: parsed.data.remarks.trim() || null,
       source_reference: parsed.data.source_reference.trim() || null,
     })
-    toast.add({ severity: 'success', summary: 'บันทึกผลการดำเนินงานสำเร็จ', life: 3000 })
+    notify.success('บันทึกผลการดำเนินงานสำเร็จ')
     emit('update:visible', false)
   } catch (e: unknown) {
     serverError.value = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
@@ -132,14 +131,13 @@ async function onSubmit(): Promise<void> {
       </FormField>
 
       <FormField id="kpi-actual-date" label="วันที่บันทึกผล" :error="errors.recorded_date">
-        <DatePicker
-          input-id="kpi-actual-date"
+        <InputText
+          id="kpi-actual-date"
           v-model="recordedDate"
-          date-format="dd/mm/yy"
-          show-icon
+          type="date"
           :invalid="!!errors.recorded_date"
           :aria-describedby="errors.recorded_date ? 'kpi-actual-date-error' : undefined"
-          class="w-full"
+          fluid
         />
       </FormField>
 

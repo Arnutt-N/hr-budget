@@ -4,7 +4,6 @@ import { FolderPlus, Upload, FolderTree, Folder, Trash2, Download } from '@lucid
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { z } from 'zod'
-import { useToast } from 'primevue/usetoast'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
@@ -14,6 +13,7 @@ import Select from 'primevue/select'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useNotify } from '@/composables/useNotify'
 import Tag from 'primevue/tag'
 import { vaultFileDownloadUrl } from '@/api/vault'
 import { useSelectedFiscalYear } from '@/queries/useFiscalYears'
@@ -33,7 +33,7 @@ import { formatSize } from '@/lib/format'
 import FormField from '@/components/FormField.vue'
 
 const confirmDeletePrompt = useDeleteConfirm()
-const toast = useToast()
+const notify = useNotify()
 
 const { data: capabilities, isPending: capabilitiesLoading, isError: capabilitiesError, error: capabilitiesErr } = useVaultCapabilities()
 const canRead = computed(() => !capabilitiesError.value && capabilities.value?.read === true)
@@ -80,15 +80,9 @@ const initializing = computed(() => initMutation.isPending.value)
 async function onInitializeYear(): Promise<void> {
   try {
     const res = await initMutation.mutateAsync(year.value)
-    toast.add({
-      severity: 'success',
-      summary: 'สร้างโครงสร้างโฟลเดอร์สำเร็จ',
-      detail: `เพิ่ม ${res.created} โฟลเดอร์มาตรฐานสำหรับปีงบ ${year.value}`,
-      life: 4000,
-    })
+    notify.success('สร้างโครงสร้างโฟลเดอร์สำเร็จ', `เพิ่ม ${res.created} โฟลเดอร์มาตรฐานสำหรับปีงบ ${year.value}`)
   } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-    toast.add({ severity: 'error', summary: 'สร้างไม่สำเร็จ', detail: message, life: 5000 })
+    notify.error('สร้างไม่สำเร็จ', e)
   }
 }
 
@@ -135,11 +129,10 @@ const onSave = handleSubmit(async (values) => {
       parent_id: currentFolderId.value,
       fiscal_year: currentFolderId.value === null ? year.value : null,
     })
-    toast.add({ severity: 'success', summary: 'สร้างโฟลเดอร์สำเร็จ', life: 3000 })
+    notify.success('สร้างโฟลเดอร์สำเร็จ')
     showDialog.value = false
   } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-    toast.add({ severity: 'error', summary: 'สร้างไม่สำเร็จ', detail: message, life: 5000 })
+    notify.error('สร้างไม่สำเร็จ', e)
   }
 })
 
@@ -149,10 +142,9 @@ function confirmDeleteFolder(folder: VaultFolder): void {
     accept: async () => {
       try {
         await deleteFolderMutation.mutateAsync(folder.id)
-        toast.add({ severity: 'success', summary: 'ลบโฟลเดอร์สำเร็จ', life: 3000 })
+        notify.success('ลบโฟลเดอร์สำเร็จ')
       } catch (e: unknown) {
-        const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-        toast.add({ severity: 'error', summary: 'ลบไม่สำเร็จ', detail: message, life: 5000 })
+        notify.error('ลบไม่สำเร็จ', e)
       }
     },
   })
@@ -173,10 +165,9 @@ async function onFileSelected(event: Event): Promise<void> {
   if (!file || currentFolderId.value === null) return
   try {
     await uploadMutation.mutateAsync({ folderId: currentFolderId.value, file })
-    toast.add({ severity: 'success', summary: 'อัปโหลดไฟล์สำเร็จ', life: 3000 })
+    notify.success('อัปโหลดไฟล์สำเร็จ')
   } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-    toast.add({ severity: 'error', summary: 'อัปโหลดไม่สำเร็จ', detail: message, life: 5000 })
+    notify.error('อัปโหลดไม่สำเร็จ', e)
   } finally {
     input.value = ''
   }
@@ -188,10 +179,9 @@ function confirmDeleteFile(file: VaultFile): void {
     accept: async () => {
       try {
         await deleteFileMutation.mutateAsync(file.id)
-        toast.add({ severity: 'success', summary: 'ลบไฟล์สำเร็จ', life: 3000 })
+        notify.success('ลบไฟล์สำเร็จ')
       } catch (e: unknown) {
-        const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-        toast.add({ severity: 'error', summary: 'ลบไม่สำเร็จ', detail: message, life: 5000 })
+        notify.error('ลบไม่สำเร็จ', e)
       }
     },
   })

@@ -5,7 +5,6 @@ import { useRouter } from 'vue-router'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { z } from 'zod'
-import { useToast } from 'primevue/usetoast'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
@@ -19,13 +18,15 @@ import PageHeader from '@/components/PageHeader.vue'
 import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
+import RowActions from '@/components/RowActions.vue'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useNotify } from '@/composables/useNotify'
 import type { User, UpdateUser } from '@/types/user'
 import { useUserPage, useCreateUser, useUpdateUser, useDeleteUser } from '@/queries/useUsers'
 import { useAuthStore } from '@/stores/auth'
 import { useMyPermissions } from '@/queries/usePermissions'
 
-const toast = useToast()
+const notify = useNotify()
 const confirmDelete = useDeleteConfirm()
 const router = useRouter()
 const auth = useAuthStore()
@@ -111,15 +112,14 @@ const onSave = handleSubmit(async (values) => {
       const { password: pwd, ...rest } = values
       const data: UpdateUser = pwd ? { ...rest, password: pwd } : rest
       await updateMutation.mutateAsync({ id: editingId.value, data })
-      toast.add({ severity: 'success', summary: 'แก้ไขผู้ใช้สำเร็จ', life: 3000 })
+      notify.success('แก้ไขผู้ใช้สำเร็จ')
     } else {
       await createMutation.mutateAsync({ ...values, password: values.password ?? '' })
-      toast.add({ severity: 'success', summary: 'เพิ่มผู้ใช้สำเร็จ', life: 3000 })
+      notify.success('เพิ่มผู้ใช้สำเร็จ')
     }
     showDialog.value = false
   } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-    toast.add({ severity: 'error', summary: 'บันทึกไม่สำเร็จ', detail: message, life: 5000 })
+    notify.error('บันทึกไม่สำเร็จ', e)
   }
 })
 
@@ -130,10 +130,9 @@ function onDelete(user: User): void {
       try {
         await deleteMutation.mutateAsync(user.id)
         page.value = 1
-        toast.add({ severity: 'success', summary: 'ลบผู้ใช้สำเร็จ', life: 3000 })
+        notify.success('ลบผู้ใช้สำเร็จ')
       } catch (e: unknown) {
-        const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-        toast.add({ severity: 'error', summary: 'ลบไม่สำเร็จ', detail: message, life: 5000 })
+        notify.error('ลบไม่สำเร็จ', e)
       }
     },
   })
@@ -195,18 +194,18 @@ function roleSeverity(r: string): string {
       </Column>
       <Column header="จัดการ" class="text-right">
         <template #body="{ data }">
-          <div class="flex justify-end gap-1">
-            <Button
-              label="สิทธิ์"
-              size="small"
-              text
-              @click="router.push(`/users/${data.id}/access-grants`)"
-            >
-              <template #icon><Shield aria-hidden="true" class="h-4 w-4 shrink-0" /></template>
-            </Button>
-            <Button label="แก้ไข" size="small" text @click="openEdit(data)" />
-            <Button label="ลบ" size="small" text severity="danger" @click="onDelete(data)" />
-          </div>
+          <RowActions @edit="openEdit(data)" @delete="onDelete(data)">
+            <template #before>
+              <Button
+                label="สิทธิ์"
+                size="small"
+                text
+                @click="router.push(`/users/${data.id}/access-grants`)"
+              >
+                <template #icon><Shield aria-hidden="true" class="h-4 w-4 shrink-0" /></template>
+              </Button>
+            </template>
+          </RowActions>
         </template>
       </Column>
     </DataTable>

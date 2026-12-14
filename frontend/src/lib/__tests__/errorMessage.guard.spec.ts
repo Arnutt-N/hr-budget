@@ -6,7 +6,7 @@ import { describe, expect, test } from 'vitest'
 const SRC = join(__dirname, '..', '..')
 const INLINE_MESSAGE = /instanceof Error \? \w+\.message/g
 /** Inline copies left when this guard landed. Lower it as code moves to errorMessage(); never raise it. */
-const INLINE_BUDGET = 75
+const INLINE_BUDGET = 18
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

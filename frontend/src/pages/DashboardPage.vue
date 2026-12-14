@@ -13,6 +13,7 @@ import { useSelectedFiscalYearReady } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
 import { useMyPermissions } from '@/queries/usePermissions'
 import { numberFormats } from '@/lib/format'
+import { formatThaiDate } from '@/lib/date'
 
 // Every series on this page reads the same selected year + org (H11).
 const { selected: selectedYear, year: readyYear } = useSelectedFiscalYearReady()
@@ -168,7 +169,7 @@ const chartCaption = computed(() =>
         v-if="source === 'snapshot' && asOfDate"
         class="rounded-full border border-sky-800 bg-sky-950/50 px-3 py-1 text-xs font-medium text-sky-300"
       >
-        ข้อมูลสะสม ณ วันที่ {{ asOfDate }}
+        ข้อมูลสะสม ณ วันที่ {{ formatThaiDate(asOfDate) }}
       </span>
       <span class="text-dark-muted">
         {{ source === 'snapshot' ? 'รายงานสะสม' : 'บันทึกเบิกจ่ายรายเดือน' }}

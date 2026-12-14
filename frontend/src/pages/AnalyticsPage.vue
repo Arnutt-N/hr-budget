@@ -17,6 +17,7 @@ import { useQuarterlyVsActual } from '@/queries/useBudgetDocuments'
 import { useExecutionYears } from '@/queries/useBudgetExecution'
 import { useSelectedFiscalYearReady } from '@/queries/useFiscalYears'
 import type { AnalyticsScope, ComparisonDimension } from '@/types/analytics'
+import { formatThaiDate } from '@/lib/date'
 
 // DB-defined current fiscal year (is_current) — not the viewer's clock.
 const { current: currentFiscalYear, selected: selectedYear, year: readyYear } = useSelectedFiscalYearReady()
@@ -156,12 +157,12 @@ function sourceLabel(info: SourceInfo | null): string {
   if (!info) return ''
   if (info.dataSource === 'mixed') {
     return info.asOfDate
-      ? `ผสม (Snapshot + Tracking) ณ วันที่ ${info.asOfDate}`
+      ? `ผสม (Snapshot + Tracking) ณ วันที่ ${formatThaiDate(info.asOfDate)}`
       : 'ผสม (Snapshot + Tracking)'
   }
   if (info.dataSource === 'snapshot') {
     return info.asOfDate
-      ? `ข้อมูลสะสม ณ วันที่ ${info.asOfDate} (รายงานสะสม)`
+      ? `ข้อมูลสะสม ณ วันที่ ${formatThaiDate(info.asOfDate)} (รายงานสะสม)`
       : 'ข้อมูลสะสม (รายงานสะสม)'
   }
   return 'ข้อมูลจากบันทึกเบิกจ่ายรายเดือน'

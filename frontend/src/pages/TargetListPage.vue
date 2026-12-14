@@ -4,7 +4,6 @@ import { ref, computed } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { z } from 'zod'
-import { useToast } from 'primevue/usetoast'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
@@ -16,7 +15,9 @@ import PageHeader from '@/components/PageHeader.vue'
 import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
+import RowActions from '@/components/RowActions.vue'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useNotify } from '@/composables/useNotify'
 import type { Target, CreateTarget, UpdateTarget } from '@/types/target'
 import {
   useTargetList,
@@ -29,7 +30,7 @@ import { useFiscalYearList } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
 import { useCategoryList } from '@/queries/useCategories'
 
-const toast = useToast()
+const notify = useNotify()
 const confirmDelete = useDeleteConfirm()
 
 const { data: targets, isLoading, isError, error } = useTargetList()
@@ -160,15 +161,14 @@ const onSave = handleSubmit(async (values) => {
   try {
     if (editingId.value) {
       await updateMutation.mutateAsync({ id: editingId.value, data: payload as UpdateTarget })
-      toast.add({ severity: 'success', summary: 'แก้ไขเป้าหมายสำเร็จ', life: 3000 })
+      notify.success('แก้ไขเป้าหมายสำเร็จ')
     } else {
       await createMutation.mutateAsync(payload)
-      toast.add({ severity: 'success', summary: 'เพิ่มเป้าหมายสำเร็จ', life: 3000 })
+      notify.success('เพิ่มเป้าหมายสำเร็จ')
     }
     showDialog.value = false
   } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-    toast.add({ severity: 'error', summary: 'บันทึกไม่สำเร็จ', detail: message, life: 5000 })
+    notify.error('บันทึกไม่สำเร็จ', e)
   }
 })
 
@@ -179,10 +179,9 @@ function onDelete(target: Target): void {
     accept: async () => {
       try {
         await deleteMutation.mutateAsync(target.id)
-        toast.add({ severity: 'success', summary: 'ลบเป้าหมายสำเร็จ', life: 3000 })
+        notify.success('ลบเป้าหมายสำเร็จ')
       } catch (e: unknown) {
-        const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-        toast.add({ severity: 'error', summary: 'ลบไม่สำเร็จ', detail: message, life: 5000 })
+        notify.error('ลบไม่สำเร็จ', e)
       }
     },
   })
@@ -228,10 +227,7 @@ function onDelete(target: Target): void {
       </Column>
       <Column header="จัดการ" class="text-right">
         <template #body="{ data }">
-          <div class="flex justify-end gap-1">
-            <Button label="แก้ไข" size="small" text @click="openEdit(data)" />
-            <Button label="ลบ" size="small" text severity="danger" @click="onDelete(data)" />
-          </div>
+          <RowActions @edit="openEdit(data)" @delete="onDelete(data)" />
         </template>
       </Column>
     </DataTable>

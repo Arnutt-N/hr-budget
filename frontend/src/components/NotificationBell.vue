@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { useToast } from 'primevue/usetoast'
 import { Bell, Check, X, Mail } from '@lucide/vue'
 import {
   useUnreadCount,
@@ -10,9 +9,10 @@ import {
   useMarkAllRead,
 } from '@/queries/useNotifications'
 import { useEscapeClose } from '@/composables/useEscapeClose'
+import { useNotify } from '@/composables/useNotify'
 
 const router = useRouter()
-const toast = useToast()
+const notify = useNotify()
 const open = ref(false)
 const triggerEl = ref<HTMLButtonElement | null>(null)
 
@@ -41,7 +41,7 @@ async function handleClick(id: number, link: string | null) {
   try {
     await markRead.mutateAsync(id)
   } catch {
-    toast.add({ severity: 'error', summary: 'ทำรายการไม่สำเร็จ', detail: 'ลองใหม่อีกครั้ง', life: 5000 })
+    notify.error('ทำรายการไม่สำเร็จ', 'ลองใหม่อีกครั้ง')
     return
   }
   open.value = false
@@ -52,7 +52,7 @@ async function handleMarkAllRead() {
   try {
     await markAllRead.mutateAsync()
   } catch {
-    toast.add({ severity: 'error', summary: 'ทำรายการไม่สำเร็จ', detail: 'ลองใหม่อีกครั้ง', life: 5000 })
+    notify.error('ทำรายการไม่สำเร็จ', 'ลองใหม่อีกครั้ง')
   }
 }
 

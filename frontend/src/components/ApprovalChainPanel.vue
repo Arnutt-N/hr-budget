@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, toRef } from 'vue'
 import { Check, X } from '@lucide/vue'
-import { useToast } from 'primevue/usetoast'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import {
@@ -12,10 +11,12 @@ import {
 } from '@/queries/useApprovalChain'
 import { useMyPermissions } from '@/queries/usePermissions'
 import { canActOnChain, approvalActionLabel } from '@/lib/rbac'
+import { formatThaiDateTime } from '@/lib/date'
+import { useNotify } from '@/composables/useNotify'
 
 const props = defineProps<{ requestId: number }>()
 const requestId = toRef(props, 'requestId')
-const toast = useToast()
+const notify = useNotify()
 
 const levelsQuery = useApprovalLevels()
 const statusQuery = useApprovalStatus(requestId)
@@ -63,16 +64,6 @@ function levelClasses(levelNo: number): string {
   }
 }
 
-function formatDate(dateStr: string | null): string {
-  if (!dateStr) return '-'
-  return new Date(dateStr).toLocaleDateString('th-TH', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
 
 function levelName(levelNo: number | null): string {
   if (levelNo === null) return '-'
@@ -84,7 +75,7 @@ async function onApprove(): Promise<void> {
   try {
     await approveMut.mutateAsync(note.value.trim() || undefined)
     note.value = ''
-    toast.add({ severity: 'success', summary: 'อนุมัติขั้นนี้แล้ว', life: 3000 })
+    notify.success('อนุมัติขั้นนี้แล้ว')
   } catch (e: unknown) {
     errorMsg.value = e instanceof Error ? e.message : 'ไม่สามารถอนุมัติได้'
   }
@@ -100,7 +91,7 @@ async function onReject(): Promise<void> {
     await rejectMut.mutateAsync(note.value.trim())
     note.value = ''
     rejectMode.value = false
-    toast.add({ severity: 'success', summary: 'ปฏิเสธคำขอแล้ว', life: 3000 })
+    notify.success('ปฏิเสธคำขอแล้ว')
   } catch (e: unknown) {
     errorMsg.value = e instanceof Error ? e.message : 'ไม่สามารถปฏิเสธได้'
   }
@@ -193,7 +184,7 @@ async function onReject(): Promise<void> {
           <div>
             <p class="text-dark-text">{{ levelName(item.level) }}</p>
             <p v-if="item.note" class="text-dark-muted">{{ item.note }}</p>
-            <p class="text-xs text-dark-muted">{{ formatDate(item.created_at) }}</p>
+            <p class="text-xs text-dark-muted">{{ formatThaiDateTime(item.created_at) }}</p>
           </div>
         </div>
       </div>

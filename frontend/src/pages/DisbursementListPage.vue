@@ -2,7 +2,6 @@
 import { Plus } from '@lucide/vue'
 import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { useToast } from 'primevue/usetoast'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Button from 'primevue/button'
@@ -15,11 +14,12 @@ import { useFiscalYearOptions } from '@/queries/useFiscalYears'
 import { formatThaiDate } from '@/lib/date'
 import { useDisbursementWizard } from '@/stores/disbursementWizard'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useNotify } from '@/composables/useNotify'
 import { MONTH_LABELS, MONTH_OPTIONS, type SessionFilters } from '@/types/disbursement'
 
 const router = useRouter()
 const confirmDelete = useDeleteConfirm()
-const toast = useToast()
+const notify = useNotify()
 const wizard = useDisbursementWizard()
 
 const PER_PAGE = 20
@@ -63,14 +63,9 @@ function confirmDeleteSession(id: number, orgName: string): void {
     accept: async () => {
       try {
         await deleteMut.mutateAsync(id)
-        toast.add({ severity: 'success', summary: 'ลบรอบการบันทึกสำเร็จ', life: 3000 })
+        notify.success('ลบรอบการบันทึกสำเร็จ')
       } catch (e) {
-        toast.add({
-          severity: 'error',
-          summary: 'ลบไม่สำเร็จ',
-          detail: e instanceof Error ? e.message : 'เกิดข้อผิดพลาด',
-          life: 5000,
-        })
+        notify.error('ลบไม่สำเร็จ', e)
       }
     },
   })

@@ -4,7 +4,6 @@ import { ref, computed } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { z } from 'zod'
-import { useToast } from 'primevue/usetoast'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
@@ -15,6 +14,7 @@ import Tag from 'primevue/tag'
 import Message from 'primevue/message'
 import FormField from '@/components/FormField.vue'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useNotify } from '@/composables/useNotify'
 import type { BudgetCategoryItem } from '@/types/budget-category'
 import {
   useCategoryItems,
@@ -27,7 +27,7 @@ import {
 const props = defineProps<{ categoryId: number }>()
 
 const confirmDeletePrompt = useDeleteConfirm()
-const toast = useToast()
+const notify = useNotify()
 
 const { data: items, isLoading, isError, error } = useCategoryItems(() => props.categoryId)
 const createMutation = useCreateCategoryItem()
@@ -82,15 +82,14 @@ const onSave = handleSubmit(async (values) => {
         itemId: editingItemId.value,
         data: values,
       })
-      toast.add({ severity: 'success', summary: 'แก้ไขรายการสำเร็จ', life: 3000 })
+      notify.success('แก้ไขรายการสำเร็จ')
     } else {
       await createMutation.mutateAsync({ categoryId: props.categoryId, data: values })
-      toast.add({ severity: 'success', summary: 'เพิ่มรายการสำเร็จ', life: 3000 })
+      notify.success('เพิ่มรายการสำเร็จ')
     }
     showDialog.value = false
   } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-    toast.add({ severity: 'error', summary: 'บันทึกไม่สำเร็จ', detail: message, life: 5000 })
+    notify.error('บันทึกไม่สำเร็จ', e)
   }
 })
 
@@ -100,10 +99,9 @@ function confirmDelete(item: BudgetCategoryItem): void {
     accept: async () => {
       try {
         await deleteMutation.mutateAsync({ categoryId: props.categoryId, itemId: item.id })
-        toast.add({ severity: 'success', summary: 'ลบรายการสำเร็จ', life: 3000 })
+        notify.success('ลบรายการสำเร็จ')
       } catch (e: unknown) {
-        const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-        toast.add({ severity: 'error', summary: 'ลบไม่สำเร็จ', detail: message, life: 5000 })
+        notify.error('ลบไม่สำเร็จ', e)
       }
     },
   })
@@ -112,10 +110,9 @@ function confirmDelete(item: BudgetCategoryItem): void {
 async function restore(item: BudgetCategoryItem): Promise<void> {
   try {
     await restoreMutation.mutateAsync({ categoryId: props.categoryId, itemId: item.id })
-    toast.add({ severity: 'success', summary: 'กู้คืนรายการสำเร็จ', life: 3000 })
+    notify.success('กู้คืนรายการสำเร็จ')
   } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
-    toast.add({ severity: 'error', summary: 'กู้คืนไม่สำเร็จ', detail: message, life: 5000 })
+    notify.error('กู้คืนไม่สำเร็จ', e)
   }
 }
 </script>

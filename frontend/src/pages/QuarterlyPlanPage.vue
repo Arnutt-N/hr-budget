@@ -9,14 +9,16 @@ import InputNumber from 'primevue/inputnumber'
 import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import Tag from 'primevue/tag'
-import { useToast } from 'primevue/usetoast'
 import PageHeader from '@/components/PageHeader.vue'
 import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import ComparisonChart from '@/components/ComparisonChart.vue'
+import RowActions from '@/components/RowActions.vue'
 import { numberFormats } from '@/lib/format'
+import { formatThaiDate } from '@/lib/date'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useNotify } from '@/composables/useNotify'
 import { useSelectedFiscalYear, useFiscalYearOptions } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
 import { usePlanList } from '@/queries/usePlans'
@@ -34,7 +36,7 @@ import type {
   QuarterlyPlanPayload,
 } from '@/types/budget-document'
 
-const toast = useToast()
+const notify = useNotify()
 const confirmDelete = useDeleteConfirm()
 
 const { selected: selectedYear } = useSelectedFiscalYear()
@@ -215,19 +217,14 @@ async function save(): Promise<void> {
   try {
     if (editingId.value === null) {
       await createMutation.mutateAsync(payload)
-      toast.add({ severity: 'success', summary: 'เพิ่มแผนรายไตรมาสสำเร็จ', life: 3000 })
+      notify.success('เพิ่มแผนรายไตรมาสสำเร็จ')
     } else {
       await updateMutation.mutateAsync({ id: editingId.value, payload })
-      toast.add({ severity: 'success', summary: 'แก้ไขแผนรายไตรมาสสำเร็จ', life: 3000 })
+      notify.success('แก้ไขแผนรายไตรมาสสำเร็จ')
     }
     showDialog.value = false
   } catch (e: unknown) {
-    toast.add({
-      severity: 'error',
-      summary: 'บันทึกไม่สำเร็จ',
-      detail: e instanceof Error ? e.message : 'เกิดข้อผิดพลาด',
-      life: 5000,
-    })
+    notify.error('บันทึกไม่สำเร็จ', e)
   } finally {
     saving.value = false
   }
@@ -239,14 +236,9 @@ function onDelete(row: QuarterlyPlan): void {
     accept: async () => {
       try {
         await deleteMutation.mutateAsync(row.id)
-        toast.add({ severity: 'success', summary: 'ลบแผนรายไตรมาสสำเร็จ', life: 3000 })
+        notify.success('ลบแผนรายไตรมาสสำเร็จ')
       } catch (e: unknown) {
-        toast.add({
-          severity: 'error',
-          summary: 'ลบไม่สำเร็จ',
-          detail: e instanceof Error ? e.message : 'เกิดข้อผิดพลาด',
-          life: 5000,
-        })
+        notify.error('ลบไม่สำเร็จ', e)
       }
     },
   })
@@ -306,7 +298,7 @@ const deleteMutation = useDeleteQuarterlyPlan()
           v-if="vs.data_source === 'snapshot' && vs.as_of_date"
           class="rounded-full border border-sky-800 bg-sky-950/50 px-3 py-1 text-xs font-medium text-sky-300"
         >
-          ข้อมูลสะสม ณ วันที่ {{ vs.as_of_date }}
+          ข้อมูลสะสม ณ วันที่ {{ formatThaiDate(vs.as_of_date) }}
         </span>
       </div>
 
@@ -423,10 +415,7 @@ const deleteMutation = useDeleteQuarterlyPlan()
           </Column>
           <Column v-if="canEdit" header="จัดการ" class="text-right">
             <template #body="{ data }">
-              <div class="flex justify-end gap-1">
-                <Button label="แก้ไข" size="small" text @click="openEdit(data)" />
-                <Button label="ลบ" size="small" text severity="danger" @click="onDelete(data)" />
-              </div>
+              <RowActions @edit="openEdit(data)" @delete="onDelete(data)" />
             </template>
           </Column>
         </DataTable>

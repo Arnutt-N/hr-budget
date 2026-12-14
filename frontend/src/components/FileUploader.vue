@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { ref, computed, toRef } from 'vue'
-import { useToast } from 'primevue/usetoast'
 import { fileDownloadUrl } from '@/api/files'
 import {
   useRequestFiles,
@@ -8,6 +7,7 @@ import {
   useDeleteRequestFile,
 } from '@/queries/useRequestFiles'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useNotify } from '@/composables/useNotify'
 import { formatSize } from '@/lib/format'
 
 const props = defineProps<{
@@ -24,7 +24,7 @@ const filesQuery = useRequestFiles(toRef(props, 'requestId'))
 const uploadMut = useUploadRequestFile()
 const deleteMut = useDeleteRequestFile()
 const confirmDelete = useDeleteConfirm()
-const toast = useToast()
+const notify = useNotify()
 
 const fileInput = ref<HTMLInputElement | null>(null)
 
@@ -78,11 +78,10 @@ function handleDelete(fileId: number, fileName: string): void {
     accept: async () => {
       try {
         await deleteMut.mutateAsync({ requestId: props.requestId, fileId })
-        toast.add({ severity: 'success', summary: 'ลบไฟล์สำเร็จ', life: 3000 })
+        notify.success('ลบไฟล์สำเร็จ')
         emit('removed')
       } catch (e) {
-        const message = e instanceof Error ? e.message : 'ลบไฟล์ไม่สำเร็จ'
-        toast.add({ severity: 'error', summary: 'ลบไฟล์ไม่สำเร็จ', detail: message, life: 5000 })
+        notify.error('ลบไฟล์ไม่สำเร็จ', e, 'ลบไฟล์ไม่สำเร็จ')
       }
     },
   })
