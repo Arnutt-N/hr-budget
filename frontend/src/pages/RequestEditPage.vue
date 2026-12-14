@@ -3,9 +3,9 @@ import { ref, computed, watch } from 'vue'
 const notify = useNotify()
 import Select from 'primevue/select'
 import { useRoute, useRouter } from 'vue-router'
-import { HttpError } from '@/composables/useApi'
 import { useAppConfirm } from '@/composables/useAppConfirm'
 import { useNotify } from '@/composables/useNotify'
+import { errorMessage } from '@/lib/errorMessage'
 import { useBudgetRequest, useUpdateBudgetRequest } from '@/queries/useBudgetRequests'
 import { useFiscalYearList, useFiscalYearOptions } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
@@ -15,6 +15,7 @@ import FormField from '@/components/FormField.vue'
 import ItemEditor from '@/components/ItemEditor.vue'
 import FileUploader from '@/components/FileUploader.vue'
 import type { ItemRow } from '@/components/ItemEditor.vue'
+import type { UpdateBudgetRequest } from '@/types/budget-request'
 
 const route = useRoute()
 const router = useRouter()
@@ -31,19 +32,7 @@ const orgId = ref<number | null>(null)
 const items = ref<ItemRow[]>([])
 const errorMsg = ref('')
 const revision = ref(0)
-
-const CONFLICT_MESSAGE =
-  'ข้อมูลนี้ถูกแก้ไขในแท็บอื่นแล้ว กรุณาโหลดหน้าใหม่ก่อนบันทึกอีกครั้ง งานที่บันทึกไปแล้วจะไม่ถูกทับ'
-const MISSING_REVISION_MESSAGE =
-  'ไม่พบเลขเวอร์ชันของข้อมูล กรุณาโหลดหน้าใหม่แล้วบันทึกอีกครั้ง'
-
-function saveErrorMessage(e: unknown): string {
-  if (e instanceof HttpError) {
-    if (e.status === 409) return CONFLICT_MESSAGE
-    if (e.status === 422 && e.details?.revision) return MISSING_REVISION_MESSAGE
-  }
-  return e instanceof Error ? e.message : 'ไม่สามารถบันทึกได้'
-}
+const loadedItems = ref('')
 
 // Template scope can't reference the `window` global — expose reload as a binding.
 function reloadPage(): void {
@@ -89,6 +78,7 @@ watch(
       remark: item.remark,
       category_item_id: item.category_item_id,
     }))
+    loadedItems.value = JSON.stringify(items.value)
 
     snapshot.value = JSON.stringify({
       t: requestTitle.value,
@@ -121,26 +111,29 @@ function cancelEdit(): void {
 
 async function handleSave() {
   errorMsg.value = ''
-  const validItems = items.value.filter((i) => i.item_name.trim() !== '')
-  if (validItems.length === 0) {
-    errorMsg.value = 'ต้องมีรายการอย่างน้อย 1 รายการ'
-    return
+  const data: UpdateBudgetRequest = {
+    revision: revision.value,
+    request_title: requestTitle.value.trim(),
+    fiscal_year: fiscalYear.value,
+    org_id: orgId.value,
+  }
+
+  // Items go out only when edited: the server recomputes the total from
+  // them, which would rewrite a legacy total that its items do not add up to.
+  if (JSON.stringify(items.value) !== loadedItems.value) {
+    const validItems = items.value.filter((i) => i.item_name.trim() !== '')
+    if (validItems.length === 0) {
+      errorMsg.value = 'ต้องมีรายการอย่างน้อย 1 รายการ'
+      return
+    }
+    data.items = validItems
   }
 
   try {
-    await updateMut.mutateAsync({
-      id: requestId.value,
-      data: {
-        revision: revision.value,
-        request_title: requestTitle.value.trim(),
-        fiscal_year: fiscalYear.value,
-        org_id: orgId.value,
-        items: validItems,
-      },
-    })
+    await updateMut.mutateAsync({ id: requestId.value, data })
     router.push(`/requests/${requestId.value}`)
   } catch (e) {
-    errorMsg.value = saveErrorMessage(e)
+    errorMsg.value = errorMessage(e, 'ไม่สามารถบันทึกได้')
   }
 }
 </script>

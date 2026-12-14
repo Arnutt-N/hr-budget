@@ -70,7 +70,7 @@ class BudgetRequestTotalCalculationTest extends TestCase
             (int) $user['id'],
             'admin',
             $requestId,
-            new UpdateBudgetRequestDto(items: [new BudgetRequestItemDto('Item 2', '3', '200')]),
+            new UpdateBudgetRequestDto(items: [new BudgetRequestItemDto('Item 2', '3', '200')], revision: 1),
         );
 
         $this->assertTrue($ok);
@@ -91,7 +91,7 @@ class BudgetRequestTotalCalculationTest extends TestCase
             (int) $user['id'],
             'admin',
             $requestId,
-            new UpdateBudgetRequestDto(items: []),
+            new UpdateBudgetRequestDto(items: [], revision: 1),
         );
 
         $this->assertTrue($ok);

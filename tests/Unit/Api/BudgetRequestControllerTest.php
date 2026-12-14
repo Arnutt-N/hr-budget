@@ -196,6 +196,25 @@ final class BudgetRequestControllerTest extends TestCase
     }
 
     /** @test */
+    public function update_with_nothing_to_change_and_a_stale_revision_is_409(): void
+    {
+        $result = $this->put('{"revision":5}');
+
+        $this->assertSame(409, $result['status']);
+        $this->assertSame(self::STALE_REVISION_MESSAGE, $result['body']['error']);
+        $this->assertSame(1, (int) $result['rows'][0]['revision']);
+    }
+
+    /** @test */
+    public function update_with_an_empty_body_is_422_on_revision(): void
+    {
+        $result = $this->put('{}');
+
+        $this->assertSame(422, $result['status']);
+        $this->assertArrayHasKey('revision', $result['body']['details']);
+    }
+
+    /** @test */
     public function update_that_changes_a_field_without_a_revision_is_422_on_revision(): void
     {
         $result = $this->put('{"request_title":"No revision"}');

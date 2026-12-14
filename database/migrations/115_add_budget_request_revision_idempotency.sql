@@ -9,6 +9,8 @@
 --                    version a client can seed an edit from. A stale save
 --                    matches 0 rows and returns 409.
 --   idempotency_key  client-supplied replay key, NULL when none was sent.
+--                    ascii_bin: keys match byte for byte, so Key-1 and key-1
+--                    are two keys (the DTO allows only A-Z a-z 0-9 . _ : -).
 --   content_hash     sha256 of the create payload, tells a true replay from a
 --                    reused key with different content.
 --   UNIQUE (created_by, idempotency_key)  one key per creator. MySQL allows
@@ -27,7 +29,7 @@ SET @sql = (SELECT IF(COUNT(*) = 0,
 PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 SET @sql = (SELECT IF(COUNT(*) = 0,
-    'ALTER TABLE budget_requests ADD COLUMN idempotency_key VARCHAR(191) NULL COMMENT ''คีย์กันสร้างซ้ำ ต่อผู้สร้าง (NULL = ไม่ส่งคีย์)''',
+    'ALTER TABLE budget_requests ADD COLUMN idempotency_key VARCHAR(191) CHARACTER SET ascii COLLATE ascii_bin NULL COMMENT ''คีย์กันสร้างซ้ำ ต่อผู้สร้าง (NULL = ไม่ส่งคีย์)''',
     'DO 0') FROM information_schema.COLUMNS
     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'budget_requests' AND COLUMN_NAME = 'idempotency_key');
 PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;

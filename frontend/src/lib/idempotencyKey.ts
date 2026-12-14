@@ -16,11 +16,20 @@ export function newIdempotencyKey(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
+/**
+ * One key per distinct payload for the life of the form. A payload sent
+ * before, even with other attempts in between, gets its first key back, so a
+ * create that already landed replays instead of being stored twice.
+ */
 export function createIdempotencyKeyIssuer(): (payload: unknown) => string {
-  let last: { json: string; key: string } | null = null
+  const keys = new Map<string, string>()
   return (payload) => {
     const json = JSON.stringify(payload)
-    if (last?.json !== json) last = { json, key: newIdempotencyKey() }
-    return last.key
+    let key = keys.get(json)
+    if (key === undefined) {
+      key = newIdempotencyKey()
+      keys.set(json, key)
+    }
+    return key
   }
 }

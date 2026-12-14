@@ -57,7 +57,6 @@ final class BudgetRequestController
                 (int) $user['id'],
                 $dto,
                 (string) ($user['role'] ?? 'staff'),
-                $dto->idempotencyKey
             );
             if ($id === null) {
                 ApiResponse::error('ไม่สามารถสร้างคำขอได้', 500);
@@ -122,7 +121,6 @@ final class BudgetRequestController
                 $user['role'] ?? 'staff',
                 (int) $id,
                 $dto,
-                $dto->revision
             );
 
             if (!$ok) {

@@ -14,7 +14,7 @@ final class UpdateBudgetRequestDto
         public readonly ?int $fiscalYear = null,
         public readonly ?int $orgId = null,
         public readonly ?array $items = null,
-        public readonly int $revision = -1,
+        public readonly ?int $revision = null,
     ) {}
 
     /**
@@ -24,7 +24,7 @@ final class UpdateBudgetRequestDto
     {
         $errors = [];
 
-        if ($this->hasUpdates() && $this->revision < 0) {
+        if ($this->revision === null) {
             $errors['revision'] = 'ไม่พบเวอร์ชันข้อมูล กรุณาโหลดหน้าใหม่แล้วบันทึกอีกครั้ง';
         }
 
@@ -82,9 +82,9 @@ final class UpdateBudgetRequestDto
         $fiscalYearRaw = $raw['fiscal_year'] ?? null;
         $orgIdRaw = $raw['org_id'] ?? null;
 
-        $revision = -1;
+        $revision = null;
         if (isset($raw['revision'])
-            && (is_int($raw['revision'])
+            && ((is_int($raw['revision']) && $raw['revision'] >= 0)
                 || (is_string($raw['revision']) && preg_match('/^\d+$/', $raw['revision']) === 1))
         ) {
             $revision = (int) $raw['revision'];
@@ -101,13 +101,5 @@ final class UpdateBudgetRequestDto
             items: $items,
             revision: $revision,
         );
-    }
-
-    public function hasUpdates(): bool
-    {
-        return $this->requestTitle !== null
-            || $this->fiscalYear !== null
-            || $this->orgId !== null
-            || $this->items !== null;
     }
 }

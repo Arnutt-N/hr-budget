@@ -334,6 +334,11 @@ if ($scalar("SELECT COLUMN_DEFAULT FROM information_schema.COLUMNS WHERE TABLE_S
     fail('115 revision column default is not 1');
 }
 ok('115 adds revision defaulting to 1 for the existing requests');
+if ($scalar("SELECT COLLATION_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
+    . "AND TABLE_NAME = 'budget_requests' AND COLUMN_NAME = 'idempotency_key'") !== 'ascii_bin') {
+    fail('115 idempotency_key is not ascii_bin, so keys that differ only in case would collide');
+}
+ok('115 compares idempotency keys byte for byte');
 
 [$code, $out] = $run();
 if ($code !== 0 || !str_contains($out, 'SKIP 115_add_budget_request_revision_idempotency.sql')

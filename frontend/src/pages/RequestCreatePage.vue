@@ -12,6 +12,7 @@ import ItemEditor from '@/components/ItemEditor.vue'
 import type { ItemRow } from '@/components/ItemEditor.vue'
 import { useNotify } from '@/composables/useNotify'
 import { createIdempotencyKeyIssuer } from '@/lib/idempotencyKey'
+import { errorMessage } from '@/lib/errorMessage'
 
 const router = useRouter()
 const notify = useNotify()
@@ -65,7 +66,7 @@ async function saveAndSubmit() {
   } catch (e) {
     // Created as a draft but submit failed. A Toast survives the route change
     // (rendered app-level in AppLayout) so the user knows to retry on detail.
-    notify.warn('ส่งอนุมัติไม่สำเร็จ', e instanceof Error ? e.message : 'บันทึกร่างแล้ว – ลองส่งอนุมัติอีกครั้งในหน้ารายละเอียด')
+    notify.warn('ส่งอนุมัติไม่สำเร็จ', errorMessage(e, 'บันทึกร่างแล้ว – ลองส่งอนุมัติอีกครั้งในหน้ารายละเอียด'))
   }
   router.push(`/requests/${id}`)
 }
@@ -93,7 +94,7 @@ async function doCreate(): Promise<number | null> {
     })
     return created.id
   } catch (e) {
-    errorMsg.value = e instanceof Error ? e.message : 'เกิดข้อผิดพลาด'
+    errorMsg.value = errorMessage(e, 'เกิดข้อผิดพลาด')
     return null
   }
 }
