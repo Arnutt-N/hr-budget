@@ -35,7 +35,7 @@ import {
 } from '@lucide/vue'
 import Toast from 'primevue/toast'
 import AppConfirmDialog from '@/components/AppConfirmDialog.vue'
-import { PRIMARY_CONFIRM_GROUP } from '@/composables/useAppConfirm'
+import { PRIMARY_CONFIRM_GROUP, useAppConfirm } from '@/composables/useAppConfirm'
 import { useAuthStore } from '@/stores/auth'
 import { useCurrentFiscalYear } from '@/queries/useFiscalYears'
 import { useMyPermissions } from '@/queries/usePermissions'
@@ -122,9 +122,20 @@ const currentFiscalYear = useCurrentFiscalYear()
 
 const userInitial = computed(() => (auth.user?.name ?? 'U').charAt(0).toUpperCase())
 
-async function onLogout(): Promise<void> {
-  await auth.logout()
-  await router.replace({ name: 'login' })
+const confirmAction = useAppConfirm()
+
+function onLogout(): void {
+  confirmAction({
+    tone: 'danger',
+    header: 'ยืนยันการออกจากระบบ',
+    message: 'ต้องการออกจากระบบใช่หรือไม่?',
+    acceptLabel: 'ออกจากระบบ',
+    rejectLabel: 'ยกเลิก',
+    accept: async () => {
+      await auth.logout()
+      await router.replace({ name: 'login' })
+    },
+  })
 }
 </script>
 

@@ -40,6 +40,11 @@ vi.mock('@/queries/useFiscalYears', () => ({
   useCurrentFiscalYear: () => ref(2570),
 }))
 
+vi.mock('@/composables/useAppConfirm', () => ({
+  PRIMARY_CONFIRM_GROUP: 'primary',
+  useAppConfirm: () => vi.fn(),
+}))
+
 vi.mock('@/queries/useVault', () => ({
   useVaultCapabilities: () => ({ data: ref({ read: true, write: true }) }),
 }))

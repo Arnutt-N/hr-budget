@@ -39,6 +39,7 @@ test.describe('Cookie auth', () => {
         await loginAsAdmin(page);
 
         await page.click('text=ออกจากระบบ');
+        await page.locator('.p-confirmdialog').getByRole('button', { name: 'ออกจากระบบ' }).click();
         await page.waitForURL('**/login');
 
         // Session is gone: API rejects, guard redirects
