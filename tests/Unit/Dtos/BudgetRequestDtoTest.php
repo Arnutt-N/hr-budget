@@ -242,7 +242,20 @@ class BudgetRequestDtoTest extends TestCase
             'empty string' => [''],
             '192 chars' => [str_repeat('k', 192)],
             '192 multibyte chars' => [str_repeat('ก', 192)],
+            'trailing space' => ['Key-1 '],
+            'trailing newline' => ["Key-1\n"],
+            'inner space' => ['Key 1'],
+            'accented letter' => ['kéy-1'],
+            'thai letter' => ['คีย์-1'],
         ];
+    }
+
+    /** @test */
+    public function create_dto_accepts_the_uuid_the_spa_sends(): void
+    {
+        $dto = CreateBudgetRequestDto::fromArray($this->createPayload(['idempotency_key' => '416bbd14-f1bc-4589-bbf1-43b153d14a67']));
+
+        $this->assertEmpty($dto->validate());
     }
 
     /** @test */
