@@ -4,8 +4,8 @@ import { useToast } from 'primevue/usetoast'
 const toast = useToast()
 import Select from 'primevue/select'
 import { useRoute, useRouter } from 'vue-router'
-import { HttpError } from '@/composables/useApi'
 import { useAppConfirm } from '@/composables/useAppConfirm'
+import { errorMessage } from '@/lib/errorMessage'
 import { useBudgetRequest, useUpdateBudgetRequest } from '@/queries/useBudgetRequests'
 import { useFiscalYearList, useFiscalYearOptions } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
@@ -33,19 +33,6 @@ const items = ref<ItemRow[]>([])
 const errorMsg = ref('')
 const revision = ref(0)
 const loadedItems = ref('')
-
-const CONFLICT_MESSAGE =
-  'ข้อมูลนี้ถูกแก้ไขในแท็บอื่นแล้ว กรุณาโหลดหน้าใหม่ก่อนบันทึกอีกครั้ง งานที่บันทึกไปแล้วจะไม่ถูกทับ'
-const MISSING_REVISION_MESSAGE =
-  'ไม่พบเลขเวอร์ชันของข้อมูล กรุณาโหลดหน้าใหม่แล้วบันทึกอีกครั้ง'
-
-function saveErrorMessage(e: unknown): string {
-  if (e instanceof HttpError) {
-    if (e.status === 409) return CONFLICT_MESSAGE
-    if (e.status === 422 && e.details?.revision) return MISSING_REVISION_MESSAGE
-  }
-  return e instanceof Error ? e.message : 'ไม่สามารถบันทึกได้'
-}
 
 // Template scope can't reference the `window` global — expose reload as a binding.
 function reloadPage(): void {
@@ -146,7 +133,7 @@ async function handleSave() {
     await updateMut.mutateAsync({ id: requestId.value, data })
     router.push(`/requests/${requestId.value}`)
   } catch (e) {
-    errorMsg.value = saveErrorMessage(e)
+    errorMsg.value = errorMessage(e, 'ไม่สามารถบันทึกได้')
   }
 }
 </script>

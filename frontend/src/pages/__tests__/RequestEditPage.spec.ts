@@ -117,39 +117,17 @@ describe('RequestEditPage optimistic lock', () => {
     expect(updateMock.mock.calls[0][0].data.items).toEqual([expect.objectContaining({ quantity: '2' })])
   })
 
-  test('shows the Thai conflict message on a 409 and stays on the form', async () => {
-    updateMock.mockRejectedValueOnce(new HttpError('ข้อมูลนี้ถูกแก้ไขโดยผู้ใช้อื่นแล้ว', 409))
+  test.each([
+    [409, 'ข้อมูลนี้ถูกแก้ไขโดยผู้ใช้อื่นแล้ว กรุณาโหลดข้อมูลล่าสุดแล้วบันทึกอีกครั้ง'],
+    [422, 'ไม่พบเวอร์ชันข้อมูล กรุณาโหลดหน้าใหม่แล้วบันทึกอีกครั้ง'],
+    [500, 'เซิร์ฟเวอร์ขัดข้อง'],
+  ])('shows the server message on a %i and stays on the form', async (status, message) => {
+    updateMock.mockRejectedValueOnce(new HttpError(message, status))
     const wrapper = mountPage()
 
     await clickSave(wrapper)
 
-    const alert = wrapper.get('[role="alert"]').text()
-    expect(alert).toContain('ถูกแก้ไขในแท็บอื่นแล้ว')
-    expect(alert).toContain('โหลดหน้าใหม่')
+    expect(wrapper.get('[role="alert"]').text()).toBe(message)
     expect(pushMock).not.toHaveBeenCalled()
-  })
-
-  test('shows a Thai message when the server rejects a missing revision with 422', async () => {
-    updateMock.mockRejectedValueOnce(
-      new HttpError('revision is required', 422, { revision: 'revision is required' }),
-    )
-    const wrapper = mountPage()
-
-    await clickSave(wrapper)
-
-    const alert = wrapper.get('[role="alert"]').text()
-    expect(alert).toContain('เวอร์ชัน')
-    expect(alert).toContain('โหลดหน้าใหม่')
-    expect(alert).not.toContain('revision is required')
-    expect(pushMock).not.toHaveBeenCalled()
-  })
-
-  test('surfaces the server message for other failures instead of the conflict text', async () => {
-    updateMock.mockRejectedValueOnce(new HttpError('เซิร์ฟเวอร์ขัดข้อง', 500))
-    const wrapper = mountPage()
-
-    await clickSave(wrapper)
-
-    expect(wrapper.get('[role="alert"]').text()).toBe('เซิร์ฟเวอร์ขัดข้อง')
   })
 })
