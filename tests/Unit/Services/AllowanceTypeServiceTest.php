@@ -4,10 +4,11 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services;
 
-use PHPUnit\Framework\TestCase;
 use App\Core\Database;
 use App\Dtos\CreateAllowanceTypeDto;
+use App\Dtos\UpdateAllowanceTypeDto;
 use App\Services\AllowanceTypeService;
+use PHPUnit\Framework\TestCase;
 
 class AllowanceTypeServiceTest extends TestCase
 {
@@ -99,5 +100,107 @@ class AllowanceTypeServiceTest extends TestCase
 
         $this->assertTrue($service->delete('admin', $id));
         $this->assertNull($service->findById($id));
+    }
+
+    public function test_update_dto_rejects_empty_and_over_length_fields(): void
+    {
+        $emptyDto = new UpdateAllowanceTypeDto(
+            nameTh: '',
+            shortName: null,
+            expenseItemId: null,
+            scope: null,
+            vacantEligible: null,
+            reportScope: null,
+            basis: null,
+            rateKind: null,
+            budgetBasis: null,
+            legalRef: null,
+            isActive: null,
+            code: '',
+        );
+        $emptyErrors = $emptyDto->validate();
+        $this->assertArrayHasKey('code', $emptyErrors);
+        $this->assertArrayHasKey('name_th', $emptyErrors);
+
+        $longDto = new UpdateAllowanceTypeDto(
+            nameTh: str_repeat('ก', 256),
+            shortName: str_repeat('ข', 101),
+            expenseItemId: null,
+            scope: null,
+            vacantEligible: null,
+            reportScope: null,
+            basis: null,
+            rateKind: null,
+            budgetBasis: null,
+            legalRef: str_repeat('ค', 501),
+            isActive: null,
+            code: str_repeat('A', 51),
+        );
+        $longErrors = $longDto->validate();
+        $this->assertArrayHasKey('code', $longErrors);
+        $this->assertArrayHasKey('name_th', $longErrors);
+        $this->assertArrayHasKey('short_name', $longErrors);
+        $this->assertArrayHasKey('legal_ref', $longErrors);
+    }
+
+    public function test_update_code_succeeds_when_unique_and_rejects_active_or_soft_deleted_collision(): void
+    {
+        $service = new AllowanceTypeService();
+        $id = $service->create('admin', $this->makeDto('EDIT_ME'));
+        $deletedId = $service->create('admin', $this->makeDto('DELETED_CODE'));
+        $this->assertNotNull($id);
+        $this->assertNotNull($deletedId);
+        $this->assertTrue($service->delete('admin', $deletedId));
+
+        $okDto = new UpdateAllowanceTypeDto(
+            nameTh: 'ชื่อใหม่',
+            shortName: null,
+            expenseItemId: null,
+            scope: null,
+            vacantEligible: null,
+            reportScope: null,
+            basis: null,
+            rateKind: null,
+            budgetBasis: null,
+            legalRef: null,
+            isActive: null,
+            code: 'RENAMED_CODE',
+        );
+        $this->assertTrue($service->update('admin', $id, $okDto));
+        $updated = $service->findById($id);
+        $this->assertSame('RENAMED_CODE', $updated['code']);
+        $this->assertSame('ชื่อใหม่', $updated['name_th']);
+
+        $activeCollisionDto = new UpdateAllowanceTypeDto(
+            nameTh: null,
+            shortName: null,
+            expenseItemId: null,
+            scope: null,
+            vacantEligible: null,
+            reportScope: null,
+            basis: null,
+            rateKind: null,
+            budgetBasis: null,
+            legalRef: null,
+            isActive: null,
+            code: 'PTK',
+        );
+        $this->assertFalse($service->update('admin', $id, $activeCollisionDto));
+
+        $deletedCollisionDto = new UpdateAllowanceTypeDto(
+            nameTh: null,
+            shortName: null,
+            expenseItemId: null,
+            scope: null,
+            vacantEligible: null,
+            reportScope: null,
+            basis: null,
+            rateKind: null,
+            budgetBasis: null,
+            legalRef: null,
+            isActive: null,
+            code: 'DELETED_CODE',
+        );
+        $this->assertFalse($service->update('admin', $id, $deletedCollisionDto));
     }
 }

@@ -50,6 +50,9 @@ const BUDGET_LABELS: Record<string, string> = {
 const showEdit = ref(false)
 const editing = ref<AllowanceType | null>(null)
 const editForm = ref({
+  code: '',
+  short_name: '',
+  name_th: '',
   vacant_eligible: false,
   report_scope_personnel: false,
   report_scope_operating: false,
@@ -62,6 +65,9 @@ function openEdit(t: AllowanceType): void {
   editing.value = t
   const scopes = (t.report_scope ?? '').split(',')
   editForm.value = {
+    code: t.code,
+    short_name: t.short_name ?? '',
+    name_th: t.name_th,
     vacant_eligible: !!t.vacant_eligible,
     report_scope_personnel: scopes.includes('personnel'),
     report_scope_operating: scopes.includes('operating'),
@@ -72,8 +78,14 @@ function openEdit(t: AllowanceType): void {
   showEdit.value = true
 }
 
-async function onSaveFlags(): Promise<void> {
+async function onSaveEdit(): Promise<void> {
   if (!editing.value) return
+  const code = editForm.value.code.trim()
+  const nameTh = editForm.value.name_th.trim()
+  if (!code || !nameTh) {
+    notify.warn('กรุณาระบุรหัสและชื่อเต็ม')
+    return
+  }
   const reportScope: string[] = []
   if (editForm.value.report_scope_personnel) reportScope.push('personnel')
   if (editForm.value.report_scope_operating) reportScope.push('operating')
@@ -81,6 +93,9 @@ async function onSaveFlags(): Promise<void> {
     await updateMutation.mutateAsync({
       id: editing.value.id,
       data: {
+        code,
+        short_name: editForm.value.short_name.trim() || null,
+        name_th: nameTh,
         vacant_eligible: editForm.value.vacant_eligible,
         report_scope: reportScope.length ? reportScope : ['personnel'],
         budget_basis: editForm.value.budget_basis as AllowanceType['budget_basis'],
@@ -88,7 +103,7 @@ async function onSaveFlags(): Promise<void> {
         is_active: editForm.value.is_active,
       },
     })
-    notify.success('บันทึกการตั้งค่าสำเร็จ')
+    notify.success('บันทึกการแก้ไขสำเร็จ')
     showEdit.value = false
   } catch (e: unknown) {
     notify.error('บันทึกไม่สำเร็จ', e)
@@ -190,8 +205,9 @@ function onDeleteRate(rateId: number): void {
         <ListEmptyState message="ยังไม่มีข้อมูลเงินเพิ่ม" />
       </template>
 
+      <Column field="code" header="รหัส" />
       <Column field="short_name" header="ชื่อย่อ">
-        <template #body="{ data }">{{ data.short_name ?? data.code }}</template>
+        <template #body="{ data }">{{ data.short_name || data.code }}</template>
       </Column>
       <Column field="name_th" header="ชื่อเต็ม" />
       <Column header="รายการงบ (แกนบัญชี)">
@@ -215,7 +231,7 @@ function onDeleteRate(rateId: number): void {
         <template #body="{ data }">
           <div class="flex justify-end gap-1">
             <Button label="อัตรา" size="small" text severity="info" @click="openRates(data)" />
-            <Button label="ตั้งค่า" size="small" text @click="openEdit(data)" />
+            <Button label="แก้ไข" size="small" text @click="openEdit(data)" />
           </div>
         </template>
       </Column>
@@ -223,8 +239,19 @@ function onDeleteRate(rateId: number): void {
     </div>
 
     <!-- Flags dialog -->
-    <Dialog v-model:visible="showEdit" :header="`ตั้งค่า: ${editing?.name_th ?? ''}`" modal class="w-full max-w-md">
+    <Dialog v-model:visible="showEdit" :header="`แก้ไข: ${editing?.name_th ?? ''}`" modal class="w-full max-w-md">
       <div class="space-y-4">
+        <FormField id="at-code" label="รหัส">
+          <InputText id="at-code" v-model="editForm.code" fluid />
+        </FormField>
+
+        <FormField id="at-short-name" label="ชื่อย่อ">
+          <InputText id="at-short-name" v-model="editForm.short_name" fluid />
+        </FormField>
+
+        <FormField id="at-name-th" label="ชื่อเต็ม">
+          <InputText id="at-name-th" v-model="editForm.name_th" fluid />
+        </FormField>
         <label class="flex items-center gap-2 text-sm">
           <Checkbox v-model="editForm.vacant_eligible" binary />
           อัตราว่างนับเงินเพิ่มนี้ (นโยบาย – ไม่เกี่ยวกับขอบเขตสิทธิ์)
@@ -265,7 +292,7 @@ function onDeleteRate(rateId: number): void {
 
         <div class="flex justify-end gap-2 pt-2">
           <Button label="ยกเลิก" severity="secondary" text @click="showEdit = false" />
-          <Button label="บันทึก" :loading="updateMutation.isPending.value" @click="onSaveFlags" />
+          <Button label="บันทึก" :loading="updateMutation.isPending.value" @click="onSaveEdit" />
         </div>
       </div>
     </Dialog>

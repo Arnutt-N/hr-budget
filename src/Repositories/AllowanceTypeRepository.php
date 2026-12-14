@@ -38,6 +38,14 @@ class AllowanceTypeRepository
         );
     }
 
+    public function findByCodeIncludingDeleted(string $code): ?array
+    {
+        return Database::queryOne(
+            "SELECT * FROM allowance_types WHERE code = ?",
+            [$code]
+        );
+    }
+
     public function insert(array $data): int
     {
         return Database::insert('allowance_types', $data);
@@ -46,7 +54,7 @@ class AllowanceTypeRepository
     public function update(int $id, array $data): bool
     {
         $allowed = [
-            'name_th', 'short_name', 'expense_item_id', 'scope', 'vacant_eligible',
+            'code', 'name_th', 'short_name', 'expense_item_id', 'scope', 'vacant_eligible',
             'report_scope', 'basis', 'rate_kind', 'budget_basis', 'legal_ref', 'is_active',
         ];
         $updateData = [];

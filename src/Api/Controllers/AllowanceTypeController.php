@@ -70,6 +70,7 @@ final class AllowanceTypeController
             $ok = $this->service->update($user['role'] ?? 'viewer', (int) $id, $dto);
             if (!$ok) {
                 ApiResponse::error('ไม่สามารถแก้ไขชนิดเงินเพิ่มได้', 422);
+                return;
             }
 
             ApiResponse::ok($this->service->findById((int) $id));

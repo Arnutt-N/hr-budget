@@ -24,6 +24,7 @@ final class UpdateAllowanceTypeDto
         public readonly ?string $budgetBasis,
         public readonly ?string $legalRef,
         public readonly ?bool $isActive,
+        public readonly ?string $code = null,
     ) {}
 
     /** @return array<string,string> */
@@ -31,6 +32,26 @@ final class UpdateAllowanceTypeDto
     {
         $errors = [];
 
+        if ($this->code !== null) {
+            if ($this->code === '') {
+                $errors['code'] = 'กรุณาระบุรหัส';
+            } elseif (mb_strlen($this->code) > 50) {
+                $errors['code'] = 'รหัสต้องไม่เกิน 50 ตัวอักษร';
+            }
+        }
+        if ($this->nameTh !== null) {
+            if ($this->nameTh === '') {
+                $errors['name_th'] = 'กรุณาระบุชื่อเต็ม';
+            } elseif (mb_strlen($this->nameTh) > 255) {
+                $errors['name_th'] = 'ชื่อเต็มต้องไม่เกิน 255 ตัวอักษร';
+            }
+        }
+        if ($this->shortName !== null && mb_strlen($this->shortName) > 100) {
+            $errors['short_name'] = 'ชื่อย่อต้องไม่เกิน 100 ตัวอักษร';
+        }
+        if ($this->legalRef !== null && mb_strlen($this->legalRef) > 500) {
+            $errors['legal_ref'] = 'ระเบียบ/ประกาศอ้างอิงต้องไม่เกิน 500 ตัวอักษร';
+        }
         if ($this->scope !== null && !in_array($this->scope, self::SCOPES, true)) {
             $errors['scope'] = 'ขอบเขตสิทธิ์ไม่ถูกต้อง (position/personal)';
         }
@@ -81,7 +102,9 @@ final class UpdateAllowanceTypeDto
 
         return new self(
             nameTh: array_key_exists('name_th', $raw) ? trim((string) $raw['name_th']) : null,
-            shortName: array_key_exists('short_name', $raw) ? trim((string) $raw['short_name']) : null,
+            shortName: array_key_exists('short_name', $raw)
+                ? ($raw['short_name'] === null ? null : (trim((string) $raw['short_name']) ?: null))
+                : null,
             expenseItemId: array_key_exists('expense_item_id', $raw)
                 ? ($raw['expense_item_id'] === null ? null : (int) $raw['expense_item_id'])
                 : null,
@@ -93,6 +116,7 @@ final class UpdateAllowanceTypeDto
             budgetBasis: array_key_exists('budget_basis', $raw) ? (string) $raw['budget_basis'] : null,
             legalRef: array_key_exists('legal_ref', $raw) ? trim((string) $raw['legal_ref']) : null,
             isActive: array_key_exists('is_active', $raw) ? (bool) $raw['is_active'] : null,
+            code: array_key_exists('code', $raw) ? trim((string) $raw['code']) : null,
         );
     }
 }
