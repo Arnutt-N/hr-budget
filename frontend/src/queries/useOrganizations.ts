@@ -13,10 +13,15 @@ import { fetchAllPages } from '@/lib/fetchAllPages'
 const QUERY_KEY = ['organizations'] as const
 const ORGANIZATION_PAGE_SIZE = 100
 
+export function filterActiveOrganizations<T extends { is_active?: number | boolean | null }>(rows: T[]): T[] {
+  return rows.filter((org) => org.is_active !== 0 && org.is_active !== false && String(org.is_active ?? '1') !== '0')
+}
+
 export function useOrganizationList(enabled?: Ref<boolean>) {
   return useQuery({
     queryKey: QUERY_KEY,
-    queryFn: async () => fetchAllPages(async (page) => fetchOrganizations(page, ORGANIZATION_PAGE_SIZE)),
+    queryFn: async () =>
+      filterActiveOrganizations(await fetchAllPages(async (page) => fetchOrganizations(page, ORGANIZATION_PAGE_SIZE))),
     staleTime: 5 * 60 * 1000,
     ...(enabled ? { enabled } : {}),
   })
