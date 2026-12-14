@@ -38,6 +38,14 @@ class AllowanceTypeRepository
         );
     }
 
+    public function findByCodeIncludingDeleted(string $code): ?array
+    {
+        return Database::queryOne(
+            "SELECT * FROM allowance_types WHERE code = ?",
+            [$code]
+        );
+    }
+
     public function insert(array $data): int
     {
         return Database::insert('allowance_types', $data);

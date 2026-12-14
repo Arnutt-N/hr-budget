@@ -76,7 +76,7 @@ final class AllowanceTypeService
 
         $updateData = [];
         if ($dto->code !== null) {
-            $existingByCode = $this->repo->findByCode($dto->code);
+            $existingByCode = $this->repo->findByCodeIncludingDeleted($dto->code);
             if ($existingByCode !== null && (int) $existingByCode['id'] !== $id) {
                 return false;
             }

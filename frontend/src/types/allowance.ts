@@ -18,7 +18,7 @@ export interface AllowanceType {
 export interface UpdateAllowanceType {
   code?: string
   name_th?: string
-  short_name?: string
+  short_name?: string | null
   vacant_eligible?: boolean
   report_scope?: string[]
   budget_basis?: 'establishment' | 'actuals' | 'manual'

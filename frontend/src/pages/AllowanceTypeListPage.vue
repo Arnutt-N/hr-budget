@@ -94,7 +94,7 @@ async function onSaveEdit(): Promise<void> {
       id: editing.value.id,
       data: {
         code,
-        short_name: editForm.value.short_name.trim(),
+        short_name: editForm.value.short_name.trim() || null,
         name_th: nameTh,
         vacant_eligible: editForm.value.vacant_eligible,
         report_scope: reportScope.length ? reportScope : ['personnel'],
@@ -207,7 +207,7 @@ function onDeleteRate(rateId: number): void {
 
       <Column field="code" header="รหัส" />
       <Column field="short_name" header="ชื่อย่อ">
-        <template #body="{ data }">{{ data.short_name ?? data.code }}</template>
+        <template #body="{ data }">{{ data.short_name || data.code }}</template>
       </Column>
       <Column field="name_th" header="ชื่อเต็ม" />
       <Column header="รายการงบ (แกนบัญชี)">
