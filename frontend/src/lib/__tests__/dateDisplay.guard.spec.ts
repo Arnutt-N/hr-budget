@@ -34,4 +34,8 @@ describe('Thai date display', () => {
   test('a date option is never labelled with its raw value', () => {
     expect(filesMatching(/label:\s*date\b/)).toEqual([])
   })
+
+  test('no component uses PrimeVue DatePicker', () => {
+    expect(filesMatching(/primevue\/datepicker|<DatePicker\b/)).toEqual([])
+  })
 })
