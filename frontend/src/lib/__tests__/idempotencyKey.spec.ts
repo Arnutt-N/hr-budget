@@ -54,6 +54,14 @@ describe('createIdempotencyKeyIssuer', () => {
     expect(keyFor({ ...payload, request_title: 'B' })).toBe(changed)
   })
 
+  test('gives a payload its first key back after the form changed in between', () => {
+    const keyFor = createIdempotencyKeyIssuer()
+    const first = keyFor(payload)
+    keyFor({ ...payload, request_title: 'B' })
+
+    expect(keyFor(structuredClone(payload))).toBe(first)
+  })
+
   test('keeps issuers independent so two forms never share a key', () => {
     const a = createIdempotencyKeyIssuer()
     const b = createIdempotencyKeyIssuer()
