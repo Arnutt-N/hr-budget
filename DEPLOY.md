@@ -61,7 +61,8 @@ Composer dependencies installed first. Run, in order:
    target from exported `DB_HOST` / `DB_PORT` / `DB_DATABASE` /
    `DB_USERNAME` / `DB_PASSWORD` first, then from the app `.env` when those
    are not exported. The manifest currently lists 99 files, through
-   `113_soft_delete_active_uniques.sql` (`111_...` is gated, not listed):
+   `115_add_budget_request_revision_idempotency.sql` (`111_...` is gated,
+   not listed):
 
    ```
    CONFIRM=yes php scripts/apply_migrations.php
