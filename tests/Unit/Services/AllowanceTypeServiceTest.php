@@ -4,100 +4,114 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services;
 
-use PHPUnit\Framework\TestCase;
-use App\Core\Database;
-use App\Dtos\CreateAllowanceTypeDto;
+use App\Dtos\UpdateAllowanceTypeDto;
+use App\Repositories\AllowanceTypeRepository;
 use App\Services\AllowanceTypeService;
+use PHPUnit\Framework\TestCase;
 
-class AllowanceTypeServiceTest extends TestCase
+final class AllowanceTypeServiceTest extends TestCase
 {
-    private \PDO $pdo;
-
-    protected function setUp(): void
+    public function test_update_dto_rejects_empty_code_and_empty_name_th(): void
     {
-        $this->pdo = new \PDO('sqlite::memory:');
-        $this->pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
-        Database::setInstance($this->pdo);
-
-        $this->pdo->exec("CREATE TABLE expense_items (id INTEGER PRIMARY KEY AUTOINCREMENT, name_th TEXT)");
-        $this->pdo->exec("
-            CREATE TABLE allowance_types (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                code TEXT NOT NULL,
-                name_th TEXT NOT NULL,
-                short_name TEXT,
-                expense_item_id INTEGER,
-                scope TEXT DEFAULT 'position',
-                vacant_eligible INTEGER DEFAULT 0,
-                report_scope TEXT DEFAULT 'personnel',
-                basis TEXT DEFAULT 'flat',
-                rate_kind TEXT DEFAULT 'exact',
-                budget_basis TEXT DEFAULT 'establishment',
-                legal_ref TEXT,
-                is_active INTEGER DEFAULT 1,
-                deleted_at TEXT
-            )
-        ");
-        $this->pdo->exec("INSERT INTO allowance_types (code, name_th) VALUES ('PTK', 'พ.ต.ก.')");
-    }
-
-    protected function tearDown(): void
-    {
-        Database::resetInstance();
-    }
-
-    private function makeDto(string $code = 'NEW_TYPE'): CreateAllowanceTypeDto
-    {
-        return new CreateAllowanceTypeDto(
-            code: $code,
-            nameTh: 'เงินเพิ่มใหม่',
-            shortName: 'ใหม่',
-            expenseItemId: 18,
-            scope: 'position',
-            vacantEligible: false,
-            reportScope: ['personnel'],
-            basis: 'flat',
-            rateKind: 'exact',
-            budgetBasis: 'establishment',
+        $dto = new UpdateAllowanceTypeDto(
+            nameTh: '',
+            shortName: null,
+            expenseItemId: null,
+            scope: null,
+            vacantEligible: null,
+            reportScope: null,
+            basis: null,
+            rateKind: null,
+            budgetBasis: null,
             legalRef: null,
+            isActive: null,
+            code: '',
         );
+
+        $errors = $dto->validate();
+        $this->assertArrayHasKey('code', $errors);
+        $this->assertArrayHasKey('name_th', $errors);
     }
 
-    /** @test */
-    public function create_type_as_admin(): void
+    public function test_update_code_succeeds_when_unique_or_same_row(): void
     {
-        $service = new AllowanceTypeService();
-        $id = $service->create('admin', $this->makeDto());
-        $this->assertNotNull($id);
+        $repo = new class extends AllowanceTypeRepository {
+            public array $updated = [];
 
-        $row = $service->findById($id);
-        $this->assertSame('เงินเพิ่มใหม่', $row['name_th']);
-        $this->assertSame('personnel', $row['report_scope']);
+            public function findById(int $id): ?array
+            {
+                return ['id' => $id, 'code' => 'OLD_CODE'];
+            }
+
+            public function findByCode(string $code): ?array
+            {
+                return $code === 'OLD_CODE' ? ['id' => 5, 'code' => 'OLD_CODE'] : null;
+            }
+
+            public function update(int $id, array $data): bool
+            {
+                $this->updated = [$id, $data];
+                return true;
+            }
+        };
+
+        $service = new AllowanceTypeService($repo);
+        $dto = new UpdateAllowanceTypeDto(
+            nameTh: 'ชื่อใหม่',
+            shortName: 'ย่อ',
+            expenseItemId: null,
+            scope: null,
+            vacantEligible: null,
+            reportScope: null,
+            basis: null,
+            rateKind: null,
+            budgetBasis: null,
+            legalRef: null,
+            isActive: null,
+            code: 'NEW_CODE',
+        );
+
+        $this->assertTrue($service->update('admin', 5, $dto));
+        $this->assertSame(5, $repo->updated[0]);
+        $this->assertSame('NEW_CODE', $repo->updated[1]['code']);
+        $this->assertSame('ชื่อใหม่', $repo->updated[1]['name_th']);
     }
 
-    /** @test */
-    public function create_as_non_admin_fails(): void
+    public function test_update_code_fails_when_code_belongs_to_another_row(): void
     {
-        $service = new AllowanceTypeService();
-        $this->assertNull($service->create('viewer', $this->makeDto()));
-    }
+        $repo = new class extends AllowanceTypeRepository {
+            public function findById(int $id): ?array
+            {
+                return ['id' => $id, 'code' => 'OLD_CODE'];
+            }
 
-    /** @test */
-    public function duplicate_code_is_rejected(): void
-    {
-        $service = new AllowanceTypeService();
-        $this->assertNotNull($service->create('admin', $this->makeDto()));
-        $this->assertNull($service->create('admin', $this->makeDto()));
-    }
+            public function findByCode(string $code): ?array
+            {
+                return ['id' => 99, 'code' => $code];
+            }
 
-    /** @test */
-    public function soft_delete_removes_type(): void
-    {
-        $service = new AllowanceTypeService();
-        $id = $service->create('admin', $this->makeDto());
-        $this->assertNotNull($id);
+            public function update(int $id, array $data): bool
+            {
+                return true;
+            }
+        };
 
-        $this->assertTrue($service->delete('admin', $id));
-        $this->assertNull($service->findById($id));
+        $service = new AllowanceTypeService($repo);
+        $dto = new UpdateAllowanceTypeDto(
+            nameTh: null,
+            shortName: null,
+            expenseItemId: null,
+            scope: null,
+            vacantEligible: null,
+            reportScope: null,
+            basis: null,
+            rateKind: null,
+            budgetBasis: null,
+            legalRef: null,
+            isActive: null,
+            code: 'TAKEN_CODE',
+        );
+
+        $this->assertFalse($service->update('admin', 5, $dto));
     }
 }

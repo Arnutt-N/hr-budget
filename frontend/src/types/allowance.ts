@@ -16,6 +16,7 @@ export interface AllowanceType {
 }
 
 export interface UpdateAllowanceType {
+  code?: string
   name_th?: string
   short_name?: string
   vacant_eligible?: boolean

@@ -24,6 +24,7 @@ final class UpdateAllowanceTypeDto
         public readonly ?string $budgetBasis,
         public readonly ?string $legalRef,
         public readonly ?bool $isActive,
+        public readonly ?string $code = null,
     ) {}
 
     /** @return array<string,string> */
@@ -31,6 +32,12 @@ final class UpdateAllowanceTypeDto
     {
         $errors = [];
 
+        if ($this->code !== null && $this->code === '') {
+            $errors['code'] = 'กรุณาระบุรหัส';
+        }
+        if ($this->nameTh !== null && $this->nameTh === '') {
+            $errors['name_th'] = 'กรุณาระบุชื่อเต็ม';
+        }
         if ($this->scope !== null && !in_array($this->scope, self::SCOPES, true)) {
             $errors['scope'] = 'ขอบเขตสิทธิ์ไม่ถูกต้อง (position/personal)';
         }
@@ -93,6 +100,7 @@ final class UpdateAllowanceTypeDto
             budgetBasis: array_key_exists('budget_basis', $raw) ? (string) $raw['budget_basis'] : null,
             legalRef: array_key_exists('legal_ref', $raw) ? trim((string) $raw['legal_ref']) : null,
             isActive: array_key_exists('is_active', $raw) ? (bool) $raw['is_active'] : null,
+            code: array_key_exists('code', $raw) ? trim((string) $raw['code']) : null,
         );
     }
 }

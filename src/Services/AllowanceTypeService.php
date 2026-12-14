@@ -75,6 +75,13 @@ final class AllowanceTypeService
         }
 
         $updateData = [];
+        if ($dto->code !== null) {
+            $existingByCode = $this->repo->findByCode($dto->code);
+            if ($existingByCode !== null && (int) $existingByCode['id'] !== $id) {
+                return false;
+            }
+            $updateData['code'] = $dto->code;
+        }
         if ($dto->nameTh !== null) {
             $updateData['name_th'] = $dto->nameTh;
         }
