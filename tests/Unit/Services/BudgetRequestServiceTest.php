@@ -872,6 +872,19 @@ class BudgetRequestServiceTest extends TestCase
     }
 
     /** @test */
+    public function create_of_a_zero_total_is_allowed_while_the_bucket_is_over_the_ceiling(): void
+    {
+        [$service] = $this->requestAlreadyOverItsCeiling();
+
+        $id = $service->create(5, new CreateBudgetRequestDto('To be priced', 2569, 1, [
+            new BudgetRequestItemDto('Item A', '0', '0'),
+        ]), 'admin');
+
+        $this->assertNotNull($id, 'a 0.00 draft adds no commitment, so the ceiling cannot refuse it');
+        $this->assertSame('0.00', $this->stored($id)['total_amount']);
+    }
+
+    /** @test */
     public function update_moving_a_request_into_another_org_counts_it_against_that_orgs_ceiling(): void
     {
         $this->seedCeiling('30000.00', 2);

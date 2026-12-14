@@ -128,8 +128,12 @@ final class BudgetRequestService
             // allocated_received + transfer_in - transfer_out over live
             // allocations for (fiscal_year, org_id) must cover the existing
             // committed total plus this request. No allocation row = no
-            // ceiling configured, so the check is skipped (legacy path).
-            if ($dto->orgId !== null && $this->ceilingExceeded($dto->fiscalYear, $dto->orgId, $totalAmount, false)) {
+            // ceiling configured, so the check is skipped (legacy path). A
+            // 0.00 request adds no commitment, so it never needs the ceiling.
+            if ($dto->orgId !== null
+                && bccomp($totalAmount, '0', 2) > 0
+                && $this->ceilingExceeded($dto->fiscalYear, $dto->orgId, $totalAmount, false)
+            ) {
                 throw new BudgetCeilingExceededException('budget ceiling exceeded');
             }
 
