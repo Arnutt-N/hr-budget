@@ -1022,13 +1022,27 @@ class BudgetRequestServiceTest extends TestCase
 
         $log = SqlLogStatement::$log;
         $lock = $this->firstIndexOf($log, 'SELECT id FROM budget_allocations');
-        $idempotency = $this->firstIndexOf($log, 'SELECT id, content_hash FROM budget_requests');
+        $lookups = array_keys(array_filter($log, static fn (string $sql): bool => str_contains($sql, 'SELECT id, content_hash FROM budget_requests')));
         $committed = $this->firstIndexOf($log, 'SELECT COALESCE(SUM(total_amount)');
         $this->assertNotNull($lock, 'create() must lock the allocation rows of the organization it checks');
-        $this->assertNotNull($idempotency);
         $this->assertNotNull($committed);
-        $this->assertLessThan($idempotency, $lock, 'the idempotency lookup is a plain SELECT: the lock must come before it');
+        $this->assertCount(2, $lookups, 'one replay lookup before the transaction, one after the lock');
+        $this->assertLessThan($lock, $lookups[0]);
+        $this->assertLessThan($lookups[1], $lock, 'the in-transaction lookup is a plain SELECT: the lock must come before it');
         $this->assertLessThan($committed, $lock);
+    }
+
+    /** @test */
+    public function create_replays_a_stored_key_while_the_ceiling_cannot_be_read(): void
+    {
+        $this->seedCeiling('30000.00');
+        $service = new BudgetRequestService();
+        $dto = new CreateBudgetRequestDto('Replay', 2569, 1, [new BudgetRequestItemDto('Item A', '1', '100')], 'replay-1');
+        $id = $service->create(5, $dto);
+        $this->assertNotNull($id);
+        Database::getInstance()->exec('DROP TABLE budget_allocations');
+
+        $this->assertSame($id, $service->create(5, $dto), 'a replay writes nothing, so it must not need the ceiling');
     }
 
     /** @test */

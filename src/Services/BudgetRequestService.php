@@ -82,7 +82,7 @@ final class BudgetRequestService
     /**
      * Create a new budget request with items (atomic).
      *
-     * A repeated $idempotencyKey from the same creator returns the ID of the
+     * A repeated idempotency key from the same creator returns the ID of the
      * request already stored under it, provided the content is identical.
      *
      * @throws WriteDeniedException              the caller lacks write reach on the organization (HTTP 403)
@@ -107,21 +107,26 @@ final class BudgetRequestService
         $key = $dto->idempotencyKey;
         $contentHash = self::contentHash($dto);
 
+        // A replay writes nothing, so it answers before the ceiling is touched.
+        $replayId = $this->replayIdFor($userId, $key, $contentHash);
+        if ($replayId !== null) {
+            return $replayId;
+        }
+
         Database::beginTransaction();
         try {
-            // Must stay the FIRST statement: the idempotency lookup below is a
-            // plain SELECT and would pin the snapshot (see lockCeiling()).
+            // Must stay the FIRST statement: the lookup below is a plain
+            // SELECT and would pin the snapshot (see lockCeiling()).
             if ($dto->orgId !== null) {
                 $this->lockCeiling($dto->orgId);
             }
 
-            if ($key !== null) {
-                $existing = $this->requestRepo->findByIdempotencyKey($userId, $key);
-                if ($existing !== null) {
-                    $replayId = self::replayId($existing, $contentHash);
-                    Database::commit();
-                    return $replayId;
-                }
+            // Again after the lock: a same-key request we waited on has
+            // committed by now, and counting it twice could fail the ceiling.
+            $replayId = $this->replayIdFor($userId, $key, $contentHash);
+            if ($replayId !== null) {
+                Database::commit();
+                return $replayId;
             }
 
             // Budget ceiling BEFORE the new commitment lands (PR-09 P1):
@@ -166,10 +171,10 @@ final class BudgetRequestService
             // A parallel request with the same key committed first: the UNIQUE
             // index refused our insert. Read the winner OUTSIDE the failed
             // transaction (its snapshot predates the winner) and replay it.
-            if ($key !== null && $e instanceof \PDOException && self::isIdempotencyKeyCollision($e)) {
-                $winner = $this->requestRepo->findByIdempotencyKey($userId, $key);
-                if ($winner !== null) {
-                    return self::replayId($winner, $contentHash);
+            if ($e instanceof \PDOException && self::isIdempotencyKeyCollision($e)) {
+                $winnerId = $this->replayIdFor($userId, $key, $contentHash);
+                if ($winnerId !== null) {
+                    return $winnerId;
                 }
             }
             error_log("[BudgetRequestService::create] {$e->getMessage()}");
@@ -177,9 +182,18 @@ final class BudgetRequestService
         }
     }
 
-    /** @param array<string,mixed> $existing */
-    private static function replayId(array $existing, string $contentHash): int
+    /**
+     * The ID already stored under this creator's key, or null when the key is
+     * absent or unused.
+     *
+     * @throws ConflictException the key holds a request with other content
+     */
+    private function replayIdFor(int $userId, ?string $key, string $contentHash): ?int
     {
+        $existing = $key === null ? null : $this->requestRepo->findByIdempotencyKey($userId, $key);
+        if ($existing === null) {
+            return null;
+        }
         if (($existing['content_hash'] ?? null) !== $contentHash) {
             throw new ConflictException('idempotency key reused with different content');
         }
