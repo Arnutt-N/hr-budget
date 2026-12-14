@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Core\BudgetCeilingExceededException;
+use App\Core\BudgetCeilingUnavailableException;
 use App\Core\ConflictException;
 use App\Core\Database;
 use App\Dtos\ApprovalActionDto;
@@ -79,16 +81,16 @@ final class BudgetRequestService
 
     /**
      * Create a new budget request with items (atomic).
-     */
-    /**
-     * Thrown when the caller lacks write reach (maps to HTTP 403, not 500).
      *
-     * ponytail: $idempotencyKey is a service parameter, not a DTO field,
-     * because the exclusive-file scope for this unit excludes the DTO and
-     * controller layers. Upgrade path: move it onto CreateBudgetRequestDto
-     * (fromRequest reads `idempotency_key`) when the controller is wired.
+     * A repeated idempotency key from the same creator returns the ID of the
+     * request already stored under it, provided the content is identical.
+     *
+     * @throws WriteDeniedException              the caller lacks write reach on the organization (HTTP 403)
+     * @throws BudgetCeilingExceededException    the request would exceed the allocated ceiling (HTTP 422)
+     * @throws BudgetCeilingUnavailableException the ceiling could not be read, nothing was written (HTTP 503)
+     * @throws ConflictException                 the idempotency key belongs to a request with other content (HTTP 409)
      */
-    public function create(int $userId, CreateBudgetRequestDto $dto, string $role = 'staff', ?string $idempotencyKey = null): ?int
+    public function create(int $userId, CreateBudgetRequestDto $dto, string $role = 'staff'): ?int
     {
         if (!$this->canWriteOrg($userId, $role, $dto->orgId, 'request.create')) {
             throw new WriteDeniedException();
@@ -102,31 +104,42 @@ final class BudgetRequestService
             $totalAmount = bcadd($totalAmount, $item->amount(), 2);
         }
 
-        $key = ($idempotencyKey !== null && $idempotencyKey !== '') ? $idempotencyKey : null;
+        $key = $dto->idempotencyKey;
         $contentHash = self::contentHash($dto);
+
+        // A replay writes nothing, so it answers before the ceiling is touched.
+        $replayId = $this->replayIdFor($userId, $key, $contentHash);
+        if ($replayId !== null) {
+            return $replayId;
+        }
 
         Database::beginTransaction();
         try {
-            if ($key !== null) {
-                $existing = $this->requestRepo->findByIdempotencyKey($userId, $key);
-                if ($existing !== null) {
-                    if (($existing['content_hash'] ?? null) !== $contentHash) {
-                        throw new ConflictException('idempotency key reused with different content');
-                    }
-                    Database::commit();
-                    return (int) $existing['id'];
-                }
+            // Must stay the FIRST statement: the lookup below is a plain
+            // SELECT and would pin the snapshot (see lockCeiling()).
+            if ($dto->orgId !== null) {
+                $this->lockCeiling($dto->orgId);
+            }
+
+            // Again after the lock: a same-key request we waited on has
+            // committed by now, and counting it twice could fail the ceiling.
+            $replayId = $this->replayIdFor($userId, $key, $contentHash);
+            if ($replayId !== null) {
+                Database::commit();
+                return $replayId;
             }
 
             // Budget ceiling BEFORE the new commitment lands (PR-09 P1):
             // allocated_received + transfer_in - transfer_out over live
             // allocations for (fiscal_year, org_id) must cover the existing
             // committed total plus this request. No allocation row = no
-            // ceiling configured, so the check is skipped (legacy path).
-            if ($dto->orgId !== null && $this->ceilingExceeded($dto->fiscalYear, $dto->orgId, $totalAmount, null)) {
-                Database::rollback();
-                error_log('[BudgetRequestService::create] budget ceiling exceeded');
-                return null;
+            // ceiling configured, so the check is skipped (legacy path). A
+            // 0.00 request adds no commitment, so it never needs the ceiling.
+            if ($dto->orgId !== null
+                && bccomp($totalAmount, '0', 2) > 0
+                && $this->ceilingExceeded($dto->fiscalYear, $dto->orgId, $totalAmount, false)
+            ) {
+                throw new BudgetCeilingExceededException('budget ceiling exceeded');
             }
 
             $requestId = $this->requestRepo->insert([
@@ -150,14 +163,49 @@ final class BudgetRequestService
             $this->approvalRepo->log($requestId, 'created', $userId);
             Database::commit();
             return $requestId;
-        } catch (ConflictException $e) {
+        } catch (ConflictException | BudgetCeilingExceededException | BudgetCeilingUnavailableException $e) {
             Database::rollback();
             throw $e;
         } catch (\Throwable $e) {
             Database::rollback();
+            // A parallel request with the same key committed first: the UNIQUE
+            // index refused our insert. Read the winner OUTSIDE the failed
+            // transaction (its snapshot predates the winner) and replay it.
+            if ($e instanceof \PDOException && self::isIdempotencyKeyCollision($e)) {
+                $winnerId = $this->replayIdFor($userId, $key, $contentHash);
+                if ($winnerId !== null) {
+                    return $winnerId;
+                }
+            }
             error_log("[BudgetRequestService::create] {$e->getMessage()}");
             return null;
         }
+    }
+
+    /**
+     * The ID already stored under this creator's key, or null when the key is
+     * absent or unused.
+     *
+     * @throws ConflictException the key holds a request with other content
+     */
+    private function replayIdFor(int $userId, ?string $key, string $contentHash): ?int
+    {
+        $existing = $key === null ? null : $this->requestRepo->findByIdempotencyKey($userId, $key);
+        if ($existing === null) {
+            return null;
+        }
+        if (($existing['content_hash'] ?? null) !== $contentHash) {
+            throw new ConflictException('idempotency key reused with different content');
+        }
+        return (int) $existing['id'];
+    }
+
+    /** MySQL 1062 on uq_budget_requests_creator_idem; SQLite names the column instead. */
+    private static function isIdempotencyKeyCollision(\PDOException $e): bool
+    {
+        return (($e->errorInfo[0] ?? null) === '23000')
+            && (str_contains($e->getMessage(), 'uq_budget_requests_creator_idem')
+                || str_contains($e->getMessage(), 'idempotency_key'));
     }
 
     /** Stable hash of the create payload for idempotency replay checks. */
@@ -177,12 +225,36 @@ final class BudgetRequestService
     }
 
     /**
-     * True when committed totals for (fiscal_year, org) already cover the
-     * ceiling, so a new commitment of $amount (plus $selfAmount of this
-     * request's own existing total, when editing) would exceed it.
-     * Reads budget_allocations directly (see ponytail note in create()).
+     * A locking read, taken before any plain SELECT: InnoDB's default
+     * REPEATABLE READ fixes the snapshot at the first plain SELECT, and a
+     * locking read pins none, so a writer that waited here reads the previous
+     * writer's commit afterwards. It locks allocation rows, not a range of
+     * budget_requests: gap locks do not conflict with each other, so two
+     * writers could both pass a range lock and then deadlock on their inserts.
+     *
+     * Keyed on organization_id alone, on purpose. budget_allocations has no
+     * (fiscal_year, organization_id) index, so that pair makes MySQL intersect
+     * the two single-column indexes and lock the rows of both, in two passes.
+     * Writers on crossing buckets then take each other's rows in opposite
+     * order and deadlock (measured: 1690 deadlocks in 12000 transactions,
+     * lock-deadlock-stress-g.fy-org.txt). The organization index alone is one
+     * pass in id order over rows no other organization shares, so different
+     * organizations never wait on each other and the same one only queues
+     * (0 in 12000). The price is that one org's fiscal years share a lock.
      */
-    private function ceilingExceeded(int $fiscalYear, int $orgId, string $amount, ?string $selfAmount): bool
+    private function lockCeiling(int $orgId): void
+    {
+        $lock = Database::getInstance()->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql'
+            ? ' FOR UPDATE'
+            : '';
+        try {
+            Database::query('SELECT id FROM budget_allocations WHERE organization_id = ?' . $lock, [$orgId]);
+        } catch (\Throwable $e) {
+            throw self::ceilingUnavailable($e);
+        }
+    }
+
+    private function ceilingExceeded(int $fiscalYear, int $orgId, string $amount, bool $amountStored): bool
     {
         try {
             $alloc = Database::queryOne(
@@ -192,14 +264,14 @@ final class BudgetRequestService
                         COALESCE(SUM(transfer_out), 0) AS tout
                  FROM budget_allocations
                  WHERE fiscal_year = ? AND organization_id = ? AND status = 'active' AND deleted_at IS NULL
-                   AND (allocated_received IS NOT NULL OR transfer_in IS NOT NULL OR transfer_out IS NOT NULL)",
+                   AND (allocated_received <> 0 OR transfer_in <> 0 OR transfer_out <> 0)",
                 [$fiscalYear, $orgId]
             );
-        } catch (\Throwable) {
-            return false; // table absent in stubbed unit tests: no ceiling source
+        } catch (\Throwable $e) {
+            throw self::ceilingUnavailable($e);
         }
         if ($alloc === null || (int) ($alloc['cnt'] ?? 0) === 0) {
-            return false; // no allocation configured for this (year, org): no ceiling
+            return false; // nothing received or transferred for this (year, org) yet: no ceiling
         }
         $ceiling = bcsub(bcadd((string) $alloc['rec'], (string) $alloc['tin'], 2), (string) $alloc['tout'], 2);
         if (bccomp($ceiling, '0', 2) <= 0) {
@@ -212,14 +284,18 @@ final class BudgetRequestService
                  WHERE fiscal_year = ? AND org_id = ? AND request_status IN ('draft','saved','pending','approved')",
                 [$fiscalYear, $orgId]
             );
-        } catch (\Throwable) {
-            return false;
+        } catch (\Throwable $e) {
+            throw self::ceilingUnavailable($e);
         }
         $committed = (string) ($committedRow['committed'] ?? '0');
-        if ($selfAmount !== null) {
-            $committed = bcsub($committed, $selfAmount, 2);
-        }
-        return bccomp(bcadd($committed, $amount, 2), $ceiling, 2) > 0;
+        $total = $amountStored ? $committed : bcadd($committed, $amount, 2);
+        return bccomp($total, $ceiling, 2) > 0;
+    }
+
+    private static function ceilingUnavailable(\Throwable $cause): BudgetCeilingUnavailableException
+    {
+        error_log("[BudgetRequestService::ceilingExceeded] cannot read the budget ceiling: {$cause->getMessage()}");
+        return new BudgetCeilingUnavailableException('budget ceiling cannot be read', 0, $cause);
     }
 
     /**
@@ -297,9 +373,38 @@ final class BudgetRequestService
     }
 
     /**
-     * Update a draft/saved request.
+     * @param array<string,mixed> $request
+     * @param array<string,mixed> $changes
+     * @return array{fiscalYear: int, orgId: int, amount: string}|null
      */
-    public function update(int $userId, string $role, int $id, UpdateBudgetRequestDto $dto, int $expectedRevision = -1): bool
+    private static function grownCommitment(array $request, array $changes): ?array
+    {
+        $storedOrgId = (int) ($request['org_id'] ?? 0);
+        $orgId = (int) ($changes['org_id'] ?? $storedOrgId);
+        if ($orgId === 0) {
+            return null;
+        }
+
+        $fiscalYear = (int) ($changes['fiscal_year'] ?? $request['fiscal_year'] ?? 0);
+        $storedAmount = bcadd((string) ($request['total_amount'] ?? '0'), '0', 2);
+        $amount = isset($changes['total_amount']) ? (string) $changes['total_amount'] : $storedAmount;
+
+        $sameBucket = $orgId === $storedOrgId && $fiscalYear === (int) ($request['fiscal_year'] ?? 0);
+        if ($sameBucket && bccomp($amount, $storedAmount, 2) <= 0) {
+            return null;
+        }
+
+        return ['fiscalYear' => $fiscalYear, 'orgId' => $orgId, 'amount' => $amount];
+    }
+
+    /**
+     * Update a draft/saved request.
+     *
+     * @throws ConflictException                 the revision is stale (HTTP 409)
+     * @throws BudgetCeilingExceededException    the edit would push the bucket over its ceiling (HTTP 422)
+     * @throws BudgetCeilingUnavailableException the ceiling could not be read, nothing was written (HTTP 503)
+     */
+    public function update(int $userId, string $role, int $id, UpdateBudgetRequestDto $dto): bool
     {
         $request = $this->requestRepo->findById($id);
         if ($request === null) {
@@ -342,138 +447,57 @@ final class BudgetRequestService
             $updateData['total_amount'] = $totalAmount;
         }
 
-        if (!empty($updateData) || $dto->items !== null) {
-            // PR-09 P1 optimistic lock: the client seeds its edit from the
-            // revision it loaded. A second tab that still holds the old
-            // revision loses with a 409 and the first save stays intact.
-            // ponytail: $expectedRevision is a service parameter (default -1
-            // = missing, rejected) because the DTO layer is outside this
-            // unit's exclusive-file scope. Upgrade path: move it onto
-            // UpdateBudgetRequestDto when the controller is wired.
-            if ($expectedRevision < 0) {
+        $revision = $dto->revision ?? throw new \LogicException('UpdateBudgetRequestDto::validate() requires a revision');
+
+        // PR-09 P1 optimistic lock: the client seeds its edit from the
+        // revision it loaded. A second tab that still holds the old revision
+        // loses with a 409 and the first save stays intact, even when the
+        // stale payload changes nothing.
+        if ($updateData === []) {
+            if ((int) ($request['revision'] ?? 0) !== $revision) {
                 throw new ConflictException('stale budget request revision');
             }
-
-            Database::beginTransaction();
-            try {
-                $updated = $this->requestRepo->updateWhereRevision(
-                    $id,
-                    (string) $request['request_status'],
-                    $expectedRevision,
-                    $updateData,
-                );
-                if (!$updated) {
-                    Database::rollback();
-                    throw new ConflictException('stale budget request revision');
-                }
-
-                if ($dto->items !== null) {
-                    $this->itemRepo->replaceItemsUnsafe($id, $itemRows);
-                }
-
-                $this->approvalRepo->log($id, 'modified', $userId);
-                Database::commit();
-            } catch (ConflictException $e) {
-                Database::rollback();
-                throw $e;
-            } catch (\Throwable $e) {
-                Database::rollback();
-                error_log("[BudgetRequestService::update] {$e->getMessage()}");
-                return false;
-            }
+            return true;
         }
 
-        return true;
-    }
-
-    /**
-     * Double-sided budget transfer (PR-09 P1): move $amount from one
-     * allocation to another in the SAME fiscal year, in one transaction,
-     * with a single approval recorded on budget_transfers.
-     *
-     * Requires write reach (request.create) on BOTH organizations, so a
-     * caller cannot move money into or out of an org they cannot write.
-     * Net effect is zero: source transfer_out += amount, destination
-     * transfer_in += amount, both net_budget/remaining recomputed.
-     */
-    public function transferBudget(int $userId, string $role, int $sourceAllocationId, int $destAllocationId, string $amount): ?int
-    {
-        if ($sourceAllocationId === $destAllocationId) {
-            return null;
-        }
-        if (preg_match('/^\d+(\.\d{1,2})?$/', $amount) !== 1 || bccomp($amount, '0', 2) <= 0) {
-            return null;
-        }
-        $amount = bcadd($amount, '0', 2);
+        $grown = self::grownCommitment($request, $updateData);
 
         Database::beginTransaction();
         try {
-            // ponytail: FOR UPDATE only on MySQL (SQLite has no such clause
-            // and serialises writes itself), mirroring updateWhereStatus().
-            $lock = Database::getInstance()->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
-            $src = Database::queryOne(
-                "SELECT * FROM budget_allocations WHERE id = ? AND status = 'active' AND deleted_at IS NULL{$lock}",
-                [$sourceAllocationId]
+            if ($grown !== null) {
+                $this->lockCeiling($grown['orgId']);
+            }
+
+            $updated = $this->requestRepo->updateWhereRevision(
+                $id,
+                (string) $request['request_status'],
+                $revision,
+                $updateData,
             );
-            $dst = Database::queryOne(
-                "SELECT * FROM budget_allocations WHERE id = ? AND status = 'active' AND deleted_at IS NULL{$lock}",
-                [$destAllocationId]
-            );
-            if ($src === null || $dst === null) {
-                Database::rollback();
-                return null;
-            }
-            if ((int) $src['fiscal_year'] !== (int) $dst['fiscal_year']) {
-                Database::rollback();
-                return null;
-            }
-            $srcOrg = isset($src['organization_id']) && $src['organization_id'] !== null ? (int) $src['organization_id'] : null;
-            $dstOrg = isset($dst['organization_id']) && $dst['organization_id'] !== null ? (int) $dst['organization_id'] : null;
-            if (!$this->canWriteOrg($userId, $role, $srcOrg, 'request.create')
-                || !$this->canWriteOrg($userId, $role, $dstOrg, 'request.create')) {
-                Database::rollback();
-                return null;
-            }
-            $srcRemaining = bcadd((string) ($src['remaining'] ?? '0'), '0', 2);
-            if (bccomp($srcRemaining, $amount, 2) < 0) {
-                Database::rollback();
-                return null;
+            if (!$updated) {
+                throw new ConflictException('stale budget request revision');
             }
 
-            $fiscalYear = (int) $src['fiscal_year'];
-            $transferId = Database::insert('budget_transfers', [
-                'fiscal_year' => $fiscalYear,
-                'source_allocation_id' => $sourceAllocationId,
-                'destination_allocation_id' => $destAllocationId,
-                'amount' => $amount,
-                'status' => 'approved',
-                'approved_by' => $userId,
-                'approved_at' => date('Y-m-d H:i:s'),
-                'created_by' => $userId,
-            ]);
+            if ($grown !== null && $this->ceilingExceeded($grown['fiscalYear'], $grown['orgId'], $grown['amount'], true)) {
+                throw new BudgetCeilingExceededException('budget ceiling exceeded');
+            }
 
-            $this->applyTransferSide($sourceAllocationId, bcadd((string) ($src['transfer_out'] ?? '0'), $amount, 2), bcsub((string) ($src['net_budget'] ?? '0'), $amount, 2), bcsub($srcRemaining, $amount, 2));
-            $this->applyTransferSide($destAllocationId, bcadd((string) ($dst['transfer_in'] ?? '0'), $amount, 2), bcadd((string) ($dst['net_budget'] ?? '0'), $amount, 2), bcadd((string) ($dst['remaining'] ?? '0'), $amount, 2), true);
+            if ($dto->items !== null) {
+                $this->itemRepo->replaceItemsUnsafe($id, $itemRows);
+            }
 
+            $this->approvalRepo->log($id, 'modified', $userId);
             Database::commit();
-            return $transferId;
+        } catch (ConflictException | BudgetCeilingExceededException | BudgetCeilingUnavailableException $e) {
+            Database::rollback();
+            throw $e;
         } catch (\Throwable $e) {
             Database::rollback();
-            error_log("[BudgetRequestService::transferBudget] {$e->getMessage()}");
-            return null;
+            error_log("[BudgetRequestService::update] {$e->getMessage()}");
+            return false;
         }
-    }
 
-    /** Recompute one allocation side after a double-sided transfer. */
-    private function applyTransferSide(int $allocationId, string $transferValue, string $netBudget, string $remaining, bool $isDestination = false): void
-    {
-        $column = $isDestination ? 'transfer_in' : 'transfer_out';
-        Database::update(
-            'budget_allocations',
-            [$column => $transferValue, 'net_budget' => $netBudget, 'remaining' => $remaining],
-            'id = ?',
-            [$allocationId]
-        );
+        return true;
     }
 
     /**

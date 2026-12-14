@@ -57,3 +57,95 @@ describe('RequestCreatePage submit-once (double-submit regression)', () => {
     expect(pushMock).toHaveBeenCalledWith('/requests/7')
   })
 })
+
+describe('RequestCreatePage idempotency key', () => {
+  const MAX_KEY_LENGTH = 191
+
+  function mountForm() {
+    return mount(RequestCreatePage, {
+      global: { stubs: { 'router-link': true, Select: true, QueryErrorState: true } },
+    })
+  }
+
+  async function fillForm(wrapper: ReturnType<typeof mountForm>, title = 'คำขอทดสอบ') {
+    await wrapper.find('#req-title').setValue(title)
+    await wrapper.find('input[aria-label="แถว 1 ชื่อรายการ"]').setValue('ครุภัณฑ์')
+  }
+
+  async function clickSaveDraft(wrapper: ReturnType<typeof mountForm>) {
+    const button = wrapper.findAll('button').find((b) => b.text() === 'บันทึกร่าง')
+    expect(button).toBeDefined()
+    await button!.trigger('click')
+    await flushPromises()
+  }
+
+  function sentKeys(): string[] {
+    return createMock.mock.calls.map(([payload]) => {
+      expect(payload.idempotency_key).toEqual(expect.any(String))
+      return payload.idempotency_key as string
+    })
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    createMock.mockResolvedValue({ id: 7 })
+  })
+
+  test('sends a non-empty idempotency_key within the backend length limit', async () => {
+    const wrapper = mountForm()
+    await fillForm(wrapper)
+
+    await clickSaveDraft(wrapper)
+
+    const [key] = sentKeys()
+    expect(typeof key).toBe('string')
+    expect(key.length).toBeGreaterThan(0)
+    expect(key.length).toBeLessThanOrEqual(MAX_KEY_LENGTH)
+    expect(createMock.mock.calls[0][0]).toMatchObject({
+      request_title: 'คำขอทดสอบ',
+      fiscal_year: 2569,
+    })
+  })
+
+  test('retrying an identical payload after a failure reuses the same key', async () => {
+    createMock.mockRejectedValueOnce(new Error('network down'))
+    const wrapper = mountForm()
+    await fillForm(wrapper)
+
+    await clickSaveDraft(wrapper)
+    await clickSaveDraft(wrapper)
+
+    expect(createMock).toHaveBeenCalledTimes(2)
+    const [first, second] = sentKeys()
+    expect(second).toBe(first)
+    expect(pushMock).toHaveBeenCalledWith('/requests/7')
+  })
+
+  test('two rapid clicks on the same payload send the same key', async () => {
+    const wrapper = mountForm()
+    await fillForm(wrapper)
+    const button = wrapper.findAll('button').find((b) => b.text() === 'บันทึกร่าง')
+
+    void button!.trigger('click')
+    void button!.trigger('click')
+    await flushPromises()
+
+    expect(createMock).toHaveBeenCalledTimes(2)
+    const [first, second] = sentKeys()
+    expect(second).toBe(first)
+  })
+
+  test('changing the payload after a failed attempt sends a new key', async () => {
+    createMock.mockRejectedValueOnce(new Error('network down'))
+    const wrapper = mountForm()
+    await fillForm(wrapper)
+    await clickSaveDraft(wrapper)
+
+    await wrapper.find('#req-title').setValue('คำขอทดสอบ (แก้ไขชื่อ)')
+    await clickSaveDraft(wrapper)
+
+    expect(createMock).toHaveBeenCalledTimes(2)
+    const [first, second] = sentKeys()
+    expect(second).not.toBe(first)
+  })
+})

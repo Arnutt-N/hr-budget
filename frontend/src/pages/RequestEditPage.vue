@@ -2,9 +2,10 @@
 import { ref, computed, watch } from 'vue'
 import { useToast } from 'primevue/usetoast'
 const toast = useToast()
-import { useConfirm } from 'primevue/useconfirm'
 import Select from 'primevue/select'
 import { useRoute, useRouter } from 'vue-router'
+import { useAppConfirm } from '@/composables/useAppConfirm'
+import { errorMessage } from '@/lib/errorMessage'
 import { useBudgetRequest, useUpdateBudgetRequest } from '@/queries/useBudgetRequests'
 import { useFiscalYearList, useFiscalYearOptions } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
@@ -14,6 +15,7 @@ import FormField from '@/components/FormField.vue'
 import ItemEditor from '@/components/ItemEditor.vue'
 import FileUploader from '@/components/FileUploader.vue'
 import type { ItemRow } from '@/components/ItemEditor.vue'
+import type { UpdateBudgetRequest } from '@/types/budget-request'
 
 const route = useRoute()
 const router = useRouter()
@@ -29,20 +31,15 @@ const fiscalYear = ref(0)
 const orgId = ref<number | null>(null)
 const items = ref<ItemRow[]>([])
 const errorMsg = ref('')
-// Optimistic-lock seed (PR-09 P1): the revision this tab loaded. A stale
-// second tab sends the old value and the server answers 409 instead of
-// silently overwriting the first save.
-// ponytail: the backend reads `revision` from the request body via
-// UpdateBudgetRequestDto::fromRequest() once that DTO gains the field;
-// until then this page forwards it in the payload and shows the 409.
-const revision = ref(-1)
+const revision = ref(0)
+const loadedItems = ref('')
 
 // Template scope can't reference the `window` global — expose reload as a binding.
 function reloadPage(): void {
   window.location.reload()
 }
 const loaded = ref(false)
-const confirm = useConfirm()
+const confirmAction = useAppConfirm()
 const snapshot = ref('')
 const saving = computed(() => updateMut.isPending.value)
 
@@ -73,9 +70,7 @@ watch(
     requestTitle.value = req.request_title
     fiscalYear.value = req.fiscal_year
     orgId.value = req.org_id
-    revision.value = typeof (req as { revision?: unknown }).revision === 'number'
-      ? ((req as { revision: number }).revision)
-      : -1
+    revision.value = req.revision
     items.value = (req.items || []).map((item) => ({
       item_name: item.item_name,
       quantity: item.quantity,
@@ -83,6 +78,7 @@ watch(
       remark: item.remark,
       category_item_id: item.category_item_id,
     }))
+    loadedItems.value = JSON.stringify(items.value)
 
     snapshot.value = JSON.stringify({
       t: requestTitle.value,
@@ -103,7 +99,8 @@ function cancelEdit(): void {
     back()
     return
   }
-  confirm.require({
+  confirmAction({
+    tone: 'danger',
     header: 'ยกเลิกการแก้ไข?',
     message: 'การเปลี่ยนแปลงที่ยังไม่บันทึกจะหายไป ยืนยันการยกเลิกหรือไม่',
     acceptLabel: 'ยกเลิกการแก้ไข',
@@ -114,31 +111,29 @@ function cancelEdit(): void {
 
 async function handleSave() {
   errorMsg.value = ''
-  const validItems = items.value.filter((i) => i.item_name.trim() !== '')
-  if (validItems.length === 0) {
-    errorMsg.value = 'ต้องมีรายการอย่างน้อย 1 รายการ'
-    return
+  const data: UpdateBudgetRequest = {
+    revision: revision.value,
+    request_title: requestTitle.value.trim(),
+    fiscal_year: fiscalYear.value,
+    org_id: orgId.value,
+  }
+
+  // Items go out only when edited: the server recomputes the total from
+  // them, which would rewrite a legacy total that its items do not add up to.
+  if (JSON.stringify(items.value) !== loadedItems.value) {
+    const validItems = items.value.filter((i) => i.item_name.trim() !== '')
+    if (validItems.length === 0) {
+      errorMsg.value = 'ต้องมีรายการอย่างน้อย 1 รายการ'
+      return
+    }
+    data.items = validItems
   }
 
   try {
-    await updateMut.mutateAsync({
-      id: requestId.value,
-      data: {
-        request_title: requestTitle.value.trim(),
-        fiscal_year: fiscalYear.value,
-        org_id: orgId.value,
-        items: validItems,
-        // Forwarded for the backend optimistic lock; the shared
-        // UpdateBudgetRequest type gains `revision?` when the DTO is wired.
-        revision: revision.value,
-      } as never,
-    })
+    await updateMut.mutateAsync({ id: requestId.value, data })
     router.push(`/requests/${requestId.value}`)
   } catch (e) {
-    const msg = e instanceof Error ? e.message : 'ไม่สามารถบันทึกได้'
-    errorMsg.value = /409|conflict|แก้ไขโดยผู้อื่น|เวอร์ชัน/i.test(msg)
-      ? 'ข้อมูลนี้ถูกแก้ไขในแท็บอื่นแล้ว กรุณาโหลดหน้าใหม่ก่อนบันทึกอีกครั้ง งานที่บันทึกไปแล้วจะไม่ถูกทับ'
-      : msg
+    errorMsg.value = errorMessage(e, 'ไม่สามารถบันทึกได้')
   }
 }
 </script>

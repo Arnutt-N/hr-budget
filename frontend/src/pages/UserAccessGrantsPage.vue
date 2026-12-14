@@ -2,7 +2,6 @@
 import { Plus } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { useConfirm } from 'primevue/useconfirm'
 import { useToast } from 'primevue/usetoast'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
@@ -15,6 +14,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
+import { useAppConfirm } from '@/composables/useAppConfirm'
 import type { AccessGrant, ScopeType, AssignGrantPayload } from '@/types/rbac'
 import { useUserGrants, useCreateGrant, useDeleteGrant } from '@/queries/useAccessGrants'
 import { useRoleList } from '@/queries/useRoles'
@@ -23,7 +23,7 @@ import { useOrganizationList } from '@/queries/useOrganizations'
 import { scopeTypeLabel, activeSeverity } from '@/lib/rbac'
 
 const route = useRoute()
-const confirm = useConfirm()
+const confirmAction = useAppConfirm()
 const toast = useToast()
 
 // Guard against a non-numeric param (/users/abc/...): fall back to 0 so the
@@ -104,12 +104,11 @@ function scopeRefLabel(g: AccessGrant): string {
 }
 
 function confirmRevoke(g: AccessGrant): void {
-  confirm.require({
+  confirmAction({
+    tone: 'danger',
     message: `ถอนบทบาท "${g.role_name_th}" (${scopeTypeLabel(g.scope_type)}) ออกจากผู้ใช้นี้?`,
     header: 'ยืนยันถอนสิทธิ์',
     acceptLabel: 'ถอนสิทธิ์',
-    rejectLabel: 'ยกเลิก',
-    acceptClass: 'p-button-danger',
     accept: async () => {
       try {
         await deleteMutation.mutateAsync(g.id)

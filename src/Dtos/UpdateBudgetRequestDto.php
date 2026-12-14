@@ -14,6 +14,7 @@ final class UpdateBudgetRequestDto
         public readonly ?int $fiscalYear = null,
         public readonly ?int $orgId = null,
         public readonly ?array $items = null,
+        public readonly ?int $revision = null,
     ) {}
 
     /**
@@ -22,6 +23,10 @@ final class UpdateBudgetRequestDto
     public function validate(): array
     {
         $errors = [];
+
+        if ($this->revision === null) {
+            $errors['revision'] = 'ไม่พบเวอร์ชันข้อมูล กรุณาโหลดหน้าใหม่แล้วบันทึกอีกครั้ง';
+        }
 
         if ($this->fiscalYear !== null && ($this->fiscalYear < 2400 || $this->fiscalYear > 2700)) {
             $errors['fiscal_year'] = 'ปีงบประมาณไม่ถูกต้อง';
@@ -54,6 +59,12 @@ final class UpdateBudgetRequestDto
             }
         }
 
+        return self::fromArray($raw);
+    }
+
+    /** @param array<string,mixed> $raw */
+    public static function fromArray(array $raw): self
+    {
         $items = null;
         if (array_key_exists('items', $raw)) {
             $items = [];
@@ -71,6 +82,14 @@ final class UpdateBudgetRequestDto
         $fiscalYearRaw = $raw['fiscal_year'] ?? null;
         $orgIdRaw = $raw['org_id'] ?? null;
 
+        $revision = null;
+        if (isset($raw['revision'])
+            && ((is_int($raw['revision']) && $raw['revision'] >= 0)
+                || (is_string($raw['revision']) && preg_match('/^\d+$/', $raw['revision']) === 1))
+        ) {
+            $revision = (int) $raw['revision'];
+        }
+
         return new self(
             requestTitle: array_key_exists('request_title', $raw)
                 ? (is_scalar($titleRaw) ? trim((string) $titleRaw) : '')
@@ -80,14 +99,7 @@ final class UpdateBudgetRequestDto
                 : null,
             orgId: is_scalar($orgIdRaw) ? (int) $orgIdRaw : null,
             items: $items,
+            revision: $revision,
         );
-    }
-
-    public function hasUpdates(): bool
-    {
-        return $this->requestTitle !== null
-            || $this->fiscalYear !== null
-            || $this->orgId !== null
-            || $this->items !== null;
     }
 }

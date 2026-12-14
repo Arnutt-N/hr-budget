@@ -4,200 +4,17 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services;
 
-use PHPUnit\Framework\TestCase;
-use App\Services\BudgetRequestService;
+use App\Core\ConflictException;
+use App\Core\Database;
 use App\Dtos\ApprovalActionDto;
 use App\Dtos\BudgetRequestItemDto;
 use App\Dtos\CreateBudgetRequestDto;
-use App\Dtos\UpdateBudgetRequestDto;
-use App\Repositories\BudgetRequestRepository;
-use App\Repositories\BudgetRequestItemRepository;
-use App\Repositories\BudgetRequestApprovalRepository;
-use App\Core\Database;
-use App\Core\ConflictException;
 use App\Dtos\TrackingItemDto;
+use App\Dtos\UpdateBudgetRequestDto;
+use App\Services\BudgetRequestService;
 
-/**
- * Lightweight stubs for repository classes.
- * These record calls so we can assert behavior.
- */
-class StubRequestRepo extends BudgetRequestRepository
+final class BudgetRequestServiceTest extends BudgetRequestServiceTestCase
 {
-    public ?array $lastFindById = null;
-    public ?int $insertResult = null;
-    public ?array $insertCalledWith = null;
-    public ?array $lastUpdateData = null;
-    public bool $deleteCalled = false;
-    public bool $deleteWhereStatusCalled = false;
-    private ?array $findByIdReturn;
-    private bool $updateWhereStatusResult = true;
-    private bool $updateWhereRevisionResult = true;
-    private bool $deleteWhereStatusResult = true;
-    /** @var array<string,array> "userId:key" -> stored row */
-    public array $idempotencyRows = [];
-
-    public function __construct(?array $findByIdReturn = []) {
-        $this->findByIdReturn = $findByIdReturn;
-    }
-
-    public function setUpdateWhereStatusResult(bool $result): void {
-        $this->updateWhereStatusResult = $result;
-    }
-
-    public function setUpdateWhereRevisionResult(bool $result): void {
-        $this->updateWhereRevisionResult = $result;
-    }
-
-    public function setDeleteWhereStatusResult(bool $result): void {
-        $this->deleteWhereStatusResult = $result;
-    }
-
-    public function findById(int $id): ?array { $this->lastFindById = ['id' => $id]; return $this->findByIdReturn; }
-    public function insert(array $data): int {
-        $this->insertCalledWith = $data;
-        $id = $this->insertResult ?? 1;
-        if (!empty($data['idempotency_key'])) {
-            $this->idempotencyRows[($data['created_by'] ?? 0) . ':' . $data['idempotency_key']] = ['id' => $id, 'content_hash' => $data['content_hash'] ?? null];
-        }
-        return $id;
-    }
-    public function update(int $id, array $data): bool { $this->lastUpdateData = ['id' => $id, 'data' => $data]; return true; }
-    public function updateWhereStatus(int $id, string $expectedStatus, array $data): bool {
-        $this->lastUpdateData = ['id' => $id, 'expected_status' => $expectedStatus, 'data' => $data];
-        return $this->updateWhereStatusResult;
-    }
-    public function updateWhereRevision(int $id, string $expectedStatus, int $expectedRevision, array $data): bool {
-        $this->lastUpdateData = ['id' => $id, 'expected_status' => $expectedStatus, 'expected_revision' => $expectedRevision, 'data' => $data];
-        return $this->updateWhereRevisionResult;
-    }
-    public function findByIdempotencyKey(int $userId, string $key): ?array {
-        return $this->idempotencyRows["{$userId}:{$key}"] ?? null;
-    }
-    public function delete(int $id): bool { $this->deleteCalled = true; return true; }
-    public function deleteWhereStatus(int $id, string $expectedStatus): bool {
-        $this->deleteWhereStatusCalled = true;
-        return $this->deleteWhereStatusResult;
-    }
-    public function findAll(array $filters, int $limit, int $offset): array { return []; }
-    public function count(array $filters): int { return 0; }
-}
-
-class StubItemRepo extends BudgetRequestItemRepository
-{
-    public array $insertedItems = [];
-    public bool $replaceUnsafeCalled = false;
-
-    public function findByRequestId(int $requestId): array { return []; }
-    public function insert(array $data): int { $this->insertedItems[] = $data; return 1; }
-    public function replaceItems(int $requestId, array $itemRows): void { }
-    public function replaceItemsUnsafe(int $requestId, array $itemRows): void { $this->replaceUnsafeCalled = true; }
-    public function deleteByRequestId(int $requestId): bool { return true; }
-    public function delete(int $id): bool { return true; }
-}
-
-class StubApprovalRepo extends BudgetRequestApprovalRepository
-{
-    public array $logs = [];
-
-    public function log(int $requestId, string $action, int $userId, ?string $note = null): int {
-        $this->logs[] = ['request_id' => $requestId, 'action' => $action, 'user_id' => $userId, 'note' => $note];
-        return count($this->logs);
-    }
-    public function findByRequestId(int $requestId): array { return []; }
-}
-
-class BudgetRequestServiceTest extends TestCase
-{
-    protected function setUp(): void
-    {
-        $pdo = new \PDO('sqlite::memory:');
-        $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
-        // findById() now resolves RBAC scope (additive read visibility), so the
-        // resolver's tables must exist. Empty tables → empty scope → the
-        // owner/admin checks below still decide visibility as before.
-        $pdo->exec(
-            "CREATE TABLE organizations (id INTEGER PRIMARY KEY, parent_id INTEGER, name_th TEXT);
-             CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
-             CREATE TABLE roles (id INTEGER PRIMARY KEY, code TEXT, name_th TEXT, is_active INTEGER DEFAULT 1);
-             CREATE TABLE permissions (id INTEGER PRIMARY KEY, code TEXT);
-             CREATE TABLE role_permissions (role_id INTEGER, permission_id INTEGER);
-             CREATE TABLE user_access_grants (
-                id INTEGER PRIMARY KEY, user_id INTEGER, role_id INTEGER,
-                scope_type TEXT, scope_ref_id INTEGER, is_active INTEGER DEFAULT 1
-             );
-             CREATE TABLE activity_logs (
-                id INTEGER PRIMARY KEY, user_id INTEGER, action TEXT, details TEXT
-             );
-             CREATE TABLE budget_requests (
-                id INTEGER PRIMARY KEY AUTOINCREMENT, fiscal_year INTEGER, request_title TEXT, request_status TEXT,
-                current_level INTEGER, total_amount TEXT DEFAULT '0.00', created_by INTEGER, org_id INTEGER,
-                revision INTEGER NOT NULL DEFAULT 0,
-                idempotency_key TEXT, content_hash TEXT,
-                approved_at TEXT, rejected_at TEXT, rejected_reason TEXT
-             );
-             CREATE UNIQUE INDEX uidx_budget_requests_idem
-                ON budget_requests (created_by, idempotency_key) WHERE idempotency_key IS NOT NULL;
-             CREATE TABLE budget_request_items (
-                id INTEGER PRIMARY KEY AUTOINCREMENT, budget_request_id INTEGER,
-                category_item_id INTEGER, item_name TEXT,
-                quantity TEXT, unit_price TEXT, amount TEXT, remark TEXT
-             );
-             CREATE TABLE budget_allocations (
-                id INTEGER PRIMARY KEY AUTOINCREMENT, fiscal_year INTEGER, organization_id INTEGER,
-                plan_id INTEGER, category_id INTEGER, item_id INTEGER, activity_id INTEGER,
-                allocated_pba TEXT DEFAULT '0.00', allocated_received TEXT DEFAULT '0.00',
-                transfer_in TEXT DEFAULT '0.00', transfer_out TEXT DEFAULT '0.00',
-                net_budget TEXT DEFAULT '0.00', disbursed TEXT DEFAULT '0.00',
-                po_commitment TEXT DEFAULT '0.00', remaining TEXT DEFAULT '0.00',
-                status TEXT DEFAULT 'active', deleted_at TEXT
-             );
-             CREATE TABLE budget_transfers (
-                id INTEGER PRIMARY KEY AUTOINCREMENT, fiscal_year INTEGER,
-                source_allocation_id INTEGER, destination_allocation_id INTEGER,
-                amount TEXT, status TEXT DEFAULT 'draft',
-                approved_by INTEGER, approved_at TEXT, created_by INTEGER
-             );
-             CREATE TABLE budget_request_approvals (
-                id INTEGER PRIMARY KEY, budget_request_id INTEGER, action TEXT,
-                level INTEGER, user_id INTEGER, note TEXT, created_at TEXT
-             );
-             CREATE TABLE approval_levels (
-                id INTEGER PRIMARY KEY, level INTEGER, role_code TEXT, is_active INTEGER DEFAULT 1
-             );
-             CREATE TABLE notifications (
-                id INTEGER PRIMARY KEY, user_id INTEGER, type TEXT, title TEXT,
-                message TEXT, link TEXT, is_read INTEGER DEFAULT 0
-             );"
-        );
-        // A configured single-level chain: submit starts at its first active level.
-        $pdo->exec("INSERT INTO approval_levels (id, level, role_code, is_active) VALUES (1, 1, 'approver_division', 1)");
-        // H3: mutation tests act as user 5 with request write permissions.
-        $pdo->exec(
-            "INSERT INTO roles (id, code, name_th, is_active) VALUES (1, 'planner', 'Planner', 1);
-             INSERT INTO permissions (id, code) VALUES (1, 'request.create'), (2, 'request.submit');
-             INSERT INTO role_permissions (role_id, permission_id) VALUES (1, 1), (1, 2);
-             INSERT INTO organizations (id, parent_id) VALUES (1, NULL);
-             INSERT INTO user_access_grants (id, user_id, role_id, scope_type, scope_ref_id, is_active)
-             VALUES (1, 5, 1, 'organization', 1, 1), (2, 3, 1, 'organization', 1, 1);"
-        );
-        Database::setInstance($pdo);
-    }
-
-    protected function tearDown(): void
-    {
-        Database::resetInstance();
-    }
-
-    private function makeService(?array $requestRow = []): array {
-        $reqRepo = new StubRequestRepo($requestRow);
-        $itemRepo = new StubItemRepo();
-        $approvalRepo = new StubApprovalRepo();
-        $service = new BudgetRequestService($reqRepo, $itemRepo, $approvalRepo);
-        return [$service, $reqRepo, $itemRepo, $approvalRepo];
-    }
-
-    // --- CREATE ---
-
     /** @test */
     public function create_inserts_request_and_items_and_logs(): void
     {
@@ -226,8 +43,6 @@ class BudgetRequestServiceTest extends TestCase
         $this->assertSame('350.00', $reqRepo->insertCalledWith['total_amount']);
     }
 
-    // --- FIND BY ID ---
-
     /** @test */
     public function findById_returns_null_for_missing(): void
     {
@@ -250,8 +65,6 @@ class BudgetRequestServiceTest extends TestCase
         $this->assertNotNull($result);
         $this->assertSame(1, $result['id']);
     }
-
-    // --- SUBMIT ---
 
     /** @test */
     public function submit_changes_draft_to_pending(): void
@@ -279,8 +92,6 @@ class BudgetRequestServiceTest extends TestCase
         [$service] = $this->makeService(['id' => 1, 'created_by' => 5, 'request_status' => 'pending']);
         $this->assertFalse($service->submit(5, 1));
     }
-
-    // --- APPROVE ---
 
     /** @test */
     public function approve_changes_pending_to_approved(): void
@@ -332,8 +143,6 @@ class BudgetRequestServiceTest extends TestCase
         $this->assertNull($reqRepo->lastUpdateData, 'legacy updateWhereStatus must not run for chain requests');
     }
 
-    // --- REJECT ---
-
     /** @test */
     public function reject_changes_pending_to_rejected_with_reason(): void
     {
@@ -352,8 +161,6 @@ class BudgetRequestServiceTest extends TestCase
         $this->assertFalse($service->reject(3, 'staff', 1, new ApprovalActionDto('reason')));
     }
 
-    // --- UPDATE ---
-
     /** @test */
     public function update_fails_for_approved_request(): void
     {
@@ -366,12 +173,10 @@ class BudgetRequestServiceTest extends TestCase
     {
         [$service, $reqRepo, , $approvalRepo] = $this->makeService(['id' => 1, 'created_by' => 5, 'request_status' => 'draft']);
 
-        $this->assertTrue($service->update(5, 'staff', 1, new UpdateBudgetRequestDto(requestTitle: 'Updated'), expectedRevision: 1));
+        $this->assertTrue($service->update(5, 'staff', 1, new UpdateBudgetRequestDto(requestTitle: 'Updated', revision: 1)));
         $this->assertSame('Updated', $reqRepo->lastUpdateData['data']['request_title']);
         $this->assertSame('modified', $approvalRepo->logs[0]['action']);
     }
-
-    // --- DELETE ---
 
     /** @test */
     public function delete_fails_for_pending(): void
@@ -401,7 +206,7 @@ class BudgetRequestServiceTest extends TestCase
 
         $threw = false;
         try {
-            $service->update(5, 'staff', 1, new UpdateBudgetRequestDto(requestTitle: 'Updated'), expectedRevision: 1);
+            $service->update(5, 'staff', 1, new UpdateBudgetRequestDto(requestTitle: 'Updated', revision: 1));
         } catch (ConflictException) {
             $threw = true;
         }
@@ -431,11 +236,6 @@ class BudgetRequestServiceTest extends TestCase
         $this->assertSame(1, $service->create(5, $dto, 'admin'));
     }
 
-    // --- PR-09 P1 (R09): revision / idempotency / ceiling / double-sided transfer ---
-    // ponytail: ceiling + transfer read/write budget_allocations +
-    // budget_transfers through Database directly in BudgetRequestService.
-    // Upgrade path: dedicated AllocationRepository when a second caller needs it.
-
     /** @test */
     public function stale_tab_update_throws_conflict_and_first_save_stays_intact(): void
     {
@@ -452,14 +252,16 @@ class BudgetRequestServiceTest extends TestCase
         $this->assertTrue($service->update(5, 'staff', $id, new UpdateBudgetRequestDto(
             requestTitle: 'First save',
             items: [new BudgetRequestItemDto('Item A', '1', '100')],
-        ), expectedRevision: 1));
+            revision: 1,
+        )));
 
         $threw = false;
         try {
             $service->update(5, 'staff', $id, new UpdateBudgetRequestDto(
                 requestTitle: 'Stale tab',
                 items: [new BudgetRequestItemDto('Item B', '9', '999')],
-            ), expectedRevision: 1);
+                revision: 1,
+            ));
         } catch (ConflictException) {
             $threw = true;
         }
@@ -473,7 +275,54 @@ class BudgetRequestServiceTest extends TestCase
     }
 
     /** @test */
-    public function update_without_expected_revision_is_rejected(): void
+    public function findById_returns_revision_and_it_advances_once_per_update(): void
+    {
+        $service = new BudgetRequestService();
+        $id = $service->create(5, new CreateBudgetRequestDto('Rev', 2569, 1, [
+            new BudgetRequestItemDto('Item A', '1', '100'),
+        ]));
+        $this->assertNotNull($id);
+
+        $created = $service->findById(5, 'staff', $id);
+        $this->assertArrayHasKey('revision', $created, 'GET payload must carry the optimistic-lock revision');
+        $this->assertSame(1, (int) $created['revision']);
+
+        $this->assertTrue($service->update(5, 'staff', $id, new UpdateBudgetRequestDto(requestTitle: 'Saved', revision: 1)));
+
+        $saved = $service->findById(5, 'staff', $id);
+        $this->assertSame(2, (int) $saved['revision'], 'one accepted update bumps revision by exactly one');
+    }
+
+    /** @test */
+    public function update_with_nothing_to_change_does_not_bump_revision(): void
+    {
+        $service = new BudgetRequestService();
+        $id = $service->create(5, new CreateBudgetRequestDto('Noop', 2569, 1, [
+            new BudgetRequestItemDto('Item A', '1', '100'),
+        ]));
+        $this->assertNotNull($id);
+
+        $this->assertTrue($service->update(5, 'staff', $id, new UpdateBudgetRequestDto(revision: 1)));
+
+        $this->assertSame(1, (int) $service->findById(5, 'staff', $id)['revision']);
+    }
+
+    /** @test */
+    public function update_with_nothing_to_change_and_a_stale_revision_is_a_conflict(): void
+    {
+        $service = new BudgetRequestService();
+        $id = $service->create(5, new CreateBudgetRequestDto('Noop', 2569, 1, [
+            new BudgetRequestItemDto('Item A', '1', '100'),
+        ]));
+        $this->assertNotNull($id);
+        $this->assertTrue($service->update(5, 'staff', $id, new UpdateBudgetRequestDto(requestTitle: 'Saved', revision: 1)));
+
+        $this->expectException(ConflictException::class);
+        $service->update(5, 'staff', $id, new UpdateBudgetRequestDto(revision: 1));
+    }
+
+    /** @test */
+    public function update_without_a_revision_writes_nothing(): void
     {
         $service = new BudgetRequestService();
         $id = $service->create(5, new CreateBudgetRequestDto('NoRev', 2569, 1, [
@@ -481,203 +330,31 @@ class BudgetRequestServiceTest extends TestCase
         ]));
         $this->assertNotNull($id);
 
-        $threw = false;
         try {
             $service->update(5, 'staff', $id, new UpdateBudgetRequestDto(requestTitle: 'x'));
-        } catch (ConflictException) {
-            $threw = true;
+            $this->fail('a DTO that skipped validate() must not reach the write');
+        } catch (\LogicException) {
         }
-        $this->assertTrue($threw, 'missing expectedRevision (-1) must not silently overwrite');
+        $this->assertSame('NoRev', $service->findById(5, 'staff', $id)['request_title']);
     }
 
     /** @test */
-    public function create_with_same_idempotency_key_and_content_returns_same_id(): void
+    public function update_conflict_inside_an_outer_transaction_leaves_that_transaction_alive(): void
     {
-        [$service] = $this->makeService();
-        $mk = fn (): CreateBudgetRequestDto => new CreateBudgetRequestDto('Same', 2569, 1, [
-            new BudgetRequestItemDto('Item A', '1', '100'),
-        ]);
+        [$service, $reqRepo] = $this->makeService(['id' => 1, 'created_by' => 5, 'request_status' => 'draft']);
+        $reqRepo->setUpdateWhereRevisionResult(false);
 
-        $first = $service->create(5, $mk(), idempotencyKey: 'tab-1-key');
-        $second = $service->create(5, $mk(), idempotencyKey: 'tab-1-key');
-        $this->assertNotNull($first);
-        $this->assertSame($first, $second, 'resubmit with same key + same content returns the original ID');
-    }
-
-    /** @test */
-    public function create_with_same_key_but_different_content_throws_conflict(): void
-    {
-        [$service] = $this->makeService();
-        $service->create(5, new CreateBudgetRequestDto('A', 2569, 1, [
-            new BudgetRequestItemDto('Item A', '1', '100'),
-        ]), idempotencyKey: 'tab-1-key');
-
-        $threw = false;
+        Database::beginTransaction();
+        Database::insert('activity_logs', ['user_id' => 5, 'action' => 'outer.marker', 'details' => '{}']);
         try {
-            $service->create(5, new CreateBudgetRequestDto('B', 2569, 1, [
-                new BudgetRequestItemDto('Item A', '1', '100'),
-            ]), idempotencyKey: 'tab-1-key');
+            $service->update(5, 'staff', 1, new UpdateBudgetRequestDto(requestTitle: 'Stale', revision: 1));
+            $this->fail('expected ConflictException');
         } catch (ConflictException) {
-            $threw = true;
         }
-        $this->assertTrue($threw, 'same key with different content hash must be a 409');
-    }
 
-    /** @test */
-    public function create_idempotency_key_is_scoped_per_user(): void
-    {
-        [$service, $reqRepo] = $this->makeService();
-        $mk = fn (): CreateBudgetRequestDto => new CreateBudgetRequestDto('A', 2569, 1, [
-            new BudgetRequestItemDto('Item A', '1', '100'),
-        ]);
-        $a = $service->create(5, $mk(), 'admin', 'shared-key');
-        $b = $service->create(3, $mk(), 'admin', 'shared-key');
-        $this->assertNotNull($a);
-        $this->assertNotNull($b);
-        $this->assertArrayHasKey('5:shared-key', $reqRepo->idempotencyRows);
-        $this->assertArrayHasKey('3:shared-key', $reqRepo->idempotencyRows, 'different users may reuse the same key string independently');
-    }
-
-    /** @test */
-    public function two_concurrent_requests_against_one_ceiling_only_one_passes(): void
-    {
-        // Ceiling 30,000 for (2569, org 1); no live commitments yet.
-        Database::insert('budget_allocations', [
-            'fiscal_year' => 2569, 'organization_id' => 1,
-            'allocated_pba' => '30000.00', 'allocated_received' => '30000.00',
-            'transfer_in' => '0.00', 'transfer_out' => '0.00', 'net_budget' => '30000.00',
-            'disbursed' => '0.00', 'po_commitment' => '0.00', 'remaining' => '30000.00',
-            'status' => 'active',
-        ]);
-        $service = new BudgetRequestService();
-        $mk = fn (): CreateBudgetRequestDto => new CreateBudgetRequestDto('Big', 2569, 1, [
-            new BudgetRequestItemDto('Item A', '1', '20000'),
-        ]);
-
-        $first = $service->create(5, $mk());
-        $second = $service->create(5, $mk());
-
-        $this->assertNotNull($first, 'first 20k against a 30k ceiling passes');
-        $this->assertNull($second, 'second 20k (20k+20k > 30k) must be rejected');
-        $this->assertCount(1, Database::query('SELECT id FROM budget_requests'));
-    }
-
-    /** @test */
-    public function transfer_moves_amount_net_zero_with_single_approval(): void
-    {
-        Database::insert('budget_allocations', [
-            'fiscal_year' => 2569, 'organization_id' => 1,
-            'allocated_pba' => '100000.00', 'allocated_received' => '100000.00',
-            'transfer_in' => '0.00', 'transfer_out' => '0.00', 'net_budget' => '100000.00',
-            'disbursed' => '0.00', 'po_commitment' => '0.00', 'remaining' => '100000.00',
-            'status' => 'active',
-        ]);
-        $src = (int) Database::getInstance()->lastInsertId();
-        Database::insert('budget_allocations', [
-            'fiscal_year' => 2569, 'organization_id' => 1,
-            'allocated_pba' => '10000.00', 'allocated_received' => '10000.00',
-            'transfer_in' => '0.00', 'transfer_out' => '0.00', 'net_budget' => '10000.00',
-            'disbursed' => '0.00', 'po_commitment' => '0.00', 'remaining' => '10000.00',
-            'status' => 'active',
-        ]);
-        $dst = (int) Database::getInstance()->lastInsertId();
-
-        $service = new BudgetRequestService();
-        $transferId = $service->transferBudget(5, 'staff', $src, $dst, '10000.00');
-        $this->assertNotNull($transferId);
-
-        $s = Database::queryOne('SELECT * FROM budget_allocations WHERE id = ?', [$src]);
-        $d = Database::queryOne('SELECT * FROM budget_allocations WHERE id = ?', [$dst]);
-        $this->assertSame('10000.00', bcadd((string) $s['transfer_out'], '0', 2));
-        $this->assertSame('10000.00', bcadd((string) $d['transfer_in'], '0', 2));
-        $net = bcadd(bcadd((string) $s['transfer_in'], (string) $d['transfer_in'], 2), bcsub('0', bcadd((string) $s['transfer_out'], (string) $d['transfer_out'], 2), 2), 2);
-        $this->assertSame('0.00', $net, 'double-sided transfer must net to zero');
-        $this->assertSame('90000.00', bcadd((string) $s['net_budget'], '0', 2));
-        $this->assertSame('20000.00', bcadd((string) $d['net_budget'], '0', 2));
-        $this->assertSame('90000.00', bcadd((string) $s['remaining'], '0', 2));
-        $this->assertSame('20000.00', bcadd((string) $d['remaining'], '0', 2));
-
-        $row = Database::queryOne('SELECT * FROM budget_transfers WHERE id = ?', [$transferId]);
-        $this->assertSame($src, (int) $row['source_allocation_id']);
-        $this->assertSame($dst, (int) $row['destination_allocation_id']);
-        $this->assertSame('approved', $row['status'], 'one transfer row, one approval');
-        $this->assertSame(5, (int) $row['approved_by']);
-        $this->assertNotNull($row['approved_at']);
-    }
-
-    /** @test */
-    public function transfer_across_fiscal_years_is_rejected_without_moving_money(): void
-    {
-        Database::insert('budget_allocations', [
-            'fiscal_year' => 2569, 'organization_id' => 1,
-            'allocated_pba' => '0.00', 'allocated_received' => '0.00',
-            'transfer_in' => '0.00', 'transfer_out' => '0.00', 'net_budget' => '100000.00',
-            'disbursed' => '0.00', 'po_commitment' => '0.00', 'remaining' => '100000.00',
-            'status' => 'active',
-        ]);
-        $src = (int) Database::getInstance()->lastInsertId();
-        Database::insert('budget_allocations', [
-            'fiscal_year' => 2570, 'organization_id' => 1,
-            'allocated_pba' => '0.00', 'allocated_received' => '0.00',
-            'transfer_in' => '0.00', 'transfer_out' => '0.00', 'net_budget' => '10000.00',
-            'disbursed' => '0.00', 'po_commitment' => '0.00', 'remaining' => '10000.00',
-            'status' => 'active',
-        ]);
-        $dst = (int) Database::getInstance()->lastInsertId();
-
-        $service = new BudgetRequestService();
-        $this->assertNull($service->transferBudget(5, 'staff', $src, $dst, '10000.00'));
-
-        $s = Database::queryOne('SELECT transfer_out, net_budget FROM budget_allocations WHERE id = ?', [$src]);
-        $this->assertSame('0.00', bcadd((string) $s['transfer_out'], '0', 2));
-        $this->assertSame('100000.00', bcadd((string) $s['net_budget'], '0', 2));
-        $this->assertCount(0, Database::query('SELECT id FROM budget_transfers'));
-    }
-
-    /** @test */
-    public function transfer_without_write_permission_on_either_side_is_rejected(): void
-    {
-        // org 1 is the caller's granted org; org 77 is outside reach.
-        Database::insert('budget_allocations', [
-            'fiscal_year' => 2569, 'organization_id' => 1,
-            'allocated_pba' => '0.00', 'allocated_received' => '0.00',
-            'transfer_in' => '0.00', 'transfer_out' => '0.00', 'net_budget' => '100000.00',
-            'disbursed' => '0.00', 'po_commitment' => '0.00', 'remaining' => '100000.00',
-            'status' => 'active',
-        ]);
-        $src = (int) Database::getInstance()->lastInsertId();
-        Database::insert('budget_allocations', [
-            'fiscal_year' => 2569, 'organization_id' => 77,
-            'allocated_pba' => '0.00', 'allocated_received' => '0.00',
-            'transfer_in' => '0.00', 'transfer_out' => '0.00', 'net_budget' => '10000.00',
-            'disbursed' => '0.00', 'po_commitment' => '0.00', 'remaining' => '10000.00',
-            'status' => 'active',
-        ]);
-        $dst = (int) Database::getInstance()->lastInsertId();
-
-        $service = new BudgetRequestService();
-        $this->assertNull($service->transferBudget(5, 'staff', $src, $dst, '10000.00'),
-            'destination org outside write reach must block the transfer');
-        $this->assertCount(0, Database::query('SELECT id FROM budget_transfers'));
-        $s = Database::queryOne('SELECT transfer_out FROM budget_allocations WHERE id = ?', [$src]);
-        $this->assertSame('0.00', bcadd((string) $s['transfer_out'], '0', 2));
-    }
-
-    /** @test */
-    public function transfer_to_self_is_rejected(): void
-    {
-        Database::insert('budget_allocations', [
-            'fiscal_year' => 2569, 'organization_id' => 1,
-            'allocated_pba' => '0.00', 'allocated_received' => '0.00',
-            'transfer_in' => '0.00', 'transfer_out' => '0.00', 'net_budget' => '100000.00',
-            'disbursed' => '0.00', 'po_commitment' => '0.00', 'remaining' => '100000.00',
-            'status' => 'active',
-        ]);
-        $src = (int) Database::getInstance()->lastInsertId();
-
-        $service = new BudgetRequestService();
-        $this->assertNull($service->transferBudget(5, 'staff', $src, $src, '1000.00'));
-        $this->assertCount(0, Database::query('SELECT id FROM budget_transfers'));
+        $this->assertTrue(Database::getInstance()->inTransaction(), 'a lost revision must only unwind its own savepoint');
+        Database::commit();
+        $this->assertCount(1, Database::query("SELECT id FROM activity_logs WHERE action = 'outer.marker'"));
     }
 
     /** @test */

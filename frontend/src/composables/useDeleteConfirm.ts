@@ -1,17 +1,16 @@
-import { useConfirm } from 'primevue/useconfirm'
+import { useAppConfirm } from '@/composables/useAppConfirm'
 
 export function useDeleteConfirm() {
-  const confirm = useConfirm()
+  const confirmAction = useAppConfirm()
   return function confirmDelete(options: {
     message: string
     accept: () => void | Promise<void>
     header?: string
   }): void {
-    confirm.require({
+    confirmAction({
+      tone: 'danger',
       header: 'ยืนยันการลบ',
       acceptLabel: 'ลบ',
-      rejectLabel: 'ยกเลิก',
-      acceptClass: 'p-button-danger',
       ...options,
     })
   }

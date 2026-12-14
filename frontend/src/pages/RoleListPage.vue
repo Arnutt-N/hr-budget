@@ -4,7 +4,6 @@ import { Plus, Pencil, Trash2 } from '@lucide/vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { z } from 'zod'
-import { useConfirm } from 'primevue/useconfirm'
 import { useToast } from 'primevue/usetoast'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
@@ -19,6 +18,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
+import { useAppConfirm } from '@/composables/useAppConfirm'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
 import type { Role, Permission } from '@/types/rbac'
 import {
@@ -30,7 +30,7 @@ import {
 import { usePermissionCatalogue } from '@/queries/usePermissions'
 import { activeSeverity } from '@/lib/rbac'
 
-const confirm = useConfirm()
+const confirmAction = useAppConfirm()
 const confirmDelete = useDeleteConfirm()
 const toast = useToast()
 
@@ -154,14 +154,13 @@ const onSave = handleSubmit(async (values) => {
 
 function confirmToggle(role: Role): void {
   const turningOff = !!role.is_active
-  confirm.require({
+  confirmAction({
+    tone: turningOff ? 'danger' : 'primary',
     message: turningOff
       ? `ปิดการใช้งานบทบาท "${role.name_th}"? ผู้ใช้ที่มีบทบาทนี้จะหมดสิทธิ์ที่ผูกไว้`
       : `เปิดการใช้งานบทบาท "${role.name_th}"?`,
     header: turningOff ? 'ยืนยันปิดบทบาท' : 'ยืนยันเปิดบทบาท',
     acceptLabel: turningOff ? 'ปิดใช้งาน' : 'เปิดใช้งาน',
-    rejectLabel: 'ยกเลิก',
-    acceptClass: turningOff ? 'p-button-danger' : '',
     accept: async () => {
       try {
         await updateMutation.mutateAsync({ id: role.id, data: { is_active: !role.is_active } })

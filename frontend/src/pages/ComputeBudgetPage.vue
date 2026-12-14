@@ -2,7 +2,6 @@
 import { ref, computed } from 'vue'
 import { Eye, Save } from '@lucide/vue'
 import { useToast } from 'primevue/usetoast'
-import { useConfirm } from 'primevue/useconfirm'
 import Button from 'primevue/button'
 import Select from 'primevue/select'
 import DataTable from 'primevue/datatable'
@@ -10,6 +9,7 @@ import Column from 'primevue/column'
 import Tag from 'primevue/tag'
 import Message from 'primevue/message'
 import PageHeader from '@/components/PageHeader.vue'
+import { useAppConfirm } from '@/composables/useAppConfirm'
 import { useComputePersonnelBudget } from '@/queries/usePersonnel'
 import { useFiscalYearList } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
@@ -17,7 +17,7 @@ import { useExpenseStructure } from '@/queries/useDisbursements'
 import type { ComputeBudgetResult } from '@/types/personnel'
 
 const toast = useToast()
-const confirm = useConfirm()
+const confirmAction = useAppConfirm()
 const { data: fiscalYears } = useFiscalYearList()
 const { data: expenseStructure } = useExpenseStructure()
 const { data: organizations } = useOrganizationList()
@@ -85,13 +85,11 @@ async function runCommit(confirmEmpty = false): Promise<void> {
     })
     result.value = res
     if (res?.requires_confirmation) {
-      confirm.require({
+      confirmAction({
+        tone: 'danger',
         header: 'ยืนยันการล้างรายการงบประมาณ',
         message: res.message ?? 'การคำนวณนี้ได้ 0 รายการ และจะล้างรายการที่คำนวณไว้เดิมทั้งหมด ยืนยันดำเนินการต่อหรือไม่?',
-        icon: 'pi pi-exclamation-triangle',
         acceptLabel: 'ยืนยันล้างรายการ',
-        rejectLabel: 'ยกเลิก',
-        acceptClass: 'p-button-danger',
         accept: () => void runCommit(true),
       })
       return
@@ -109,9 +107,11 @@ async function runCommit(confirmEmpty = false): Promise<void> {
 
 /** Destructive year-wide write — always confirm before replacing computed rows. */
 function confirmCommit(): void {
-  confirm.require({
+  confirmAction({
+    tone: 'danger',
     header: 'ยืนยันการคำนวณและบันทึกงบ',
     message: 'จะคำนวณงบบุคลากรและแทนที่รายการที่คำนวณแล้ว (source=computed) ของปีงบนี้ทั้งหมด ต้องการดำเนินการต่อหรือไม่?',
+    acceptLabel: 'คำนวณและบันทึก',
     accept: () => {
       void runCommit()
     },

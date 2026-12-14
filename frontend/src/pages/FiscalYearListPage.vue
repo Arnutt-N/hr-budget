@@ -4,7 +4,6 @@ import { ref, computed } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { z } from 'zod'
-import { useConfirm } from 'primevue/useconfirm'
 import { useToast } from 'primevue/usetoast'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
@@ -18,6 +17,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
+import { useAppConfirm } from '@/composables/useAppConfirm'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
 import { formatThaiDate } from '@/lib/date'
 import type { FiscalYear } from '@/types/fiscal-year'
@@ -29,8 +29,8 @@ import {
   useSetCurrentFiscalYear,
 } from '@/queries/useFiscalYears'
 
-const confirm = useConfirm()
 const toast = useToast()
+const confirmAction = useAppConfirm()
 const confirmDelete = useDeleteConfirm()
 
 const { data: fiscalYears, isLoading, isError, error } = useFiscalYearList()
@@ -121,12 +121,10 @@ function onDelete(fy: FiscalYear): void {
 }
 
 function confirmSetCurrent(fy: FiscalYear): void {
-  confirm.require({
+  confirmAction({
+    tone: 'primary',
     message: `ตั้งปีงบประมาณ ${fy.year} เป็นปีปัจจุบัน?`,
     header: 'ยืนยันการตั้งปีปัจจุบัน',
-    icon: 'confirm-calendar',
-    acceptLabel: 'ยืนยัน',
-    rejectLabel: 'ยกเลิก',
     accept: async () => {
       try {
         await setCurrentMutation.mutateAsync(fy.id)

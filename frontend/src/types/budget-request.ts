@@ -12,6 +12,7 @@ export interface BudgetRequest {
   request_title: string
   request_status: RequestStatus
   total_amount: string | null
+  revision: number
   created_by: number
   org_id: number | null
   created_by_name?: string
@@ -51,10 +52,12 @@ export interface CreateBudgetRequest {
   request_title: string
   fiscal_year: number
   org_id?: number | null
+  idempotency_key?: string
   items: Omit<BudgetRequestItem, 'id' | 'budget_request_id' | 'amount'>[]
 }
 
 export interface UpdateBudgetRequest {
+  revision: number
   request_title?: string
   fiscal_year?: number
   org_id?: number | null

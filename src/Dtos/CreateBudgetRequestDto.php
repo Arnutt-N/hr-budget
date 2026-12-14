@@ -6,6 +6,10 @@ namespace App\Dtos;
 
 final class CreateBudgetRequestDto
 {
+    /** Same bytes as the ascii_bin column, so two keys match only when every byte does. */
+    private const IDEMPOTENCY_KEY_PATTERN = '/^[A-Za-z0-9._:-]{1,191}\z/';
+    private const IDEMPOTENCY_KEY_ERROR = 'idempotency_key ต้องยาว 1-191 ตัวอักษร และใช้ได้เฉพาะ A-Z a-z 0-9 . _ : -';
+
     /**
      * @param BudgetRequestItemDto[] $items
      */
@@ -14,6 +18,7 @@ final class CreateBudgetRequestDto
         public readonly int $fiscalYear,
         public readonly ?int $orgId,
         public readonly array $items,
+        public readonly ?string $idempotencyKey = null,
     ) {}
 
     /**
@@ -22,6 +27,10 @@ final class CreateBudgetRequestDto
     public function validate(): array
     {
         $errors = [];
+
+        if ($this->idempotencyKey !== null && preg_match(self::IDEMPOTENCY_KEY_PATTERN, $this->idempotencyKey) !== 1) {
+            $errors['idempotency_key'] = self::IDEMPOTENCY_KEY_ERROR;
+        }
 
         if ($this->requestTitle === '') {
             $errors['request_title'] = 'กรุณาระบุชื่อคำขอ';
@@ -58,6 +67,12 @@ final class CreateBudgetRequestDto
             }
         }
 
+        return self::fromArray($raw);
+    }
+
+    /** @param array<string,mixed> $raw */
+    public static function fromArray(array $raw): self
+    {
         $items = [];
         $rawItems = $raw['items'] ?? [];
         if (is_array($rawItems)) {
@@ -70,12 +85,15 @@ final class CreateBudgetRequestDto
 
         $orgIdRaw = $raw['org_id'] ?? null;
         $titleRaw = $raw['request_title'] ?? '';
+        $keyRaw = $raw['idempotency_key'] ?? null;
 
         return new self(
             requestTitle: is_scalar($titleRaw) ? trim((string) $titleRaw) : '',
             fiscalYear: is_scalar($raw['fiscal_year'] ?? null) ? (int) $raw['fiscal_year'] : 0,
             orgId: is_scalar($orgIdRaw) ? (int) $orgIdRaw : null,
             items: $items,
+            // A non-string key becomes '' so validate() rejects it like any malformed key.
+            idempotencyKey: $keyRaw === null ? null : (is_string($keyRaw) ? $keyRaw : ''),
         );
     }
 }
