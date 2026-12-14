@@ -79,7 +79,7 @@ namespace {
          );
          CREATE TABLE budget_allocations (
             id INTEGER PRIMARY KEY AUTOINCREMENT, fiscal_year INTEGER, organization_id INTEGER,
-            allocated_received TEXT DEFAULT '0.00', transfer_in TEXT DEFAULT '0.00', transfer_out TEXT DEFAULT '0.00',
+            allocated_received NUMERIC DEFAULT 0, transfer_in NUMERIC DEFAULT 0, transfer_out NUMERIC DEFAULT 0,
             status TEXT DEFAULT 'active', deleted_at TEXT
          );
          CREATE TABLE budget_request_approvals (

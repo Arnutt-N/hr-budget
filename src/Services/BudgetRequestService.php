@@ -250,14 +250,14 @@ final class BudgetRequestService
                         COALESCE(SUM(transfer_out), 0) AS tout
                  FROM budget_allocations
                  WHERE fiscal_year = ? AND organization_id = ? AND status = 'active' AND deleted_at IS NULL
-                   AND (allocated_received IS NOT NULL OR transfer_in IS NOT NULL OR transfer_out IS NOT NULL)",
+                   AND (allocated_received <> 0 OR transfer_in <> 0 OR transfer_out <> 0)",
                 [$fiscalYear, $orgId]
             );
         } catch (\Throwable $e) {
             throw self::ceilingUnavailable($e);
         }
         if ($alloc === null || (int) ($alloc['cnt'] ?? 0) === 0) {
-            return false; // no allocation configured for this (year, org): no ceiling
+            return false; // nothing received or transferred for this (year, org) yet: no ceiling
         }
         $ceiling = bcsub(bcadd((string) $alloc['rec'], (string) $alloc['tin'], 2), (string) $alloc['tout'], 2);
         if (bccomp($ceiling, '0', 2) <= 0) {

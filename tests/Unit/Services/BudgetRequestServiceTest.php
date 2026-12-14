@@ -188,8 +188,8 @@ class BudgetRequestServiceTest extends TestCase
              CREATE TABLE budget_allocations (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, fiscal_year INTEGER, organization_id INTEGER,
                 plan_id INTEGER, category_id INTEGER, item_id INTEGER, activity_id INTEGER,
-                allocated_pba TEXT DEFAULT '0.00', allocated_received TEXT DEFAULT '0.00',
-                transfer_in TEXT DEFAULT '0.00', transfer_out TEXT DEFAULT '0.00',
+                allocated_pba TEXT DEFAULT '0.00', allocated_received NUMERIC DEFAULT 0,
+                transfer_in NUMERIC DEFAULT 0, transfer_out NUMERIC DEFAULT 0,
                 net_budget TEXT DEFAULT '0.00', disbursed TEXT DEFAULT '0.00',
                 po_commitment TEXT DEFAULT '0.00', remaining TEXT DEFAULT '0.00',
                 status TEXT DEFAULT 'active', deleted_at TEXT
@@ -869,6 +869,39 @@ class BudgetRequestServiceTest extends TestCase
 
         $this->expectException(BudgetCeilingExceededException::class);
         $this->setAmount($service, $id, '40000.01');
+    }
+
+    /** @param array<string,string> $amounts */
+    private function seedAllocationRow(array $amounts): void
+    {
+        Database::insert('budget_allocations', array_merge([
+            'fiscal_year' => 2569, 'organization_id' => 1,
+            'allocated_pba' => '0.00', 'allocated_received' => '0.00',
+            'transfer_in' => '0.00', 'transfer_out' => '0.00', 'net_budget' => '0.00',
+            'disbursed' => '0.00', 'po_commitment' => '0.00', 'remaining' => '0.00',
+            'status' => 'active',
+        ], $amounts));
+    }
+
+    /** @test */
+    public function create_ignores_an_allocation_row_that_has_received_nothing_yet(): void
+    {
+        $this->seedAllocationRow(['allocated_pba' => '1000000.00']);
+
+        $this->assertNotNull((new BudgetRequestService())->create(5, new CreateBudgetRequestDto('PBA only', 2569, 1, [
+            new BudgetRequestItemDto('Item A', '1', '3751.50'),
+        ])), 'a row with no received or transferred amount is not a ceiling of 0');
+    }
+
+    /** @test */
+    public function create_is_refused_when_transfers_net_the_received_amount_to_zero(): void
+    {
+        $this->seedAllocationRow(['allocated_received' => '100.00', 'transfer_out' => '100.00']);
+
+        $this->expectException(BudgetCeilingExceededException::class);
+        (new BudgetRequestService())->create(5, new CreateBudgetRequestDto('Transferred out', 2569, 1, [
+            new BudgetRequestItemDto('Item A', '1', '0.01'),
+        ]));
     }
 
     /** @test */
