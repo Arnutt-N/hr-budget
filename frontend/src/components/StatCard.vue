@@ -29,9 +29,9 @@ const ACCENTS: Record<Accent, string> = {
   >
     <div class="flex items-start justify-between gap-3">
       <div class="min-w-0">
-        <p class="truncate text-sm text-dark-muted">{{ label }}</p>
-        <p class="mt-2 text-2xl font-bold" :class="danger ? 'text-red-400' : 'text-white'">{{ value }}</p>
-        <p v-if="sub" class="mt-1 truncate text-xs" :class="danger ? 'text-red-300' : 'text-dark-muted'">{{ sub }}</p>
+        <p class="truncate text-sm text-dark-muted" :title="label">{{ label }}</p>
+        <p class="mt-2 text-2xl font-bold" :class="danger ? 'text-red-400' : 'text-white'" :title="value">{{ value }}</p>
+        <p v-if="sub" class="mt-1 truncate text-xs" :class="danger ? 'text-red-300' : 'text-dark-muted'" :title="sub">{{ sub }}</p>
       </div>
       <span
         v-if="icon"
