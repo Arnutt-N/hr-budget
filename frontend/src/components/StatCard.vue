@@ -9,9 +9,10 @@ interface Props {
   accent?: Accent
   sub?: string
   icon?: Component
+  danger?: boolean
 }
 
-withDefaults(defineProps<Props>(), { accent: 'sky' })
+withDefaults(defineProps<Props>(), { accent: 'sky', danger: false })
 
 const ACCENTS: Record<Accent, string> = {
   sky: 'bg-sky-500/15 text-sky-400',
@@ -29,8 +30,8 @@ const ACCENTS: Record<Accent, string> = {
     <div class="flex items-start justify-between gap-3">
       <div class="min-w-0">
         <p class="truncate text-sm text-dark-muted">{{ label }}</p>
-        <p class="mt-2 text-2xl font-bold text-white">{{ value }}</p>
-        <p v-if="sub" class="mt-1 truncate text-xs text-dark-muted">{{ sub }}</p>
+        <p class="mt-2 text-2xl font-bold" :class="danger ? 'text-red-400' : 'text-white'">{{ value }}</p>
+        <p v-if="sub" class="mt-1 truncate text-xs" :class="danger ? 'text-red-300' : 'text-dark-muted'">{{ sub }}</p>
       </div>
       <span
         v-if="icon"

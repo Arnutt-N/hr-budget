@@ -80,7 +80,14 @@ const cards = computed(() => {
       icon: Banknote,
       sub: `เบิกจริง ${baht.format(s.disbursed)}`,
     },
-    { label: 'คงเหลือ', value: baht.format(s.remaining), accent: 'amber' as const, icon: Wallet },
+    {
+      label: 'คงเหลือ',
+      value: baht.format(s.remaining),
+      accent: s.remaining < 0 ? ('rose' as const) : ('amber' as const),
+      icon: Wallet,
+      danger: s.remaining < 0,
+      sub: s.remaining < 0 ? 'คงเหลือติดลบ (เกินวงเงินที่ได้รับ)' : undefined,
+    },
     { label: 'อัตราการใช้จ่าย', value: `${s.used_percent}%`, accent: 'violet' as const, icon: Percent },
     ...(nature
       ? [

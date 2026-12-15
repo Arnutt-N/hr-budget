@@ -1,0 +1,40 @@
+// @vitest-environment happy-dom
+import { describe, it, expect } from 'vitest'
+import { mount } from '@vue/test-utils'
+import StatCard from '../StatCard.vue'
+
+describe('StatCard', () => {
+  it('renders default value in white and subtitle in muted text', () => {
+    const wrapper = mount(StatCard, {
+      props: {
+        label: 'คงเหลือ',
+        value: '1,000.00',
+        sub: 'ปกติ',
+      },
+    })
+
+    const valueEl = wrapper.findAll('p')[1]
+    const subEl = wrapper.findAll('p')[2]
+    expect(valueEl.classes()).toContain('text-white')
+    expect(valueEl.classes()).not.toContain('text-red-400')
+    expect(subEl.classes()).toContain('text-dark-muted')
+  })
+
+  it('renders value and subtitle in red when danger is true', () => {
+    const wrapper = mount(StatCard, {
+      props: {
+        label: 'คงเหลือ',
+        value: '-15,818,004.94',
+        sub: 'คงเหลือติดลบ (เกินวงเงินที่ได้รับ)',
+        accent: 'rose',
+        danger: true,
+      },
+    })
+
+    const valueEl = wrapper.findAll('p')[1]
+    const subEl = wrapper.findAll('p')[2]
+    expect(valueEl.classes()).toContain('text-red-400')
+    expect(valueEl.classes()).not.toContain('text-white')
+    expect(subEl.classes()).toContain('text-red-300')
+  })
+})
