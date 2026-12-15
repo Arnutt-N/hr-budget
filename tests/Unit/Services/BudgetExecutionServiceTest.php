@@ -364,6 +364,19 @@ final class BudgetExecutionServiceTest extends TestCase
     }
 
     /** @test */
+    public function available_years_exclude_years_known_only_to_inactive_orgs(): void
+    {
+        $this->pdo->exec("INSERT INTO organizations (id, name_th, parent_id, is_active) VALUES (99, 'หน่วยยกเลิก', NULL, 0)");
+        $this->pdo->exec("INSERT INTO disbursement_sessions (id, organization_id, fiscal_year, record_month) VALUES (90, 99, 2573, 10)");
+        $this->seedSnapshotYear($this->pdo, 2572, 99);
+        $this->seedSnapshotYear($this->pdo, 2571, 1);
+
+        $years = array_map(static fn ($r) => (int) $r['fiscal_year'], $this->service()->availableYears());
+
+        $this->assertSame([2571, 2569, 2568], $years);
+    }
+
+    /** @test */
     public function export_rows_flatten_projects_into_activity_rows(): void
     {
         $rows = $this->service()->exportRows(2569, null);
