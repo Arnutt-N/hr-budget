@@ -149,4 +149,43 @@ describe('DivisionListPage', () => {
       })
     })
   })
+
+  it('swaps sort_order by division id and handles tied 0 values without negative numbers', async () => {
+    const wrapper = mount(DivisionListPage, {
+      global: {
+        stubs: {
+          PageHeader: { template: '<div><slot /></div>' },
+          DataTable: true,
+          Column: true,
+          Dialog: true,
+          Button: true,
+          InputText: true,
+          Select: true,
+          Checkbox: true,
+          Tag: true,
+          RowActions: true,
+          FormField: true,
+          QueryErrorState: true,
+          ListEmptyState: true,
+        },
+      },
+    })
+
+    const vm = wrapper.vm as unknown as { moveOrder: (id: number, dir: -1 | 1) => Promise<void> }
+    await vm.moveOrder(11, -1)
+
+    expect(mockMutateUpdate).toHaveBeenCalledTimes(2)
+    expect(mockMutateUpdate).toHaveBeenCalledWith({ id: 11, data: { sort_order: 1 } })
+    expect(mockMutateUpdate).toHaveBeenCalledWith({ id: 10, data: { sort_order: 2 } })
+
+    vi.clearAllMocks()
+    sampleDivisions[0].sort_order = 0
+    sampleDivisions[1].sort_order = 0
+    await vm.moveOrder(11, -1)
+
+    expect(mockMutateUpdate).toHaveBeenCalledTimes(1)
+    expect(mockMutateUpdate).toHaveBeenCalledWith({ id: 10, data: { sort_order: 1 } })
+    sampleDivisions[0].sort_order = 1
+    sampleDivisions[1].sort_order = 2
+  })
 })

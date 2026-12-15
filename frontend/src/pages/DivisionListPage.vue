@@ -126,26 +126,55 @@ function onDelete(division: Division): void {
   })
 }
 
-async function moveOrder(index: number, direction: -1 | 1): Promise<void> {
+async function moveOrder(divisionId: number, direction: -1 | 1): Promise<void> {
   const list = divisions.value ?? []
+  const index = list.findIndex((d) => d.id === divisionId)
   const current = list[index]
   const target = list[index + direction]
-  if (!current || !target) return
+  if (index < 0 || !current || !target) return
 
   const currentOrder = current.sort_order ?? index + 1
   const targetOrder = target.sort_order ?? index + direction + 1
-  const nextCurrentOrder = currentOrder === targetOrder ? targetOrder + direction : targetOrder
-  const nextTargetOrder = currentOrder === targetOrder ? currentOrder : currentOrder
+  const updates: Array<{ id: number; sort_order: number }> = []
+
+  if (currentOrder !== targetOrder) {
+    updates.push(
+      { id: current.id, sort_order: targetOrder },
+      { id: target.id, sort_order: currentOrder },
+    )
+  } else if (direction === -1) {
+    if (currentOrder > 0) {
+      updates.push({ id: current.id, sort_order: currentOrder - 1 })
+    } else {
+      updates.push({ id: target.id, sort_order: 1 })
+    }
+  } else {
+    updates.push({ id: current.id, sort_order: currentOrder + 1 })
+  }
 
   try {
-    await Promise.all([
-      updateMutation.mutateAsync({ id: current.id, data: { sort_order: nextCurrentOrder } }),
-      updateMutation.mutateAsync({ id: target.id, data: { sort_order: nextTargetOrder } }),
-    ])
+    await Promise.all(
+      updates.map((u) => updateMutation.mutateAsync({ id: u.id, data: { sort_order: u.sort_order } })),
+    )
     notify.success('จัดลำดับกอง/สำนักสำเร็จ')
   } catch (e: unknown) {
     notify.error('จัดลำดับไม่สำเร็จ', e)
   }
+}
+
+const activeSortField = ref<string | null>(null)
+const activeSortDir = ref<number | null>(null)
+const isCustomSorted = computed(
+  () => activeSortField.value !== null && !(activeSortField.value === 'sort_order' && activeSortDir.value === 1),
+)
+
+function onTableSort(event: { sortField?: string | ((item: unknown) => string); sortOrder?: number | null }): void {
+  activeSortField.value = typeof event.sortField === 'string' ? event.sortField : null
+  activeSortDir.value = event.sortOrder ?? null
+}
+
+function divisionIndex(id: number): number {
+  return (divisions.value ?? []).findIndex((d) => d.id === id)
 }
 </script>
 
@@ -165,13 +194,14 @@ async function moveOrder(index: number, direction: -1 | 1): Promise<void> {
       :rows="25"
       data-key="id"
       class="overflow-hidden rounded-lg border border-dark-border shadow"
+      @sort="onTableSort"
     >
       <template #empty>
         <ListEmptyState message="ยังไม่มีข้อมูลกอง/สำนัก" />
       </template>
 
       <Column field="sort_order" header="ลำดับ" sortable class="w-28 text-center">
-        <template #body="{ data, index }">
+        <template #body="{ data }">
           <div class="inline-flex items-center gap-1">
             <span class="w-6 text-center font-mono text-sm">{{ data.sort_order ?? 0 }}</span>
             <Button
@@ -179,8 +209,8 @@ async function moveOrder(index: number, direction: -1 | 1): Promise<void> {
               rounded
               size="small"
               aria-label="เลื่อนขึ้น"
-              :disabled="index === 0 || saving"
-              @click="moveOrder(index, -1)"
+              :disabled="isCustomSorted || divisionIndex(data.id) <= 0 || saving"
+              @click="moveOrder(data.id, -1)"
             >
               <template #icon><ArrowUp aria-hidden="true" class="h-3.5 w-3.5" /></template>
             </Button>
@@ -189,8 +219,8 @@ async function moveOrder(index: number, direction: -1 | 1): Promise<void> {
               rounded
               size="small"
               aria-label="เลื่อนลง"
-              :disabled="index >= (divisions?.length ?? 0) - 1 || saving"
-              @click="moveOrder(index, 1)"
+              :disabled="isCustomSorted || divisionIndex(data.id) < 0 || divisionIndex(data.id) >= (divisions?.length ?? 0) - 1 || saving"
+              @click="moveOrder(data.id, 1)"
             >
               <template #icon><ArrowDown aria-hidden="true" class="h-3.5 w-3.5" /></template>
             </Button>
