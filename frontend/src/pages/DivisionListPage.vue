@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Plus } from '@lucide/vue'
+import { ArrowDown, ArrowUp, Plus } from '@lucide/vue'
 import { ref, computed } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
@@ -54,6 +54,7 @@ const schema = toTypedSchema(
     name_th: z.string({ required_error: 'กรุณาระบุชื่อกอง/สำนัก' }).min(1, 'กรุณาระบุชื่อกอง/สำนัก').max(255, 'ชื่อต้องไม่เกิน 255 ตัวอักษร'),
     short_name: z.string().optional(),
     type: z.string().optional(),
+    sort_order: z.coerce.number().int('ลำดับต้องเป็นจำนวนเต็ม').min(0, 'ลำดับต้องไม่น้อยกว่า 0').default(0),
     is_active: z.boolean().optional(),
   }),
 )
@@ -63,11 +64,21 @@ const [code] = defineField('code')
 const [nameTh] = defineField('name_th')
 const [shortName] = defineField('short_name')
 const [type] = defineField('type')
+const [sortOrder] = defineField('sort_order')
 const [isActive] = defineField('is_active')
 
 function openCreate(): void {
   editingId.value = null
-  resetForm({ values: { code: '', name_th: '', short_name: '', type: 'central', is_active: true } })
+  resetForm({
+    values: {
+      code: '',
+      name_th: '',
+      short_name: '',
+      type: 'central',
+      sort_order: (divisions.value?.length ?? 0) + 1,
+      is_active: true,
+    },
+  })
   showDialog.value = true
 }
 
@@ -79,6 +90,7 @@ function openEdit(division: Division): void {
       name_th: division.name_th,
       short_name: division.short_name ?? '',
       type: division.type ?? 'central',
+      sort_order: division.sort_order ?? 0,
       is_active: !!division.is_active,
     },
   })
@@ -113,6 +125,57 @@ function onDelete(division: Division): void {
     },
   })
 }
+
+async function moveOrder(divisionId: number, direction: -1 | 1): Promise<void> {
+  const list = divisions.value ?? []
+  const index = list.findIndex((d) => d.id === divisionId)
+  const current = list[index]
+  const target = list[index + direction]
+  if (index < 0 || !current || !target) return
+
+  const currentOrder = current.sort_order ?? index + 1
+  const targetOrder = target.sort_order ?? index + direction + 1
+  const updates: Array<{ id: number; sort_order: number }> = []
+
+  if (currentOrder !== targetOrder) {
+    updates.push(
+      { id: current.id, sort_order: targetOrder },
+      { id: target.id, sort_order: currentOrder },
+    )
+  } else if (direction === -1) {
+    if (currentOrder > 0) {
+      updates.push({ id: current.id, sort_order: currentOrder - 1 })
+    } else {
+      updates.push({ id: target.id, sort_order: 1 })
+    }
+  } else {
+    updates.push({ id: current.id, sort_order: currentOrder + 1 })
+  }
+
+  try {
+    await Promise.all(
+      updates.map((u) => updateMutation.mutateAsync({ id: u.id, data: { sort_order: u.sort_order } })),
+    )
+    notify.success('จัดลำดับกอง/สำนักสำเร็จ')
+  } catch (e: unknown) {
+    notify.error('จัดลำดับไม่สำเร็จ', e)
+  }
+}
+
+const activeSortField = ref<string | null>(null)
+const activeSortDir = ref<number | null>(null)
+const isCustomSorted = computed(
+  () => activeSortField.value !== null && !(activeSortField.value === 'sort_order' && activeSortDir.value === 1),
+)
+
+function onTableSort(event: { sortField?: string | ((item: unknown) => string); sortOrder?: number | null }): void {
+  activeSortField.value = typeof event.sortField === 'string' ? event.sortField : null
+  activeSortDir.value = event.sortOrder ?? null
+}
+
+function divisionIndex(id: number): number {
+  return (divisions.value ?? []).findIndex((d) => d.id === id)
+}
 </script>
 
 <template>
@@ -128,13 +191,42 @@ function onDelete(division: Division): void {
       :value="divisions ?? []"
       :loading="isLoading"
       paginator
-      :rows="10"
+      :rows="25"
       data-key="id"
       class="overflow-hidden rounded-lg border border-dark-border shadow"
+      @sort="onTableSort"
     >
       <template #empty>
         <ListEmptyState message="ยังไม่มีข้อมูลกอง/สำนัก" />
       </template>
+
+      <Column field="sort_order" header="ลำดับ" sortable class="w-28 text-center">
+        <template #body="{ data }">
+          <div class="inline-flex items-center gap-1">
+            <span class="w-6 text-center font-mono text-sm">{{ data.sort_order ?? 0 }}</span>
+            <Button
+              text
+              rounded
+              size="small"
+              aria-label="เลื่อนขึ้น"
+              :disabled="isCustomSorted || divisionIndex(data.id) <= 0 || saving"
+              @click="moveOrder(data.id, -1)"
+            >
+              <template #icon><ArrowUp aria-hidden="true" class="h-3.5 w-3.5" /></template>
+            </Button>
+            <Button
+              text
+              rounded
+              size="small"
+              aria-label="เลื่อนลง"
+              :disabled="isCustomSorted || divisionIndex(data.id) < 0 || divisionIndex(data.id) >= (divisions?.length ?? 0) - 1 || saving"
+              @click="moveOrder(data.id, 1)"
+            >
+              <template #icon><ArrowDown aria-hidden="true" class="h-3.5 w-3.5" /></template>
+            </Button>
+          </div>
+        </template>
+      </Column>
 
       <Column field="code" header="รหัส" sortable>
         <template #body="{ data }">
@@ -201,6 +293,20 @@ function onDelete(division: Division): void {
             option-value="value"
             placeholder="-- เลือก --"
             fluid
+          />
+        </FormField>
+
+        <FormField id="div-sort-order" label="ลำดับการแสดงผล" :error="errors.sort_order">
+          <InputText
+            id="div-sort-order"
+            :model-value="String(sortOrder ?? 0)"
+            type="number"
+            min="0"
+            step="1"
+            :invalid="!!errors.sort_order"
+            :aria-describedby="errors.sort_order ? 'div-sort-order-error' : undefined"
+            fluid
+            @update:model-value="sortOrder = Number($event)"
           />
         </FormField>
 

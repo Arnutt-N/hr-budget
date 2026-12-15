@@ -88,15 +88,17 @@ final class FiscalCodeReportService
     {
         return Database::query(
             "SELECT SUBSTR(child.fiscal_code, 1, 5) AS agency_code,
-                    d.name_th AS name_th,
+                    COALESCE(d.name_th, o.name_th) AS name_th,
                     COUNT(*) AS count
                FROM budget_categories child
                LEFT JOIN divisions d
                  ON d.code = SUBSTR(child.fiscal_code, 1, 5) AND d.is_active = 1
+               LEFT JOIN organizations o
+                 ON o.code = 'MOJ-OPS' AND SUBSTR(child.fiscal_code, 1, 5) = '16002'
               WHERE LENGTH(child.fiscal_code) = 20
                 AND child.expense_cat_code IS NOT NULL
                 AND child.is_active = 1
-              GROUP BY SUBSTR(child.fiscal_code, 1, 5), d.name_th
+              GROUP BY SUBSTR(child.fiscal_code, 1, 5), COALESCE(d.name_th, o.name_th)
               ORDER BY agency_code"
         );
     }

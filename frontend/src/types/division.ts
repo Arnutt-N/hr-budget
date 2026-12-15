@@ -20,6 +20,7 @@ export interface CreateDivision {
   type?: string
   parent_id?: number | null
   is_active?: boolean
+  sort_order?: number
 }
 
 export interface UpdateDivision {
@@ -30,4 +31,5 @@ export interface UpdateDivision {
   type?: string
   parent_id?: number | null
   is_active?: boolean
+  sort_order?: number
 }
