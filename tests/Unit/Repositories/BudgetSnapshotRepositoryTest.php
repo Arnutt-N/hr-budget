@@ -24,6 +24,10 @@ final class BudgetSnapshotRepositoryTest extends TestCase
         $this->pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
         Database::setInstance($this->pdo);
         $this->pdo->exec(
+            "CREATE TABLE organizations (id INTEGER PRIMARY KEY, is_active INTEGER DEFAULT 1);
+             INSERT INTO organizations (id) VALUES (1), (2), (3), (10);"
+        );
+        $this->pdo->exec(
             "CREATE TABLE budget_monthly_snapshots (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 allocation_id INTEGER,

@@ -12,6 +12,7 @@ import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import Checkbox from 'primevue/checkbox'
 import Tag from 'primevue/tag'
+import ToggleSwitch from 'primevue/toggleswitch'
 import PageHeader from '@/components/PageHeader.vue'
 import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
@@ -31,7 +32,7 @@ const notify = useNotify()
 const confirmDelete = useDeleteConfirm()
 
 const page = ref(1)
-const perPage = 10
+const perPage = 25
 const { data: organizationPage, isLoading, isError, error } = useOrganizationPage(page, perPage)
 const organizations = computed(() => organizationPage.value?.rows ?? [])
 const totalOrganizations = computed(() => organizationPage.value?.total ?? 0)
@@ -56,6 +57,7 @@ const orgTypeOptions = Object.entries(ORG_TYPE_LABELS).map(([value, label]) => (
 
 const showDialog = ref(false)
 const editingId = ref<number | null>(null)
+const togglingId = ref<number | null>(null)
 const dialogTitle = computed(() => (editingId.value ? 'แก้ไขหน่วยงาน' : 'เพิ่มหน่วยงาน'))
 const saving = computed(() => createMutation.isPending.value || updateMutation.isPending.value)
 
@@ -125,6 +127,18 @@ function onDelete(org: Organization): void {
     },
   })
 }
+
+async function toggleActive(org: Organization, nextActive: boolean): Promise<void> {
+  togglingId.value = org.id
+  try {
+    await updateMutation.mutateAsync({ id: org.id, data: { is_active: nextActive } })
+    notify.success(nextActive ? 'เปิดใช้งานหน่วยงานแล้ว' : 'ปิดใช้งานหน่วยงานแล้ว')
+  } catch (e: unknown) {
+    notify.error('เปลี่ยนสถานะไม่สำเร็จ', e)
+  } finally {
+    togglingId.value = null
+  }
+}
 </script>
 
 <template>
@@ -170,7 +184,15 @@ function onDelete(org: Organization): void {
       </Column>
       <Column header="สถานะ">
         <template #body="{ data }">
-          <Tag :value="data.is_active ? 'ใช้งาน' : 'ไม่ใช้งาน'" :severity="data.is_active ? 'success' : 'secondary'" />
+          <div class="inline-flex items-center gap-2">
+            <ToggleSwitch
+              :model-value="!!data.is_active"
+              :disabled="togglingId === data.id"
+              :aria-label="`สลับสถานะ ${data.name_th}`"
+              @update:model-value="(val: boolean) => toggleActive(data, val)"
+            />
+            <Tag :value="data.is_active ? 'ใช้งาน' : 'ไม่ใช้งาน'" :severity="data.is_active ? 'success' : 'secondary'" />
+          </div>
         </template>
       </Column>
       <Column header="จัดการ" class="text-right">

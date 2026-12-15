@@ -48,7 +48,12 @@ export function useCreateOrganization() {
       requireOk(res, 'ไม่สามารถสร้างหน่วยงานได้')
       return res.data
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: QUERY_KEY }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: QUERY_KEY })
+      void qc.invalidateQueries({ queryKey: ['dashboard'] })
+      void qc.invalidateQueries({ queryKey: ['budget-execution'] })
+      void qc.invalidateQueries({ queryKey: ['analytics'] })
+    },
   })
 }
 
@@ -60,7 +65,12 @@ export function useUpdateOrganization() {
       requireOk(res, 'ไม่สามารถแก้ไขหน่วยงานได้')
       return res.data
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: QUERY_KEY }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: QUERY_KEY })
+      void qc.invalidateQueries({ queryKey: ['dashboard'] })
+      void qc.invalidateQueries({ queryKey: ['budget-execution'] })
+      void qc.invalidateQueries({ queryKey: ['analytics'] })
+    },
   })
 }
 
@@ -71,6 +81,11 @@ export function useDeleteOrganization() {
       const res = await deleteOrganization(id)
       requireOk(res, 'ไม่สามารถลบหน่วยงานได้')
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: QUERY_KEY }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: QUERY_KEY })
+      void qc.invalidateQueries({ queryKey: ['dashboard'] })
+      void qc.invalidateQueries({ queryKey: ['budget-execution'] })
+      void qc.invalidateQueries({ queryKey: ['analytics'] })
+    },
   })
 }

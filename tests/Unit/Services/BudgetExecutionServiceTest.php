@@ -26,7 +26,7 @@ final class BudgetExecutionServiceTest extends TestCase
         Database::setInstance($this->pdo);
 
         $this->createBudgetMonthlySnapshotsTable($this->pdo);
-        $this->pdo->exec("CREATE TABLE organizations (id INTEGER PRIMARY KEY, name_th TEXT, parent_id INTEGER)");
+        $this->pdo->exec("CREATE TABLE organizations (id INTEGER PRIMARY KEY, name_th TEXT, parent_id INTEGER, is_active INTEGER DEFAULT 1)");
         $this->pdo->exec("CREATE TABLE projects (id INTEGER PRIMARY KEY, name_th TEXT)");
         $this->pdo->exec("CREATE TABLE activities (id INTEGER PRIMARY KEY, project_id INTEGER, name_th TEXT)");
         $this->pdo->exec("CREATE TABLE disbursement_sessions (
@@ -714,5 +714,32 @@ final class BudgetExecutionServiceTest extends TestCase
         $this->assertSame('tracking', $trackingReport['data_source']);
         $this->assertSame('activity', $trackingReport['grain']);
         $this->assertSame(3800.0, $trackingReport['stats']['allocated']);
+    }
+
+    /** @test */
+    public function inactive_organization_is_excluded_from_snapshot_and_tracking_reports(): void
+    {
+        $this->seedSnapshot($this->pdo, [
+            'organization_id' => 1, 'fiscal_year' => 2570, 'snapshot_scope' => 'org_total',
+            'snapshot_date' => '2027-09-30', 'fiscal_month' => 9,
+            'allocated_received' => 1000, 'disbursed' => 400,
+        ]);
+        $this->seedSnapshot($this->pdo, [
+            'organization_id' => 2, 'fiscal_year' => 2570, 'snapshot_scope' => 'org_total',
+            'snapshot_date' => '2027-09-30', 'fiscal_month' => 9,
+            'allocated_received' => 2000, 'disbursed' => 800,
+        ]);
+
+        $this->pdo->exec("UPDATE organizations SET is_active = 0 WHERE id = 2");
+
+        $snapshotReport = $this->service()->report(2570, null);
+        $this->assertSame(1000.0, $snapshotReport['stats']['allocated']);
+        $this->assertCount(1, $snapshotReport['projects']);
+        $this->assertSame(['กองการเจ้าหน้าที่'], $snapshotReport['org_chart']['labels']);
+
+        $trackingReport = $this->service()->report(2569, null);
+        $this->assertSame(3000.0, $trackingReport['stats']['allocated']);
+        $this->assertCount(1, $trackingReport['projects']);
+        $this->assertSame(['กองการเจ้าหน้าที่'], $trackingReport['org_chart']['labels']);
     }
 }
