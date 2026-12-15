@@ -436,4 +436,15 @@ final class AccessScopeResolver
 
         return [' AND ' . $filter['sql'], $filter['params']];
     }
+
+    /**
+     * $orgColumn is an internal literal column, never user input. The NULL
+     * variant keeps unassigned tracking rows, which are legitimate data.
+     */
+    public static function activeOrgSql(string $orgColumn = 'organization_id', bool $includeNullOrg = false): string
+    {
+        $exists = "EXISTS (SELECT 1 FROM organizations _ao WHERE _ao.id = {$orgColumn} AND _ao.is_active = 1)";
+
+        return $includeNullOrg ? " AND ({$orgColumn} IS NULL OR {$exists})" : " AND {$exists}";
+    }
 }

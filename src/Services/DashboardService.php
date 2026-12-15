@@ -62,7 +62,7 @@ final class DashboardService
                 COALESCE(SUM(pending), 0)   AS pending,
                 COALESCE(SUM(po), 0)        AS po
              FROM budget_trackings
-             WHERE fiscal_year = ?{$scopeSql}",
+             WHERE fiscal_year = ?{$scopeSql}" . AccessScopeResolver::activeOrgSql('organization_id', true),
             $params
         ) ?? [];
 
@@ -139,7 +139,7 @@ final class DashboardService
         $rows = Database::query(
             "SELECT record_month AS month, SUM(disbursed) AS total, COUNT(*) AS row_count
              FROM budget_trackings
-             WHERE fiscal_year = ?{$scopeSql}
+             WHERE fiscal_year = ?{$scopeSql}" . AccessScopeResolver::activeOrgSql('organization_id', true) . "
              GROUP BY record_month",
             array_merge([$fiscalYear], $scopeParams)
         );

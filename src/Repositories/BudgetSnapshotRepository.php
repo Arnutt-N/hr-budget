@@ -99,7 +99,7 @@ class BudgetSnapshotRepository
 
     private function activeOrgSql(string $orgColumn = 'organization_id'): string
     {
-        return " AND EXISTS (SELECT 1 FROM organizations _ao WHERE _ao.id = {$orgColumn} AND _ao.is_active = 1)";
+        return AccessScopeResolver::activeOrgSql($orgColumn);
     }
 
     public function latestDate(
@@ -131,7 +131,7 @@ class BudgetSnapshotRepository
         [$scopeSql, $scopeParams] = AccessScopeResolver::appendFilter($orgIds);
         $rows = Database::query(
             "SELECT DISTINCT fiscal_year FROM budget_monthly_snapshots
-             WHERE snapshot_scope = ?" . $this->readableGrainSql($scope) . "{$scopeSql}
+             WHERE snapshot_scope = ?" . $this->readableGrainSql($scope) . $this->activeOrgSql() . "{$scopeSql}
              ORDER BY fiscal_year DESC",
             array_merge([$scope], $scopeParams)
         );
@@ -145,7 +145,7 @@ class BudgetSnapshotRepository
         [$scopeSql, $scopeParams] = AccessScopeResolver::appendFilter($orgIds);
         $rows = Database::query(
             "SELECT DISTINCT snapshot_date FROM budget_monthly_snapshots
-             WHERE fiscal_year = ? AND snapshot_scope = ?" . $this->readableGrainSql($scope) . "{$scopeSql}
+             WHERE fiscal_year = ? AND snapshot_scope = ?" . $this->readableGrainSql($scope) . $this->activeOrgSql() . "{$scopeSql}
              ORDER BY snapshot_date",
             array_merge([$fiscalYear, $scope], $scopeParams)
         );
