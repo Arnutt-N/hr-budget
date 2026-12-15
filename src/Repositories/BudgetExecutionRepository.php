@@ -56,7 +56,7 @@ final class BudgetExecutionRepository
             . self::FROM_JOINED
             . " INNER JOIN activities a ON dr.activity_id = a.id
                 LEFT JOIN projects p ON a.project_id = p.id
-                INNER JOIN organizations o ON ds.organization_id = o.id
+                INNER JOIN organizations o ON ds.organization_id = o.id AND o.is_active = 1
                 WHERE ds.fiscal_year = ?";
 
         $params = [$fiscalYear];
@@ -82,7 +82,7 @@ final class BudgetExecutionRepository
     {
         $sql = "SELECT MAX(o.name_th) AS name, COALESCE(SUM(bt.allocated), 0) AS allocated"
             . self::FROM_JOINED
-            . " INNER JOIN organizations o ON ds.organization_id = o.id
+            . " INNER JOIN organizations o ON ds.organization_id = o.id AND o.is_active = 1
                 WHERE ds.fiscal_year = ?";
 
         $params = [$fiscalYear];

@@ -27,7 +27,7 @@ final class PlanVsActualServiceTest extends TestCase
         Database::setInstance($this->pdo);
 
         $this->createBudgetMonthlySnapshotsTable($this->pdo);
-        $this->pdo->exec("CREATE TABLE organizations (id INTEGER PRIMARY KEY, name_th TEXT, parent_id INTEGER)");
+        $this->pdo->exec("CREATE TABLE organizations (id INTEGER PRIMARY KEY, name_th TEXT, parent_id INTEGER, is_active INTEGER DEFAULT 1)");
         $this->pdo->exec("CREATE TABLE plans (id INTEGER PRIMARY KEY, name_th TEXT, activity_code TEXT)");
         $this->pdo->exec("CREATE TABLE projects (id INTEGER PRIMARY KEY, name_th TEXT, fiscal_code TEXT)");
         $this->pdo->exec("CREATE TABLE activities (id INTEGER PRIMARY KEY, name_th TEXT)");

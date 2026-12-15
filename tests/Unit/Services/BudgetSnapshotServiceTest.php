@@ -39,7 +39,7 @@ final class BudgetSnapshotServiceTest extends TestCase
             )"
         );
         // Import validation checks the org exists before the FK would fire.
-        $this->pdo->exec('CREATE TABLE organizations (id INTEGER PRIMARY KEY)');
+        $this->pdo->exec('CREATE TABLE organizations (id INTEGER PRIMARY KEY, is_active INTEGER DEFAULT 1)');
         $this->pdo->exec('INSERT INTO organizations (id) VALUES (1), (2)');
         // PR-03 batch manifest (migration 114 shape).
         $this->pdo->exec(
@@ -485,5 +485,31 @@ final class BudgetSnapshotServiceTest extends TestCase
         $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM budget_monthly_snapshots WHERE organization_id = 1')->fetchColumn());
         $kept = (float) $this->pdo->query('SELECT disbursed FROM budget_monthly_snapshots WHERE organization_id = 2')->fetchColumn();
         $this->assertSame(999.0, $kept);
+    }
+
+    /** @test */
+    public function inactive_organization_is_excluded_from_summary_and_monthly_series(): void
+    {
+        Database::insert('budget_monthly_snapshots', [
+            'organization_id' => 1, 'fiscal_year' => 2568, 'snapshot_scope' => 'org_total',
+            'snapshot_date' => '2025-09-30', 'fiscal_month' => 9,
+            'allocated_received' => 1000, 'disbursed' => 400, 'remaining' => 600,
+            'grain_key' => '2568|org_total|1|2025-09-30',
+        ]);
+        Database::insert('budget_monthly_snapshots', [
+            'organization_id' => 2, 'fiscal_year' => 2568, 'snapshot_scope' => 'org_total',
+            'snapshot_date' => '2025-09-30', 'fiscal_month' => 9,
+            'allocated_received' => 2000, 'disbursed' => 800, 'remaining' => 1200,
+            'grain_key' => '2568|org_total|2|2025-09-30',
+        ]);
+
+        $this->pdo->exec('UPDATE organizations SET is_active = 0 WHERE id = 2');
+
+        $summary = $this->service()->summary(2568, null);
+        $this->assertSame(1000.0, $summary['allocated']);
+        $this->assertSame(400.0, $summary['disbursed']);
+
+        $series = $this->service()->monthlySeries(2568, null);
+        $this->assertSame(400.0, $series['cumulative'][11]);
     }
 }

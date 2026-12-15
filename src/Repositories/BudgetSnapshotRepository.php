@@ -72,7 +72,7 @@ class BudgetSnapshotRepository
 
         $found = Database::queryOne(
             "SELECT 1 AS found FROM budget_monthly_snapshots
-             WHERE fiscal_year = ? AND snapshot_scope = ?" . $this->readableGrainSql($scope) . "{$scopeSql}
+             WHERE fiscal_year = ? AND snapshot_scope = ?" . $this->readableGrainSql($scope) . $this->activeOrgSql() . "{$scopeSql}
              LIMIT 1",
             array_merge([$fiscalYear, $scope], $scopeParams)
         ) !== null;
@@ -97,6 +97,11 @@ class BudgetSnapshotRepository
             . ' AND expense_type_id IS NULL AND expense_item_id IS NULL AND allocation_id IS NULL';
     }
 
+    private function activeOrgSql(string $orgColumn = 'organization_id'): string
+    {
+        return " AND EXISTS (SELECT 1 FROM organizations _ao WHERE _ao.id = {$orgColumn} AND _ao.is_active = 1)";
+    }
+
     public function latestDate(
         int $fiscalYear,
         ?array $orgIds,
@@ -107,7 +112,7 @@ class BudgetSnapshotRepository
         $row = Database::queryOne(
             "SELECT MAX(snapshot_date) AS as_of_date FROM budget_monthly_snapshots
              WHERE fiscal_year = ? AND snapshot_scope = ?" . $this->readableGrainSql($scope)
-               . " AND (? IS NULL OR snapshot_date <= ?){$scopeSql}",
+               . $this->activeOrgSql() . " AND (? IS NULL OR snapshot_date <= ?){$scopeSql}",
             array_merge([$fiscalYear, $scope, $asOfDate, $asOfDate], $scopeParams)
         );
         $date = $row['as_of_date'] ?? null;
@@ -193,12 +198,12 @@ class BudgetSnapshotRepository
              INNER JOIN (
                  SELECT organization_id, MAX(snapshot_date) AS max_date
                  FROM budget_monthly_snapshots
-                 WHERE {$bounded}{$scopeSql}{$dimensionlessSql}
+                 WHERE {$bounded}{$scopeSql}{$dimensionlessSql}" . $this->activeOrgSql() . "
                  GROUP BY organization_id
              ) latest
                ON latest.organization_id = s.organization_id
               AND latest.max_date = s.snapshot_date
-             WHERE s.{$bounded}{$outerScopeSql}{$outerDimensionlessSql}",
+             WHERE s.{$bounded}{$outerScopeSql}{$outerDimensionlessSql}" . $this->activeOrgSql('s.organization_id'),
             $params
         ) ?? [];
 
@@ -240,7 +245,7 @@ class BudgetSnapshotRepository
                AND organization_id IS NOT NULL
                AND plan_id IS NULL AND project_id IS NULL AND activity_id IS NULL
                AND expense_type_id IS NULL AND expense_item_id IS NULL
-               AND (? IS NULL OR snapshot_date <= ?){$scopeSql}",
+               AND (? IS NULL OR snapshot_date <= ?)" . $this->activeOrgSql() . "{$scopeSql}",
             array_merge([$fiscalYear, $asOfDate, $asOfDate], $scopeParams)
         );
 
@@ -323,7 +328,7 @@ class BudgetSnapshotRepository
             . $this->amountSelect()
             . " FROM budget_monthly_snapshots
               WHERE fiscal_year = ? AND snapshot_scope = 'activity_item'
-                AND (? IS NULL OR snapshot_date <= ?)";
+                AND (? IS NULL OR snapshot_date <= ?)" . $this->activeOrgSql();
         $params = [$fiscalYear, $asOfDate, $asOfDate];
         if ($orgId !== null) {
             $sql .= " AND organization_id = ?";
@@ -359,7 +364,7 @@ class BudgetSnapshotRepository
                 AND organization_id IS NOT NULL
                 AND plan_id IS NULL AND project_id IS NULL AND activity_id IS NULL
                 AND expense_type_id IS NULL AND expense_item_id IS NULL AND allocation_id IS NULL
-                AND (? IS NULL OR snapshot_date <= ?)";
+                AND (? IS NULL OR snapshot_date <= ?)" . $this->activeOrgSql();
         $params = [$fiscalYear, $asOfDate, $asOfDate];
         if ($orgId !== null) {
             $sql .= " AND organization_id = ?";

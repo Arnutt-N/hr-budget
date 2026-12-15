@@ -28,6 +28,7 @@ class AnalyticsServiceTest extends RbacSqliteTestCase
         $this->service = new AnalyticsService();
 
         $this->createBudgetMonthlySnapshotsTable($this->pdo);
+        $this->pdo->exec("INSERT OR IGNORE INTO organizations (id, is_active) VALUES (1, 1), (2, 1), (10, 1)");
 
         $this->pdo->exec(
             "CREATE TABLE budget_trackings (
