@@ -90,7 +90,7 @@
 }
 
 /* Inverted high-contrast tooltip for dark mode (Material 3 inverseSurface / shadcn pattern) */
-.p-tooltip {
+.p-tooltip.p-component {
   max-width: 24rem;
 }
 .p-tooltip .p-tooltip-text {
