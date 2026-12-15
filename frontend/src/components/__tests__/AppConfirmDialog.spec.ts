@@ -33,18 +33,18 @@ afterEach(() => {
 })
 
 describe('AppConfirmDialog', () => {
-  test('a confirm without a group shows the warning icon', async () => {
+  test('a confirm without a group shows the red warning icon', async () => {
     const dialog = await open({})
 
-    expect(dialog.querySelector('svg.text-amber-400')).not.toBeNull()
-    expect(dialog.querySelector('svg.text-primary-400')).toBeNull()
+    expect(dialog.querySelector('svg.text-red-400')).not.toBeNull()
+    expect(dialog.querySelector('svg.text-sky-400')).toBeNull()
   })
 
-  test('a primary-group confirm shows the info icon', async () => {
+  test('a primary-group confirm shows the sky info icon', async () => {
     const dialog = await open({ group: PRIMARY_CONFIRM_GROUP })
 
-    expect(dialog.querySelector('svg.text-primary-400')).not.toBeNull()
-    expect(dialog.querySelector('svg.text-amber-400')).toBeNull()
+    expect(dialog.querySelector('svg.text-sky-400')).not.toBeNull()
+    expect(dialog.querySelector('svg.text-red-400')).toBeNull()
   })
 
   test('every confirm box has the same fixed width', async () => {
@@ -56,5 +56,27 @@ describe('AppConfirmDialog', () => {
 
     const primary = await open({ group: PRIMARY_CONFIRM_GROUP })
     expect(primary.style.width).toBe('28rem')
+  })
+
+  test('renders custom labels and triggers accept/reject callbacks', async () => {
+    let accepted = false
+    const dialog = await open({
+      acceptLabel: 'ลบเลย',
+      rejectLabel: 'ไม่ลบ',
+      accept: () => {
+        accepted = true
+      },
+    } as { group?: string })
+
+    const buttons = Array.from(dialog.querySelectorAll('button'))
+    expect(buttons.map((b) => b.textContent?.trim())).toEqual(['ไม่ลบ', 'ลบเลย'])
+
+    const labelledBy = dialog.getAttribute('aria-labelledby')
+    expect(labelledBy).toBeTruthy()
+    expect(document.getElementById(labelledBy!)?.textContent?.trim()).toBe('h')
+
+    buttons[1].click()
+    await nextTick()
+    expect(accepted).toBe(true)
   })
 })
