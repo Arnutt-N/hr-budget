@@ -142,7 +142,8 @@ final class AnalyticsRepository
     /**
      * Grand totals for one year: requested = SUM(total_amount);
      * approved = SUM(total_amount WHERE request_status='approved').
-     * NOT joined to organizations so rows with NULL org_id are still counted.
+     * NOT joined to organizations so rows with NULL org_id are still counted;
+     * rows of inactive orgs are excluded.
      *
      * @param array{sql:string, params:array<int,mixed>} $scope
      * @return array<string,mixed>
@@ -153,7 +154,7 @@ final class AnalyticsRepository
                     COALESCE(SUM(COALESCE(br.total_amount,0)),0) AS requested,
                     COALESCE(SUM(CASE WHEN br.request_status = 'approved' THEN COALESCE(br.total_amount,0) ELSE 0 END),0) AS approved
                 FROM budget_requests br
-                WHERE br.fiscal_year = ? AND {$scope['sql']}";
+                WHERE br.fiscal_year = ? AND {$scope['sql']}" . AccessScopeResolver::activeOrgSql('br.org_id', true);
 
         $params = array_merge([$fiscalYear], $scope['params']);
 
@@ -162,7 +163,8 @@ final class AnalyticsRepository
 
     /**
      * Per-organization requested vs approved breakdown for one year. LEFT JOIN
-     * organizations so NULL-org rows survive, bucketed under COALESCE name.
+     * organizations so NULL-org rows survive, bucketed under COALESCE name;
+     * rows of inactive orgs are excluded.
      *
      * @param array{sql:string, params:array<int,mixed>} $scope
      * @return array<int,array<string,mixed>>
@@ -175,7 +177,7 @@ final class AnalyticsRepository
                     COALESCE(SUM(CASE WHEN br.request_status = 'approved' THEN COALESCE(br.total_amount,0) ELSE 0 END),0) AS approved
                 FROM budget_requests br
                 LEFT JOIN organizations o ON br.org_id = o.id
-                WHERE br.fiscal_year = ? AND {$scope['sql']}
+                WHERE br.fiscal_year = ? AND {$scope['sql']}" . AccessScopeResolver::activeOrgSql('br.org_id', true) . "
                 GROUP BY org_name
                 ORDER BY requested DESC";
 

@@ -363,6 +363,29 @@ class AnalyticsServiceTest extends RbacSqliteTestCase
     }
 
     /** @test */
+    public function request_vs_approved_excludes_inactive_org_rows_but_keeps_null_org_rows(): void
+    {
+        $this->pdo->exec('INSERT INTO organizations (id, is_active) VALUES (99, 0)');
+        $orgA = $this->makeOrg(null, 0);
+        $this->seedRequest(2569, 'approved', 600.0, $orgA);
+        $this->seedRequest(2569, 'approved', 900.0, 99);
+        $this->seedRequest(2569, 'pending', 100.0, null);
+
+        $result = $this->service->requestVsApproved($this->makeAdmin(), 2569);
+
+        $this->assertSame(700.0, $result['requested']);
+        $this->assertSame(600.0, $result['approved']);
+
+        $byOrg = [];
+        foreach ($result['by_org'] as $row) {
+            $byOrg[$row['org_name']] = $row;
+        }
+        $this->assertCount(2, $byOrg);
+        $this->assertArrayHasKey('ไม่ระบุ', $byOrg);
+        $this->assertSame(100.0, $byOrg['ไม่ระบุ']['requested']);
+    }
+
+    /** @test */
     public function request_vs_approved_rate_is_zero_when_no_requests(): void
     {
         $result = $this->service->requestVsApproved($this->makeAdmin(), 2569);
