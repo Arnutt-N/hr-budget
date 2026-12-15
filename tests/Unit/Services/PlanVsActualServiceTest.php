@@ -129,6 +129,27 @@ final class PlanVsActualServiceTest extends TestCase
     }
 
     /** @test */
+    public function plan_rows_exclude_inactive_and_unassigned_orgs(): void
+    {
+        $this->pdo->exec("INSERT INTO organizations (id, name_th, parent_id, is_active) VALUES (99, 'หน่วยยกเลิก', NULL, 0)");
+        $this->pdo->exec("INSERT INTO budget_line_items
+            (fiscal_year, plan_id, project_id, activity_id, expense_type_id,
+             ministry_id, department_id, division_id, section_id, allocated_pba, source, deleted_at) VALUES
+            (2573, 1, 1, 1, 1, 10, 11, 12, 1, 1000, 'manual', NULL),
+            (2573, 1, 1, 1, 1, 10, 11, 12, 99, 700, 'manual', NULL),
+            (2573, 1, 1, 1, 2, NULL, NULL, NULL, NULL, 300, 'manual', NULL),
+            (2573, 1, 1, 1, 2, 10, 11, 2, NULL, 500, 'manual', NULL)");
+
+        $rows = (new \App\Repositories\PlanVsActualRepository())->planRows(2573);
+
+        $amounts = [];
+        foreach ($rows as $row) {
+            $amounts[(int) $row['organization_id']] = (float) $row['plan_allocated_pba'];
+        }
+        $this->assertSame([1 => 1000.0, 2 => 500.0], $amounts);
+    }
+
+    /** @test */
     public function activity_snapshots_merge_with_plan_rows_on_the_canonical_grain(): void
     {
         $this->seedActivitySnapshots();
