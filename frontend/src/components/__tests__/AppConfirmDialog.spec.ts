@@ -71,6 +71,10 @@ describe('AppConfirmDialog', () => {
     const buttons = Array.from(dialog.querySelectorAll('button'))
     expect(buttons.map((b) => b.textContent?.trim())).toEqual(['ไม่ลบ', 'ลบเลย'])
 
+    const labelledBy = dialog.getAttribute('aria-labelledby')
+    expect(labelledBy).toBeTruthy()
+    expect(document.getElementById(labelledBy!)?.textContent?.trim()).toBe('h')
+
     buttons[1].click()
     await nextTick()
     expect(accepted).toBe(true)
