@@ -1,0 +1,1 @@
+import{K as e}from"./index-BbueOvK0.js";const i="primary",s={danger:{acceptClass:"p-button-danger",defaultFocus:"reject"},primary:{group:i}};function p(){const r=e();return function({tone:n,acceptLabel:o="ยืนยัน",rejectLabel:t="ยกเลิก",...c}){r.require({...s[n],acceptLabel:o,rejectLabel:t,...c})}}export{i as P,p as u};
