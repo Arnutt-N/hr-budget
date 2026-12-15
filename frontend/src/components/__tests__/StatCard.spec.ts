@@ -14,9 +14,9 @@ describe('StatCard', () => {
     })
 
     const [labelEl, valueEl, subEl] = wrapper.findAll('p')
-    expect(labelEl.attributes('title')).toBe('คงเหลือ')
-    expect(valueEl.attributes('title')).toBe('1,000.00')
-    expect(subEl.attributes('title')).toBe('ปกติ')
+    expect(labelEl.attributes('title')).toBeUndefined()
+    expect(valueEl.attributes('title')).toBeUndefined()
+    expect(subEl.attributes('title')).toBeUndefined()
     expect(valueEl.classes()).toContain('text-white')
     expect(valueEl.classes()).not.toContain('text-red-400')
     expect(subEl.classes()).toContain('text-dark-muted')
