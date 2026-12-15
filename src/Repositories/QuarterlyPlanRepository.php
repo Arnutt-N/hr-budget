@@ -123,7 +123,7 @@ final class QuarterlyPlanRepository
                        COALESCE(SUM(disbursed), 0) AS disbursed,
                        COALESCE(SUM(COALESCE(allocated, 0) + COALESCE(transfer, 0)), 0) AS budget
                   FROM budget_trackings
-                 WHERE fiscal_year = ?{$scopeSql}
+                 WHERE fiscal_year = ?{$scopeSql}" . \App\Services\AccessScopeResolver::activeOrgSql('organization_id', true) . "
                  GROUP BY record_month";
 
         return Database::query($sql, array_merge([$fiscalYear], $scopeParams));
