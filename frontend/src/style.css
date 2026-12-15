@@ -117,3 +117,34 @@
 .p-tooltip.p-tooltip-right .p-tooltip-arrow {
   border-right-color: #f1f5f9;
 }
+
+/* Global dark-slate styling for all PrimeVue <Dialog> modals */
+.p-dialog-mask.p-overlay-mask {
+  background-color: rgba(2, 6, 23, 0.7);
+  backdrop-filter: blur(4px);
+}
+.p-dialog.p-component:not(.p-confirmdialog) {
+  background-color: #0f172a;
+  color: #f1f5f9;
+  border: 1px solid rgba(51, 65, 85, 0.85);
+  border-radius: 1rem;
+  box-shadow: 0 25px 50px -12px rgba(2, 6, 23, 0.75);
+  overflow: hidden;
+}
+.p-dialog.p-component:not(.p-confirmdialog) .p-dialog-header {
+  padding: 1.25rem 1.5rem 1rem;
+  border-bottom: 1px solid #1e293b;
+  color: #ffffff;
+}
+.p-dialog.p-component:not(.p-confirmdialog) .p-dialog-title {
+  font-size: 1rem;
+  font-weight: 600;
+}
+.p-dialog.p-component:not(.p-confirmdialog) .p-dialog-content {
+  padding: 1.25rem 1.5rem 1.5rem;
+}
+.p-dialog.p-component:not(.p-confirmdialog) .p-dialog-footer {
+  padding: 1rem 1.5rem;
+  border-top: 1px solid #1e293b;
+  background-color: rgba(2, 6, 23, 0.45);
+}
