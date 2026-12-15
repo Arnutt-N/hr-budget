@@ -106,6 +106,18 @@ final class BudgetSnapshotRepositoryTest extends TestCase
         $this->assertSame('2025-09-30', $summary['as_of_date']);
     }
 
+    public function test_available_years_and_dates_exclude_snapshots_of_inactive_orgs(): void
+    {
+        $this->pdo->exec('INSERT INTO organizations (id, is_active) VALUES (99, 0)');
+        $this->seed(['organization_id' => 1, 'fiscal_year' => 2568, 'snapshot_date' => '2025-09-30', 'disbursed' => 100]);
+        $this->seed(['organization_id' => 99, 'fiscal_year' => 2568, 'snapshot_date' => '2025-06-30', 'disbursed' => 999]);
+        $this->seed(['organization_id' => 99, 'fiscal_year' => 2567, 'snapshot_date' => '2024-09-30', 'disbursed' => 999]);
+
+        $this->assertSame([2568], $this->repo->availableFiscalYears(null));
+        $this->assertSame(['2025-09-30'], $this->repo->availableDates(2568, null));
+        $this->assertSame([], $this->repo->availableDates(2567, null));
+    }
+
     public function test_latest_org_summary_as_of_bound_excludes_later_rows(): void
     {
         $this->seed(['organization_id' => 1, 'snapshot_date' => '2025-01-31', 'disbursed' => 10]);

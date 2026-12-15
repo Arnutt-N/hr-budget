@@ -98,6 +98,27 @@ class DashboardServiceTest extends TestCase
     }
 
     /** @test */
+    public function summary_and_monthly_exclude_inactive_org_tracking_rows_but_keep_null_org_rows(): void
+    {
+        $this->pdo->exec('INSERT INTO organizations (id, is_active) VALUES (99, 0)');
+        $this->pdo->exec(
+            "INSERT INTO budget_trackings (fiscal_year, organization_id, record_month, allocated, transfer, disbursed, pending, po) VALUES
+             (2569, 1, 10, 100, 0, 80, 0, 0), (2569, 99, 10, 900, 0, 900, 0, 0), (2569, NULL, 10, 50, 0, 20, 0, 0)"
+        );
+
+        $service = new DashboardService();
+        $summary = $service->summary(2569);
+
+        $this->assertSame(150.0, $summary['allocated']);
+        $this->assertSame(100.0, $summary['disbursed']);
+        $this->assertSame(150.0, $summary['total_budget']);
+
+        $chart = $service->monthlyExpenditure(2569);
+        $this->assertSame(100.0, $chart['data'][0]);
+        $this->assertSame(100.0, array_sum($chart['data']));
+    }
+
+    /** @test */
     public function summary_can_scope_to_org_ids(): void
     {
         $this->pdo->exec(

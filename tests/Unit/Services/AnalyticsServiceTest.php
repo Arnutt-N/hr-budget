@@ -112,6 +112,24 @@ class AnalyticsServiceTest extends RbacSqliteTestCase
     }
 
     /** @test */
+    public function comparison_year_excludes_inactive_org_tracking_rows(): void
+    {
+        $this->pdo->exec('INSERT INTO organizations (id, is_active) VALUES (99, 0)');
+        $this->seedTracking(2569, 10, 1, 100.0, 0.0, 80.0);
+        $this->seedTracking(2569, 10, 99, 900.0, 0.0, 900.0);
+        $this->seedTracking(2569, 10, null, 50.0, 0.0, 20.0);
+
+        $result = $this->service->comparison($this->makeAdmin(), 2569, 'year');
+
+        $byYear = [];
+        foreach ($result['rows'] as $row) {
+            $byYear[$row['fiscal_year']] = $row;
+        }
+        $this->assertSame(150.0, $byYear[2569]['budget']);
+        $this->assertSame(100.0, $byYear[2569]['disbursed']);
+    }
+
+    /** @test */
     public function comparison_quarter_buckets_into_thai_fiscal_quarters(): void
     {
         // Q1 = Oct-Dec, Q2 = Jan-Mar, Q3 = Apr-Jun, Q4 = Jul-Sep

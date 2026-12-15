@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Repositories;
 
 use App\Core\Database;
+use App\Services\AccessScopeResolver;
 
 /**
  * Read-only data access for the analytics report.
@@ -47,7 +48,7 @@ final class AnalyticsRepository
                     {$this->budgetSum()} AS budget,
                     {$this->disbursedSum()} AS disbursed
                 FROM budget_trackings bt
-                WHERE {$scope['sql']}
+                WHERE {$scope['sql']}" . AccessScopeResolver::activeOrgSql('bt.organization_id', true) . "
                 GROUP BY bt.fiscal_year
                 ORDER BY bt.fiscal_year DESC";
 
@@ -79,7 +80,7 @@ final class AnalyticsRepository
                     COALESCE(SUM(CASE WHEN bt.record_month IN (4,5,6)    THEN COALESCE(bt.disbursed,0) ELSE 0 END),0) AS disbursed_q3,
                     COALESCE(SUM(CASE WHEN bt.record_month IN (7,8,9)    THEN COALESCE(bt.disbursed,0) ELSE 0 END),0) AS disbursed_q4
                 FROM budget_trackings bt
-                WHERE bt.fiscal_year = ? AND {$scope['sql']}";
+                WHERE bt.fiscal_year = ? AND {$scope['sql']}" . AccessScopeResolver::activeOrgSql('bt.organization_id', true);
 
         $params = array_merge([$fiscalYear], $scope['params']);
 
@@ -100,7 +101,7 @@ final class AnalyticsRepository
                     {$this->budgetSum()} AS budget,
                     {$this->disbursedSum()} AS disbursed
                 FROM budget_trackings bt
-                WHERE bt.fiscal_year = ? AND {$scope['sql']}
+                WHERE bt.fiscal_year = ? AND {$scope['sql']}" . AccessScopeResolver::activeOrgSql('bt.organization_id', true) . "
                 GROUP BY bt.record_month";
 
         $params = array_merge([$fiscalYear], $scope['params']);
@@ -120,14 +121,14 @@ final class AnalyticsRepository
         $totalRow = Database::queryOne(
             "SELECT COALESCE(" . self::BUDGET_SUM . ", 0) AS total_allocated
              FROM budget_trackings bt
-             WHERE bt.fiscal_year = ? AND {$scope['sql']}",
+             WHERE bt.fiscal_year = ? AND {$scope['sql']}" . AccessScopeResolver::activeOrgSql('bt.organization_id', true),
             array_merge([$fiscalYear], $scope['params'])
         ) ?? ['total_allocated' => 0];
 
         $monthly = Database::query(
             "SELECT bt.record_month AS record_month, {$this->disbursedSum()} AS disbursed
              FROM budget_trackings bt
-             WHERE bt.fiscal_year = ? AND {$scope['sql']}
+             WHERE bt.fiscal_year = ? AND {$scope['sql']}" . AccessScopeResolver::activeOrgSql('bt.organization_id', true) . "
              GROUP BY bt.record_month",
             array_merge([$fiscalYear], $scope['params'])
         );
