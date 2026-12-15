@@ -88,3 +88,32 @@
 .p-button.p-button-icon-only.p-button-sm {
   min-width: 1.5rem;
 }
+
+/* Inverted high-contrast tooltip for dark mode (Material 3 inverseSurface / shadcn pattern) */
+.p-tooltip {
+  max-width: 24rem;
+}
+.p-tooltip .p-tooltip-text {
+  background-color: #f1f5f9;
+  color: #0f172a;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  font-weight: 500;
+  box-shadow: 0 12px 28px -6px rgba(2, 6, 23, 0.55), 0 4px 10px -4px rgba(2, 6, 23, 0.35);
+  word-break: break-word;
+}
+.p-tooltip.p-tooltip-top .p-tooltip-arrow {
+  border-top-color: #f1f5f9;
+}
+.p-tooltip.p-tooltip-bottom .p-tooltip-arrow {
+  border-bottom-color: #f1f5f9;
+}
+.p-tooltip.p-tooltip-left .p-tooltip-arrow {
+  border-left-color: #f1f5f9;
+}
+.p-tooltip.p-tooltip-right .p-tooltip-arrow {
+  border-right-color: #f1f5f9;
+}
