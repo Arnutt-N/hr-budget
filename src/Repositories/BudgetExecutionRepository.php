@@ -176,9 +176,12 @@ final class BudgetExecutionRepository
     {
         return Database::query(
             "SELECT fiscal_year FROM (
-                 SELECT fiscal_year FROM disbursement_sessions
-                 UNION
-                 SELECT fiscal_year FROM budget_monthly_snapshots
+                 SELECT fiscal_year FROM disbursement_sessions WHERE 1=1"
+               . \App\Services\AccessScopeResolver::activeOrgSql('disbursement_sessions.organization_id')
+               . " UNION
+                 SELECT fiscal_year FROM budget_monthly_snapshots WHERE 1=1"
+               . \App\Services\AccessScopeResolver::activeOrgSql('budget_monthly_snapshots.organization_id')
+               . "
              ) years
              ORDER BY fiscal_year DESC"
         );
