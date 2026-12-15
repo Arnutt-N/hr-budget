@@ -22,6 +22,8 @@ use App\Core\Database;
  */
 final class PlanVsActualRepository
 {
+    private const ORG_EXPR = 'CAST(COALESCE(section_id, division_id, department_id, ministry_id) AS SIGNED)';
+
     /**
      * Plan-side rows for one fiscal year within the caller's org scope.
      *
@@ -33,8 +35,8 @@ final class PlanVsActualRepository
         $sql = "SELECT plan_id,
                        project_id,
                        activity_id,
-                       expense_type_id,
-                       CAST(COALESCE(section_id, division_id, department_id, ministry_id) AS SIGNED) AS organization_id,
+                       expense_type_id, "
+               . self::ORG_EXPR . " AS organization_id,
                        COALESCE(SUM(allocated_pba), 0) AS plan_allocated_pba,
                        COALESCE(SUM(CASE WHEN source = 'computed' THEN allocated_pba ELSE 0 END), 0) AS plan_computed_pba,
                        COALESCE(SUM(CASE WHEN source = 'manual' THEN allocated_pba ELSE 0 END), 0) AS plan_manual_pba
@@ -48,6 +50,7 @@ final class PlanVsActualRepository
                 $params[] = $param;
             }
         }
+        $sql .= \App\Services\AccessScopeResolver::activeOrgSql(self::ORG_EXPR);
         $sql .= " GROUP BY plan_id, project_id, activity_id, expense_type_id, organization_id
                   ORDER BY plan_id, project_id, activity_id, expense_type_id, organization_id";
 
