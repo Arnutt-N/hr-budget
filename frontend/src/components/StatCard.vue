@@ -30,9 +30,9 @@ const ACCENTS: Record<Accent, string> = {
   >
     <div class="flex items-start justify-between gap-3">
       <div class="min-w-0">
-        <p v-tooltip.top="{ value: label, showDelay: 150 }" class="truncate text-sm text-dark-muted">{{ label }}</p>
-        <p v-tooltip.top="{ value: value, showDelay: 150 }" class="mt-2 text-2xl font-bold" :class="danger ? 'text-red-400' : 'text-white'">{{ value }}</p>
-        <p v-if="sub" v-tooltip.top="{ value: sub, showDelay: 150 }" class="mt-1 truncate text-xs" :class="danger ? 'text-red-300' : 'text-dark-muted'">{{ sub }}</p>
+        <p v-tooltip.top="{ value: label, showDelay: 150 }" tabindex="0" :aria-label="label" class="truncate rounded-sm text-sm text-dark-muted outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-400">{{ label }}</p>
+        <p v-tooltip.top="{ value: value, showDelay: 150 }" tabindex="0" :aria-label="value" class="mt-2 rounded-sm text-2xl font-bold outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-400" :class="danger ? 'text-red-400' : 'text-white'">{{ value }}</p>
+        <p v-if="sub" v-tooltip.top="{ value: sub, showDelay: 150 }" tabindex="0" :aria-label="sub" class="mt-1 truncate rounded-sm text-xs outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-400" :class="danger ? 'text-red-300' : 'text-dark-muted'">{{ sub }}</p>
       </div>
       <span
         v-if="icon"
