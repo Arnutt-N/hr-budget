@@ -1,1 +1,0 @@
-import{u as o}from"./useAppConfirm-BQ7S-eMi.js";function c(){const e=o();return function(n){e({tone:"danger",header:"ยืนยันการลบ",acceptLabel:"ลบ",...n})}}export{c as u};
