@@ -231,7 +231,7 @@ watch(selectedYear, () => {
         <div
           v-for="n in 4"
           :key="n"
-          class="h-28 animate-pulse rounded-xl border border-dark-border bg-dark-card"
+          class="h-36 animate-pulse rounded-xl border border-dark-border bg-dark-card"
         />
       </template>
       <StatCard v-for="c in cards" v-else :key="c.label" v-bind="c" />

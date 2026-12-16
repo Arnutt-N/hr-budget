@@ -82,6 +82,15 @@
   }
 }
 
+/* StatCard sizes its value in cqw against the card itself. Tailwind v3 has no
+   built-in @container utility without the container-queries plugin, so the
+   card registers as a query container here. */
+@layer utilities {
+  .stat-card-container {
+    container-type: inline-size;
+  }
+}
+
 /* WCAG 2.2 AA target-size floor (unlayered so it wins over the PrimeVue
    theme layer): small icon-only buttons render 22px wide, below the 24px
    minimum. One rule covers every row edit/delete button app-wide. */

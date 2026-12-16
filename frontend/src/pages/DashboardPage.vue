@@ -94,7 +94,7 @@ const cards = computed(() => {
           {
             label: 'รายจ่ายประจำ vs รายจ่ายลงทุน',
             value: `${baht.format(n.recurring)} (${n.recurringPct}%)`,
-            accent: 'rose' as const,
+            accent: 'cyan' as const,
             icon: Percent,
             sub: `รายจ่ายประจำ · รายจ่ายลงทุน ${baht.format(n.capital)} (${n.capitalPct}%)`,
           },
@@ -192,7 +192,7 @@ const chartCaption = computed(() =>
         <div
           v-for="n in 5"
           :key="n"
-          class="h-28 animate-pulse rounded-xl border border-dark-border bg-dark-card"
+          class="h-36 animate-pulse rounded-xl border border-dark-border bg-dark-card"
         />
       </template>
       <StatCard v-for="c in cards" v-else :key="c.label" v-bind="c" />
