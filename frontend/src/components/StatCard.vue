@@ -37,7 +37,7 @@ const VALUE_COLORS: Record<Accent, string> = {
 // cqw sizes the value against the card container, so long values shrink with the card instead of overflowing it.
 const valueFontSize = computed(() => {
   const coef = Math.round(Math.min(11, 92 / (Math.max(props.value.length, 1) * 0.64)) * 100) / 100
-  return `clamp(0.875rem, ${coef}cqw, 1.75rem)`
+  return `clamp(0.75rem, ${coef}cqw, 1.75rem)`
 })
 </script>
 
