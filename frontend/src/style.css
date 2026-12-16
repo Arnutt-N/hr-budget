@@ -92,18 +92,41 @@
 /* Inverted high-contrast tooltip for dark mode (Material 3 inverseSurface / shadcn pattern) */
 .p-tooltip.p-component {
   max-width: min(32rem, calc(100vw - 2rem));
+  filter: drop-shadow(0 10px 28px rgba(2, 6, 23, 0.45)) drop-shadow(0 2px 8px rgba(2, 6, 23, 0.25));
 }
 .p-tooltip .p-tooltip-text {
   background-color: #f1f5f9;
   color: #0f172a;
   border: 1px solid rgba(15, 23, 42, 0.12);
-  border-radius: 0.5rem;
+  border-radius: 0.75rem;
   padding: 0.5rem 0.75rem;
   font-size: 0.75rem;
   line-height: 1.5;
   font-weight: 500;
-  box-shadow: 0 12px 28px -6px rgba(2, 6, 23, 0.55), 0 4px 10px -4px rgba(2, 6, 23, 0.35);
+  letter-spacing: 0.01em;
   word-break: break-word;
+}
+.p-tooltip.p-tooltip-top .p-tooltip-text {
+  transform-origin: bottom center;
+  animation: ptooltip-in-top 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.p-tooltip.p-tooltip-bottom .p-tooltip-text {
+  transform-origin: top center;
+  animation: ptooltip-in-bottom 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes ptooltip-in-top {
+  from { opacity: 0; transform: translateY(4px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes ptooltip-in-bottom {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .p-tooltip.p-tooltip-top .p-tooltip-text,
+  .p-tooltip.p-tooltip-bottom .p-tooltip-text {
+    animation: none;
+  }
 }
 .p-tooltip.p-tooltip-top .p-tooltip-arrow {
   border-top-color: #f1f5f9;
