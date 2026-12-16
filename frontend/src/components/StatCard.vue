@@ -12,9 +12,11 @@ interface Props {
   sub?: string
   icon?: Component
   danger?: boolean
+  // Baseline/hero card (the first card on each page): value stays neutral white, chip keeps `accent`.
+  hero?: boolean
 }
 
-const props = withDefaults(defineProps<Props>(), { accent: 'sky', danger: false })
+const props = withDefaults(defineProps<Props>(), { accent: 'sky', danger: false, hero: false })
 
 const ACCENTS: Record<Accent, string> = {
   sky: 'bg-sky-500/15 text-sky-400',
@@ -55,7 +57,7 @@ const valueFontSize = computed(() => {
         <component :is="icon" class="h-5 w-5" />
       </span>
     </div>
-    <p v-tooltip.top="{ value: value, showDelay: 150 }" tabindex="0" :aria-label="value" class="mt-3 w-full max-w-full truncate whitespace-nowrap rounded-sm text-xl font-bold tabular-nums leading-tight outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-400" :class="danger ? 'text-red-400' : VALUE_COLORS[accent]" :style="{ fontSize: valueFontSize }">{{ value }}</p>
+    <p v-tooltip.top="{ value: value, showDelay: 150 }" tabindex="0" :aria-label="value" class="mt-3 w-full max-w-full truncate whitespace-nowrap rounded-sm text-xl font-bold tabular-nums leading-tight outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-400" :class="danger ? 'text-red-400' : hero ? 'text-white' : VALUE_COLORS[accent]" :style="{ fontSize: valueFontSize }">{{ value }}</p>
     <p v-if="sub" v-tooltip.top="{ value: sub, showDelay: 150 }" tabindex="0" :aria-label="sub" class="mt-1.5 truncate rounded-sm text-xs outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-400" :class="danger ? 'text-red-300' : 'text-dark-muted'">{{ sub }}</p>
   </div>
 </template>

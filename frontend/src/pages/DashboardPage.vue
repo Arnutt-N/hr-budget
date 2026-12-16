@@ -68,6 +68,7 @@ const cards = computed(() => {
       label: 'งบประมาณทั้งหมด',
       value: baht.format(s.total_budget),
       accent: 'sky' as const,
+      hero: true,
       icon: Landmark,
       sub: s.allocated_pba != null
         ? `งบตาม พ.ร.บ. ${baht.format(s.allocated_pba)} · จัดสรร ${baht.format(s.allocated_received)} · โอน ${baht.format(s.transfer)}`
