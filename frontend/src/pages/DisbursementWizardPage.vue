@@ -17,6 +17,7 @@ import { useDisbursementWizard } from '@/stores/disbursementWizard'
 import { HttpError } from '@/composables/useApi'
 import { useAppConfirm } from '@/composables/useAppConfirm'
 import { useNotify } from '@/composables/useNotify'
+import { errorMessage } from '@/lib/errorMessage'
 import PageHeader from '@/components/PageHeader.vue'
 import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
@@ -354,7 +355,7 @@ async function submitFinal(): Promise<void> {
       conflictMsg.value = e.message
       return
     }
-    errorMsg.value = e instanceof Error ? e.message : 'บันทึกไม่สำเร็จ'
+    errorMsg.value = errorMessage(e, 'บันทึกไม่สำเร็จ')
     failedAction.value = 'save'
     notify.error('บันทึกไม่สำเร็จ', errorMsg.value)
   }
