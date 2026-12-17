@@ -7,7 +7,7 @@ namespace App\Api\Middleware {
     {
         public static function require(): array
         {
-            return ['id' => 5, 'role' => 'admin'];
+            return ['id' => 5, 'role' => $GLOBALS['probeRole']];
         }
     }
 }
@@ -59,13 +59,21 @@ namespace {
     require dirname(__DIR__, 2) . '/vendor/autoload.php';
 
     $scenario = json_decode((string) base64_decode($argv[1] ?? '', true), true, 512, JSON_THROW_ON_ERROR);
+    $GLOBALS['probeRole'] = $scenario['role'] ?? 'admin';
 
     $db = new \PDO('sqlite::memory:');
     $db->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
     Database::setInstance($db);
     $db->exec(
         "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
-         CREATE TABLE organizations (id INTEGER PRIMARY KEY, parent_id INTEGER, name_th TEXT);"
+         CREATE TABLE organizations (id INTEGER PRIMARY KEY, parent_id INTEGER, name_th TEXT);
+         CREATE TABLE roles (id INTEGER PRIMARY KEY, code TEXT, name_th TEXT, is_active INTEGER DEFAULT 1);
+         CREATE TABLE permissions (id INTEGER PRIMARY KEY, code TEXT);
+         CREATE TABLE role_permissions (role_id INTEGER, permission_id INTEGER);
+         CREATE TABLE user_access_grants (
+            id INTEGER PRIMARY KEY, user_id INTEGER, role_id INTEGER,
+            scope_type TEXT, scope_ref_id INTEGER, is_active INTEGER DEFAULT 1
+         );"
     );
     BudgetRequestSchema::create($db);
 
@@ -88,6 +96,10 @@ namespace {
         $db->exec('DROP TABLE budget_allocations');
     }
 
+    if (!empty($scenario['items_unwritable'])) {
+        $db->exec('DROP TABLE budget_request_items');
+    }
+
     register_shutdown_function(static function () use ($db): void {
         $rows = $db->query('SELECT id, request_title, revision, idempotency_key, total_amount, org_id FROM budget_requests ORDER BY id')
             ->fetchAll(\PDO::FETCH_ASSOC);
@@ -105,6 +117,6 @@ namespace {
     if ($scenario['action'] === 'create') {
         $controller->create();
     } else {
-        $controller->update('1');
+        $controller->update((string) ($scenario['id'] ?? '1'));
     }
 }

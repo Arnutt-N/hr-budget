@@ -6,21 +6,15 @@ namespace App\Api\Controllers;
 
 use App\Api\Middleware\AuthMiddleware;
 use App\Api\Responses\ApiResponse;
-use App\Core\BudgetCeilingExceededException;
-use App\Core\BudgetCeilingUnavailableException;
-use App\Core\ConflictException;
 use App\Dtos\ApprovalActionDto;
 use App\Dtos\BudgetRequestListQueryDto;
 use App\Dtos\CreateBudgetRequestDto;
 use App\Dtos\UpdateBudgetRequestDto;
+use App\Services\BudgetRequest\BudgetRequestException;
 use App\Services\BudgetRequestService;
-use App\Services\WriteDeniedException;
 
 final class BudgetRequestController
 {
-    private const MSG_CEILING_EXCEEDED = 'ยอดคำขอเกินวงเงินงบประมาณที่ได้รับจัดสรร กรุณาปรับลดจำนวนเงินแล้วลองอีกครั้ง';
-    private const MSG_CEILING_UNAVAILABLE = 'ไม่สามารถตรวจสอบวงเงินงบประมาณได้ในขณะนี้ กรุณาลองใหม่อีกครั้งภายหลัง';
-
     public function __construct(
         private readonly BudgetRequestService $service = new BudgetRequestService()
     ) {}
@@ -58,9 +52,6 @@ final class BudgetRequestController
                 $dto,
                 (string) ($user['role'] ?? 'staff'),
             );
-            if ($id === null) {
-                ApiResponse::error('ไม่สามารถสร้างคำขอได้', 500);
-            }
 
             $request = $this->service->findById(
                 (int) $user['id'],
@@ -69,17 +60,8 @@ final class BudgetRequestController
             );
 
             ApiResponse::created($request);
-        } catch (WriteDeniedException $e) {
-            ApiResponse::forbidden('ไม่มีสิทธิ์สร้างคำขอในหน่วยงานนี้');
-        } catch (ConflictException $e) {
-            ApiResponse::error('รหัสป้องกันการส่งซ้ำนี้ถูกใช้กับคำขออื่นที่มีข้อมูลต่างกันแล้ว กรุณาโหลดหน้าใหม่แล้วลองอีกครั้ง', 409);
-            return;
-        } catch (BudgetCeilingExceededException $e) {
-            ApiResponse::error(self::MSG_CEILING_EXCEEDED, 422);
-            return;
-        } catch (BudgetCeilingUnavailableException $e) {
-            ApiResponse::error(self::MSG_CEILING_UNAVAILABLE, 503);
-            return;
+        } catch (BudgetRequestException $e) {
+            ApiResponse::error($e->userMessage, $e->status);
         } catch (\Throwable $e) {
             error_log("[BudgetRequestController::create] {$e->getMessage()}");
             ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);
@@ -116,16 +98,12 @@ final class BudgetRequestController
                 return;
             }
 
-            $ok = $this->service->update(
+            $this->service->update(
                 (int) $user['id'],
                 $user['role'] ?? 'staff',
                 (int) $id,
                 $dto,
             );
-
-            if (!$ok) {
-                ApiResponse::error('ไม่สามารถแก้ไขคำขอได้ อาจเป็นเพราะสถานะไม่อนุญาต', 422);
-            }
 
             $request = $this->service->findById(
                 (int) $user['id'],
@@ -134,15 +112,8 @@ final class BudgetRequestController
             );
 
             ApiResponse::ok($request);
-        } catch (ConflictException $e) {
-            ApiResponse::error('ข้อมูลนี้ถูกแก้ไขโดยผู้ใช้อื่นแล้ว กรุณาโหลดข้อมูลล่าสุดแล้วบันทึกอีกครั้ง', 409);
-            return;
-        } catch (BudgetCeilingExceededException $e) {
-            ApiResponse::error(self::MSG_CEILING_EXCEEDED, 422);
-            return;
-        } catch (BudgetCeilingUnavailableException $e) {
-            ApiResponse::error(self::MSG_CEILING_UNAVAILABLE, 503);
-            return;
+        } catch (BudgetRequestException $e) {
+            ApiResponse::error($e->userMessage, $e->status);
         } catch (\Throwable $e) {
             error_log("[BudgetRequestController::update] {$e->getMessage()}");
             ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);

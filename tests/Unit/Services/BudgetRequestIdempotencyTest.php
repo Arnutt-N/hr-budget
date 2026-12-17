@@ -4,10 +4,11 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services;
 
-use App\Core\ConflictException;
 use App\Core\Database;
 use App\Dtos\BudgetRequestItemDto;
 use App\Dtos\CreateBudgetRequestDto;
+use App\Services\BudgetRequest\IdempotencyKeyConflictException;
+use App\Services\BudgetRequest\RequestNotCreatedException;
 use App\Services\BudgetRequestService;
 
 final class BudgetRequestIdempotencyTest extends BudgetRequestServiceTestCase
@@ -39,7 +40,7 @@ final class BudgetRequestIdempotencyTest extends BudgetRequestServiceTestCase
             $service->create(5, new CreateBudgetRequestDto('B', 2569, 1, [
                 new BudgetRequestItemDto('Item A', '1', '100'),
             ], 'tab-1-key'));
-        } catch (ConflictException) {
+        } catch (IdempotencyKeyConflictException) {
             $threw = true;
         }
         $this->assertTrue($threw, 'same key with different content hash must be a 409');
@@ -98,7 +99,7 @@ final class BudgetRequestIdempotencyTest extends BudgetRequestServiceTestCase
         $repo = new RacedInsertRequestRepo($this->committedWinner($this->raceDto('Winner', 'k')));
         $service = new BudgetRequestService($repo, new StubItemRepo(), new StubApprovalRepo());
 
-        $this->expectException(ConflictException::class);
+        $this->expectException(IdempotencyKeyConflictException::class);
         try {
             $service->create(5, $this->raceDto('Loser, other content', 'k'));
         } finally {
@@ -108,13 +109,17 @@ final class BudgetRequestIdempotencyTest extends BudgetRequestServiceTestCase
     }
 
     /** @test */
-    public function create_still_returns_null_when_a_duplicate_key_has_no_winner_to_replay(): void
+    public function create_fails_when_a_duplicate_key_has_no_winner_to_replay(): void
     {
         $repo = new RacedInsertRequestRepo(null);
         $service = new BudgetRequestService($repo, new StubItemRepo(), new StubApprovalRepo());
 
-        $this->assertNull($service->create(5, $this->raceDto('Same', 'k')));
-        $this->assertFalse(Database::getInstance()->inTransaction());
+        $this->expectException(RequestNotCreatedException::class);
+        try {
+            $service->create(5, $this->raceDto('Same', 'k'));
+        } finally {
+            $this->assertFalse(Database::getInstance()->inTransaction());
+        }
     }
 
     /** @test */

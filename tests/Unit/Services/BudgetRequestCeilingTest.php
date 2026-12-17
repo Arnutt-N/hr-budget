@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services;
 
-use App\Core\BudgetCeilingExceededException;
-use App\Core\BudgetCeilingUnavailableException;
 use App\Core\Database;
 use App\Dtos\BudgetRequestItemDto;
 use App\Dtos\CreateBudgetRequestDto;
 use App\Dtos\UpdateBudgetRequestDto;
+use App\Services\BudgetRequest\BudgetCeilingExceededException;
+use App\Services\BudgetRequest\BudgetCeilingUnavailableException;
 use App\Services\BudgetRequestService;
 
 final class BudgetRequestCeilingTest extends BudgetRequestServiceTestCase
@@ -85,9 +85,9 @@ final class BudgetRequestCeilingTest extends BudgetRequestServiceTestCase
         return $id;
     }
 
-    private function setAmount(BudgetRequestService $service, int $id, string $amount, int $revision = 1): bool
+    private function setAmount(BudgetRequestService $service, int $id, string $amount, int $revision = 1): void
     {
-        return $service->update(5, 'admin', $id, new UpdateBudgetRequestDto(
+        $service->update(5, 'admin', $id, new UpdateBudgetRequestDto(
             items: [new BudgetRequestItemDto('Item A', '1', $amount)],
             revision: $revision,
         ));
@@ -136,7 +136,7 @@ final class BudgetRequestCeilingTest extends BudgetRequestServiceTestCase
         $this->storeRequest($service, '10000');
         $id = $this->storeRequest($service, '10000');
 
-        $this->assertTrue($this->setAmount($service, $id, '20000'));
+        $this->setAmount($service, $id, '20000');
         $this->assertSame('20000.00', $this->stored($id)['total_amount']);
         $this->assertSame(2, $this->stored($id)['revision']);
 
@@ -159,8 +159,8 @@ final class BudgetRequestCeilingTest extends BudgetRequestServiceTestCase
     {
         [$service, $id] = $this->requestAlreadyOverItsCeiling();
 
-        $this->assertTrue($this->setAmount($service, $id, '35000'), '40000 -> 35000 is still over 30000, but it is a decrease');
-        $this->assertSame('35000.00', $this->stored($id)['total_amount']);
+        $this->setAmount($service, $id, '35000');
+        $this->assertSame('35000.00', $this->stored($id)['total_amount'], '40000 -> 35000 is still over 30000, but it is a decrease');
     }
 
     /** @test */
@@ -168,9 +168,9 @@ final class BudgetRequestCeilingTest extends BudgetRequestServiceTestCase
     {
         [$service, $id] = $this->requestAlreadyOverItsCeiling();
 
-        $this->assertTrue($service->update(5, 'admin', $id, new UpdateBudgetRequestDto(requestTitle: 'Renamed', revision: 1)), 'title only');
-        $this->assertTrue($this->setAmount($service, $id, '40000', 2), 'items rewritten to the same total');
-        $this->assertSame(3, $this->stored($id)['revision']);
+        $service->update(5, 'admin', $id, new UpdateBudgetRequestDto(requestTitle: 'Renamed', revision: 1));
+        $this->setAmount($service, $id, '40000', 2);
+        $this->assertSame(3, $this->stored($id)['revision'], 'a title-only edit and items rewritten to the same total both go through');
     }
 
     /** @test */
@@ -245,7 +245,7 @@ final class BudgetRequestCeilingTest extends BudgetRequestServiceTestCase
         $this->assertSame(1, $this->stored($id)['revision']);
 
         $this->seedCeiling('50000.00', 3);
-        $this->assertTrue($service->update(5, 'admin', $id, new UpdateBudgetRequestDto(orgId: 3, revision: 1)));
+        $service->update(5, 'admin', $id, new UpdateBudgetRequestDto(orgId: 3, revision: 1));
         $this->assertSame(3, $this->stored($id)['org_id']);
     }
 
@@ -263,7 +263,8 @@ final class BudgetRequestCeilingTest extends BudgetRequestServiceTestCase
         }
         $this->assertSame(2569, $this->stored($id)['fiscal_year']);
 
-        $this->assertTrue($service->update(5, 'admin', $id, new UpdateBudgetRequestDto(fiscalYear: 2571, revision: 1)), 'no allocation for 2571 = no ceiling');
+        $service->update(5, 'admin', $id, new UpdateBudgetRequestDto(fiscalYear: 2571, revision: 1));
+        $this->assertSame(2571, $this->stored($id)['fiscal_year'], 'no allocation for 2571 = no ceiling');
     }
 
     /** @test */
@@ -272,7 +273,8 @@ final class BudgetRequestCeilingTest extends BudgetRequestServiceTestCase
         $service = new BudgetRequestService();
         $id = $this->storeRequest($service, '100');
 
-        $this->assertTrue($this->setAmount($service, $id, '9000000'), 'no allocation row = no ceiling configured');
+        $this->setAmount($service, $id, '9000000');
+        $this->assertSame('9000000.00', $this->stored($id)['total_amount'], 'no allocation row = no ceiling configured');
     }
 
     /** @test */
@@ -290,7 +292,8 @@ final class BudgetRequestCeilingTest extends BudgetRequestServiceTestCase
         $this->assertSame('100.00', $this->stored($id)['total_amount']);
         $this->assertFalse(Database::getInstance()->inTransaction());
 
-        $this->assertTrue($service->update(5, 'admin', $id, new UpdateBudgetRequestDto(requestTitle: 'Still editable', revision: 1)), 'an edit that adds no commitment never needs the ceiling');
+        $service->update(5, 'admin', $id, new UpdateBudgetRequestDto(requestTitle: 'Still editable', revision: 1));
+        $this->assertSame(2, $this->stored($id)['revision'], 'an edit that adds no commitment never needs the ceiling');
     }
 
     /** @param list<string> $log */
@@ -337,7 +340,7 @@ final class BudgetRequestCeilingTest extends BudgetRequestServiceTestCase
         SqlLogStatement::$log = [];
         Database::getInstance()->setAttribute(\PDO::ATTR_STATEMENT_CLASS, [SqlLogStatement::class, []]);
 
-        $this->assertTrue($this->setAmount($service, $id, '200'));
+        $this->setAmount($service, $id, '200');
 
         $log = SqlLogStatement::$log;
         $lock = $this->firstIndexOf($log, 'SELECT id FROM budget_allocations');

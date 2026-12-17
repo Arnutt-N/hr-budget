@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services;
 
-use App\Core\ConflictException;
 use App\Core\Database;
 use App\Dtos\ApprovalActionDto;
 use App\Dtos\BudgetRequestItemDto;
 use App\Dtos\CreateBudgetRequestDto;
 use App\Dtos\TrackingItemDto;
 use App\Dtos\UpdateBudgetRequestDto;
+use App\Services\BudgetRequest\RequestNotUpdatedException;
+use App\Services\BudgetRequest\StaleRevisionException;
 use App\Services\BudgetRequestService;
 
 final class BudgetRequestServiceTest extends BudgetRequestServiceTestCase
@@ -165,7 +166,9 @@ final class BudgetRequestServiceTest extends BudgetRequestServiceTestCase
     public function update_fails_for_approved_request(): void
     {
         [$service] = $this->makeService(['id' => 1, 'created_by' => 5, 'request_status' => 'approved']);
-        $this->assertFalse($service->update(5, 'staff', 1, new UpdateBudgetRequestDto(requestTitle: 'New')));
+
+        $this->expectException(RequestNotUpdatedException::class);
+        $service->update(5, 'staff', 1, new UpdateBudgetRequestDto(requestTitle: 'New'));
     }
 
     /** @test */
@@ -173,7 +176,7 @@ final class BudgetRequestServiceTest extends BudgetRequestServiceTestCase
     {
         [$service, $reqRepo, , $approvalRepo] = $this->makeService(['id' => 1, 'created_by' => 5, 'request_status' => 'draft']);
 
-        $this->assertTrue($service->update(5, 'staff', 1, new UpdateBudgetRequestDto(requestTitle: 'Updated', revision: 1)));
+        $service->update(5, 'staff', 1, new UpdateBudgetRequestDto(requestTitle: 'Updated', revision: 1));
         $this->assertSame('Updated', $reqRepo->lastUpdateData['data']['request_title']);
         $this->assertSame('modified', $approvalRepo->logs[0]['action']);
     }
@@ -207,7 +210,7 @@ final class BudgetRequestServiceTest extends BudgetRequestServiceTestCase
         $threw = false;
         try {
             $service->update(5, 'staff', 1, new UpdateBudgetRequestDto(requestTitle: 'Updated', revision: 1));
-        } catch (ConflictException) {
+        } catch (StaleRevisionException) {
             $threw = true;
         }
         $this->assertTrue($threw, 'a lost revision race surfaces as a 409 conflict, not a silent false');
@@ -232,7 +235,7 @@ final class BudgetRequestServiceTest extends BudgetRequestServiceTestCase
             new BudgetRequestItemDto('Item A', '1', '10'),
         ]);
 
-        try { $service->create(5, $dto); $this->fail('expected WriteDeniedException'); } catch (\App\Services\WriteDeniedException $e) { $this->assertTrue(true); }
+        try { $service->create(5, $dto); $this->fail('expected WriteDeniedException'); } catch (\App\Services\BudgetRequest\WriteDeniedException $e) { $this->assertTrue(true); }
         $this->assertSame(1, $service->create(5, $dto, 'admin'));
     }
 
@@ -249,11 +252,11 @@ final class BudgetRequestServiceTest extends BudgetRequestServiceTestCase
         $first = $service->findById(5, 'staff', $id);
         $this->assertSame(1, (int) $first['revision'], 'fresh request starts at revision 1');
 
-        $this->assertTrue($service->update(5, 'staff', $id, new UpdateBudgetRequestDto(
+        $service->update(5, 'staff', $id, new UpdateBudgetRequestDto(
             requestTitle: 'First save',
             items: [new BudgetRequestItemDto('Item A', '1', '100')],
             revision: 1,
-        )));
+        ));
 
         $threw = false;
         try {
@@ -262,7 +265,7 @@ final class BudgetRequestServiceTest extends BudgetRequestServiceTestCase
                 items: [new BudgetRequestItemDto('Item B', '9', '999')],
                 revision: 1,
             ));
-        } catch (ConflictException) {
+        } catch (StaleRevisionException) {
             $threw = true;
         }
         $this->assertTrue($threw, 'second tab with stale revision must get a 409 conflict');
@@ -287,7 +290,7 @@ final class BudgetRequestServiceTest extends BudgetRequestServiceTestCase
         $this->assertArrayHasKey('revision', $created, 'GET payload must carry the optimistic-lock revision');
         $this->assertSame(1, (int) $created['revision']);
 
-        $this->assertTrue($service->update(5, 'staff', $id, new UpdateBudgetRequestDto(requestTitle: 'Saved', revision: 1)));
+        $service->update(5, 'staff', $id, new UpdateBudgetRequestDto(requestTitle: 'Saved', revision: 1));
 
         $saved = $service->findById(5, 'staff', $id);
         $this->assertSame(2, (int) $saved['revision'], 'one accepted update bumps revision by exactly one');
@@ -302,7 +305,7 @@ final class BudgetRequestServiceTest extends BudgetRequestServiceTestCase
         ]));
         $this->assertNotNull($id);
 
-        $this->assertTrue($service->update(5, 'staff', $id, new UpdateBudgetRequestDto(revision: 1)));
+        $service->update(5, 'staff', $id, new UpdateBudgetRequestDto(revision: 1));
 
         $this->assertSame(1, (int) $service->findById(5, 'staff', $id)['revision']);
     }
@@ -315,9 +318,9 @@ final class BudgetRequestServiceTest extends BudgetRequestServiceTestCase
             new BudgetRequestItemDto('Item A', '1', '100'),
         ]));
         $this->assertNotNull($id);
-        $this->assertTrue($service->update(5, 'staff', $id, new UpdateBudgetRequestDto(requestTitle: 'Saved', revision: 1)));
+        $service->update(5, 'staff', $id, new UpdateBudgetRequestDto(requestTitle: 'Saved', revision: 1));
 
-        $this->expectException(ConflictException::class);
+        $this->expectException(StaleRevisionException::class);
         $service->update(5, 'staff', $id, new UpdateBudgetRequestDto(revision: 1));
     }
 
@@ -348,8 +351,8 @@ final class BudgetRequestServiceTest extends BudgetRequestServiceTestCase
         Database::insert('activity_logs', ['user_id' => 5, 'action' => 'outer.marker', 'details' => '{}']);
         try {
             $service->update(5, 'staff', 1, new UpdateBudgetRequestDto(requestTitle: 'Stale', revision: 1));
-            $this->fail('expected ConflictException');
-        } catch (ConflictException) {
+            $this->fail('expected StaleRevisionException');
+        } catch (StaleRevisionException) {
         }
 
         $this->assertTrue(Database::getInstance()->inTransaction(), 'a lost revision must only unwind its own savepoint');
