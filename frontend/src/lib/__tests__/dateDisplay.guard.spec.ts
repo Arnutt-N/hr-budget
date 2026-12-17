@@ -35,6 +35,10 @@ describe('Thai date display', () => {
     expect(filesMatching(/label:\s*date\b/)).toEqual([])
   })
 
+  test('no component uses native date inputs', () => {
+    expect(filesMatching(/\btype\s*=\s*['"]date['"]/)).toEqual([])
+  })
+
   test('no component uses PrimeVue DatePicker', () => {
     expect(filesMatching(/primevue\/datepicker|<DatePicker\b/)).toEqual([])
   })

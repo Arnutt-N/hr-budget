@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Plus } from '@lucide/vue'
-import { ref, computed } from 'vue'
+import { ref, computed, useTemplateRef } from 'vue'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
@@ -10,6 +10,7 @@ import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import PageHeader from '@/components/PageHeader.vue'
 import FormField from '@/components/FormField.vue'
+import ThaiDateInput from '@/components/ThaiDateInput.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import RowActions from '@/components/RowActions.vue'
@@ -24,6 +25,8 @@ import {
 } from '@/queries/usePersonnel'
 import { usePositionList } from '@/queries/usePositions'
 import { useFiscalYearList } from '@/queries/useFiscalYears'
+
+const documentDateInput = useTemplateRef<InstanceType<typeof ThaiDateInput>>('documentDateInput')
 
 const notify = useNotify()
 
@@ -54,6 +57,7 @@ function openCreate(): void {
 }
 
 async function onSave(): Promise<void> {
+  if (!documentDateInput.value?.commitDraft()) return
   if (!form.value.position_id || !form.value.fiscal_year_id) return
   const done = await notify.run(
     createMutation.mutateAsync({
@@ -167,7 +171,7 @@ function confirmDelete(item: { id: number; pay_no: string | null }): void {
           <InputText id="vr-doc" v-model="form.doc_no" fluid />
         </FormField>
         <FormField id="vr-docdate" label="วันที่เอกสาร">
-          <InputText id="vr-docdate" v-model="form.doc_date" type="date" fluid />
+          <ThaiDateInput ref="documentDateInput" input-id="vr-docdate" v-model="form.doc_date" />
         </FormField>
         <div class="flex justify-end gap-2 pt-2">
           <Button label="ยกเลิก" severity="secondary" text :disabled="saving" @click="showDialog = false" />

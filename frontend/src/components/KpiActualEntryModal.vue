@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue'
+import { reactive, ref, watch, useTemplateRef } from 'vue'
 import { z } from 'zod'
 import Dialog from 'primevue/dialog'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import Textarea from 'primevue/textarea'
 import FormField from '@/components/FormField.vue'
+import ThaiDateInput from '@/components/ThaiDateInput.vue'
 import { useNotify } from '@/composables/useNotify'
 import { useRecordKpiActual } from '@/queries/useKpi'
 import type { KpiDashboardRow } from '@/types/kpi'
+
+const recordedDateInput = useTemplateRef<InstanceType<typeof ThaiDateInput>>('recordedDateInput')
 
 const props = defineProps<{ visible: boolean; target: KpiDashboardRow | null }>()
 const emit = defineEmits<{ 'update:visible': [value: boolean] }>()
@@ -68,7 +71,7 @@ function todayYmd(): string {
 }
 
 async function onSubmit(): Promise<void> {
-  if (!props.target) return
+  if (!props.target || !recordedDateInput.value?.commitDraft()) return
   clearErrors()
 
   const parsed = schema.safeParse({
@@ -131,13 +134,12 @@ async function onSubmit(): Promise<void> {
       </FormField>
 
       <FormField id="kpi-actual-date" label="วันที่บันทึกผล" :error="errors.recorded_date">
-        <InputText
-          id="kpi-actual-date"
+        <ThaiDateInput
+          ref="recordedDateInput"
+          input-id="kpi-actual-date"
           v-model="recordedDate"
-          type="date"
           :invalid="!!errors.recorded_date"
           :aria-describedby="errors.recorded_date ? 'kpi-actual-date-error' : undefined"
-          fluid
         />
       </FormField>
 

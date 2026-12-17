@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Plus } from '@lucide/vue'
-import { ref, computed } from 'vue'
+import { ref, computed, useTemplateRef } from 'vue'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
@@ -12,6 +12,7 @@ import Checkbox from 'primevue/checkbox'
 import Tag from 'primevue/tag'
 import PageHeader from '@/components/PageHeader.vue'
 import FormField from '@/components/FormField.vue'
+import ThaiDateInput from '@/components/ThaiDateInput.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import RowActions from '@/components/RowActions.vue'
@@ -26,6 +27,8 @@ import {
   useCreateAllowanceRate,
   useDeleteAllowanceRate,
 } from '@/queries/useAllowances'
+
+const rateDateInput = useTemplateRef<InstanceType<typeof ThaiDateInput>>('rateDateInput')
 
 const notify = useNotify()
 
@@ -146,7 +149,11 @@ function openRates(t: AllowanceType): void {
 }
 
 async function onAddRate(): Promise<void> {
-  if (!activeTypeId.value || !rateForm.value.effective_from) return
+  if (!activeTypeId.value || !rateDateInput.value?.commitDraft()) return
+  if (!rateForm.value.effective_from) {
+    notify.warn('เลือกวันเริ่มมีผลก่อน')
+    return
+  }
   const done = await notify.run(
     createRateMutation.mutateAsync({
       typeId: activeTypeId.value,
@@ -347,7 +354,7 @@ function onDeleteRate(rateId: number): void {
           <InputNumber input-id="at-fallback" v-model="rateForm.fallback_amount" :min="0" placeholder="ยอดพื้น (เฉพาะอ้างอิง)" fluid />
           </FormField>
           <FormField id="at-from" label="วันเริ่มมีผล">
-          <InputText id="at-from" v-model="rateForm.effective_from" type="date" placeholder="วันเริ่มมีผล" />
+          <ThaiDateInput ref="rateDateInput" input-id="at-from" v-model="rateForm.effective_from" />
           </FormField>
           <FormField id="at-doc" label="เลขที่เอกสาร">
           <InputText id="at-doc" v-model="rateForm.doc_no" placeholder="เลขที่เอกสาร" />
@@ -360,8 +367,6 @@ function onDeleteRate(rateId: number): void {
           <Button
             label="เพิ่มอัตรา"
             :loading="createRateMutation.isPending.value"
-            :disabled="!rateForm.effective_from"
-            :title="!rateForm.effective_from ? 'เลือกวันเริ่มมีผลก่อน' : undefined"
             @click="onAddRate"
           ><template #icon><Plus aria-hidden="true" class="h-4 w-4 shrink-0" /></template></Button>
         </div>

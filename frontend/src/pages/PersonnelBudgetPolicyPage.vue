@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import { Plus } from '@lucide/vue'
-import { ref, computed } from 'vue'
+import { ref, computed, useTemplateRef } from 'vue'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
 import Button from 'primevue/button'
 import InputNumber from 'primevue/inputnumber'
-import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import PageHeader from '@/components/PageHeader.vue'
 import FormField from '@/components/FormField.vue'
+import ThaiDateInput from '@/components/ThaiDateInput.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import RowActions from '@/components/RowActions.vue'
@@ -23,6 +23,8 @@ import {
   useUpdatePersonnelBudgetPolicy,
 } from '@/queries/usePersonnel'
 import { useFiscalYearList } from '@/queries/useFiscalYears'
+
+const referenceDateInput = useTemplateRef<InstanceType<typeof ThaiDateInput>>('referenceDateInput')
 
 const notify = useNotify()
 
@@ -63,6 +65,7 @@ function openEdit(p: { id: number; fiscal_year_id: number; vacancy_rule: string 
 }
 
 async function onSave(): Promise<void> {
+  if (!referenceDateInput.value?.commitDraft()) return
   try {
     if (editingId.value) {
       await updateMutation.mutateAsync({
@@ -178,7 +181,7 @@ async function onSave(): Promise<void> {
             <InputNumber input-id="pbp-buffer" v-model="form.buffer_percent" :min="0" :max="100" fluid />
           </FormField>
           <FormField id="pbp-refdate" label="วันอ้างอิง">
-            <InputText id="pbp-refdate" v-model="form.reference_date" type="date" fluid />
+            <ThaiDateInput ref="referenceDateInput" input-id="pbp-refdate" v-model="form.reference_date" />
           </FormField>
         </div>
         <div class="flex justify-end gap-2 pt-2">

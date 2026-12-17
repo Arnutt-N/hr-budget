@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Plus } from '@lucide/vue'
-import { ref, computed, watch, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, onBeforeUnmount, useTemplateRef } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { z } from 'zod'
@@ -14,6 +14,7 @@ import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import PageHeader from '@/components/PageHeader.vue'
 import FormField from '@/components/FormField.vue'
+import ThaiDateInput from '@/components/ThaiDateInput.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import RowActions from '@/components/RowActions.vue'
@@ -38,6 +39,10 @@ import {
 import { useAllowanceTypeList } from '@/queries/useAllowances'
 import { CATEGORY_OPTIONS, OCCUPANCY_OPTIONS, categoryLabel, occupancyTag } from '@/lib/personnel'
 import type { PositionFilters } from '@/api/positions'
+
+const effectiveDateInput = useTemplateRef<InstanceType<typeof ThaiDateInput>>('effectiveDateInput')
+const versionDateInput = useTemplateRef<InstanceType<typeof ThaiDateInput>>('versionDateInput')
+const allowanceDateInput = useTemplateRef<InstanceType<typeof ThaiDateInput>>('allowanceDateInput')
 
 const notify = useNotify()
 
@@ -446,7 +451,7 @@ function confirmDeleteAllowance(allowanceId: number): void {
 
     <!-- Create/Edit dialog -->
     <Dialog v-model:visible="showDialog" :header="dialogTitle" modal class="w-full max-w-lg">
-      <form class="space-y-4" @submit.prevent="onSave">
+      <form class="space-y-4" @submit.prevent="(!effectiveDateInput || effectiveDateInput.commitDraft()) && onSave($event)">
         <div class="grid grid-cols-2 gap-3">
           <FormField id="pos-pay-no" label="เลขถือจ่าย" :error="errors.pay_no">
             <InputText
@@ -531,13 +536,12 @@ function confirmDeleteAllowance(allowanceId: number): void {
             />
           </FormField>
           <FormField id="pos-effective" label="วันเริ่มมีผล" :error="errors.effective_from">
-            <InputText
-              id="pos-effective"
+            <ThaiDateInput
+              ref="effectiveDateInput"
+              input-id="pos-effective"
               v-model="effectiveFrom"
-              type="date"
               :invalid="!!errors.effective_from"
               :aria-describedby="errors.effective_from ? 'pos-effective-error' : undefined"
-              fluid
             />
           </FormField>
         </div>
@@ -595,13 +599,12 @@ function confirmDeleteAllowance(allowanceId: number): void {
         <h3 class="mb-3 font-semibold text-white">เพิ่มเวอร์ชันใหม่ (ปิดเวอร์ชันเดิมอัตโนมัติ)</h3>
         <div class="grid grid-cols-3 gap-3">
           <FormField id="version-effective-from" label="วันเริ่มมีผล" :error="versionErrors.effective_from">
-            <InputText
-              id="version-effective-from"
+            <ThaiDateInput
+              ref="versionDateInput"
+              input-id="version-effective-from"
               v-model="vEffectiveFrom"
-              type="date"
               :invalid="!!versionErrors.effective_from"
               :aria-describedby="versionErrors.effective_from ? 'version-effective-from-error' : undefined"
-              fluid
             />
           </FormField>
           <FormField id="version-base-salary" label="เงินเดือน" :error="versionErrors.base_salary">
@@ -679,7 +682,7 @@ function confirmDeleteAllowance(allowanceId: number): void {
           <Button
             label="เพิ่มเวอร์ชัน"
             :loading="createVersionMutation.isPending.value"
-            @click="onAddVersion"
+            @click="versionDateInput?.commitDraft() && onAddVersion($event)"
           ><template #icon><Plus aria-hidden="true" class="h-4 w-4 shrink-0" /></template></Button>
         </div>
       </div>
@@ -728,13 +731,12 @@ function confirmDeleteAllowance(allowanceId: number): void {
             />
           </FormField>
           <FormField id="allowance-effective-from" label="วันเริ่มมีสิทธิ์" :error="allowanceErrors.effective_from">
-            <InputText
-              id="allowance-effective-from"
+            <ThaiDateInput
+              ref="allowanceDateInput"
+              input-id="allowance-effective-from"
               v-model="aEffectiveFrom"
-              type="date"
               :invalid="!!allowanceErrors.effective_from"
               :aria-describedby="allowanceErrors.effective_from ? 'allowance-effective-from-error' : undefined"
-              fluid
             />
           </FormField>
           <FormField id="allowance-doc-no" label="เลขที่คำสั่ง">
@@ -745,7 +747,7 @@ function confirmDeleteAllowance(allowanceId: number): void {
           <Button
             label="เพิ่มสิทธิ์"
             :loading="createAllowanceMutation.isPending.value"
-            @click="onAddAllowance"
+            @click="allowanceDateInput?.commitDraft() && onAddAllowance($event)"
           ><template #icon><Plus aria-hidden="true" class="h-4 w-4 shrink-0" /></template></Button>
         </div>
       </div>
