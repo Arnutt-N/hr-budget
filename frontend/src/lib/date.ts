@@ -13,8 +13,10 @@ const INPUT_PATTERN = 'DD/MM/BBBB'
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/
 const THAI_DATE_INPUT = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/
 const BE_OFFSET = 543
-const MIN_BE_YEAR = 2500
+const MIN_BE_YEAR = 2399
 const MAX_BE_YEAR = 2700
+const MIN_INPUT_ISO = `${MIN_BE_YEAR - BE_OFFSET}-01-01`
+const MAX_INPUT_ISO = `${MAX_BE_YEAR - BE_OFFSET}-12-31`
 
 function formatBuddhist(value: string | Date | null | undefined, pattern: string): string {
   if (!value) return '-'
@@ -60,7 +62,7 @@ function isoDay(iso: string | null | undefined): Dayjs | null {
 }
 
 export function isWithinBounds(iso: string, { min, max }: DateBounds): boolean {
-  return (!min || iso >= min) && (!max || iso <= max)
+  return iso >= MIN_INPUT_ISO && iso <= MAX_INPUT_ISO && (!min || iso >= min) && (!max || iso <= max)
 }
 
 function boundsMessage({ min, max }: DateBounds): string {
@@ -77,7 +79,7 @@ export function formatThaiDateInput(iso: string | null | undefined): string {
 
 /**
  * Read a typed "dd/mm/yyyy" Buddhist-era date into ISO `YYYY-MM-DD` (CE).
- * A year that is a plausible CE year (BE 2500-2700 minus 543) is rejected with
+ * A year that is a plausible CE year (within the supported range minus 543) is rejected with
  * the BE year to type instead, never converted silently.
  */
 export function parseThaiDateInput(text: string, bounds: DateBounds = {}): ThaiDateParse {
@@ -104,4 +106,61 @@ export function parseThaiDateInput(text: string, bounds: DateBounds = {}): ThaiD
   const iso = date.format(ISO_PATTERN)
   if (!isWithinBounds(iso, bounds)) return { kind: 'invalid', message: boundsMessage(bounds) }
   return { kind: 'valid', iso }
+}
+
+// Calendar helpers for ThaiDateInput. Every `iso` argument below is an
+// already-valid `YYYY-MM-DD`; dayjs reads that form as a local date.
+
+export type CalendarUnit = 'day' | 'month' | 'year'
+
+export interface CalendarMonth {
+  /** "ธันวาคม 2569" */
+  title: string
+  /** Sunday-first weeks of ISO days; null pads the cells outside the month. */
+  weeks: Array<Array<string | null>>
+}
+
+/** Sunday first, as dayjs numbers weekdays. */
+export const THAI_WEEKDAYS: ReadonlyArray<{ short: string; long: string }> = Array.from(
+  { length: 7 },
+  (_, weekday) => {
+    const day = dayjs().day(weekday)
+    return { short: day.format('dd'), long: day.format('dddd') }
+  },
+)
+
+export function todayIsoDate(): string {
+  return dayjs().format(ISO_PATTERN)
+}
+
+export function isIsoDate(value: string | null | undefined): value is string {
+  return isoDay(value) !== null
+}
+
+/** Month and year steps clamp to the last day of a shorter month. */
+export function shiftIsoDate(iso: string, amount: number, unit: CalendarUnit): string {
+  return dayjs(iso).add(amount, unit).format(ISO_PATTERN)
+}
+
+/** 0 = Sunday … 6 = Saturday. */
+export function weekdayOf(iso: string): number {
+  return dayjs(iso).day()
+}
+
+/** "17 ธันวาคม 2569" */
+export function formatThaiDateLong(iso: string): string {
+  return dayjs(iso).format('D MMMM BBBB')
+}
+
+export function calendarMonth(iso: string): CalendarMonth {
+  const first = dayjs(iso).startOf('month')
+  const cells: Array<string | null> = Array.from({ length: first.day() }, () => null)
+  for (let offset = 0; offset < first.daysInMonth(); offset += 1) {
+    cells.push(first.add(offset, 'day').format(ISO_PATTERN))
+  }
+  while (cells.length % 7 !== 0) cells.push(null)
+
+  const weeks: Array<Array<string | null>> = []
+  for (let start = 0; start < cells.length; start += 7) weeks.push(cells.slice(start, start + 7))
+  return { title: first.format('MMMM BBBB'), weeks }
 }

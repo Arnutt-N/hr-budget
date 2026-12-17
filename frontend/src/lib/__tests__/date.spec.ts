@@ -102,10 +102,10 @@ describe('parseThaiDateInput', () => {
     expect(result.kind === 'invalid' && result.message).toContain('2569')
   })
 
-  test('accepts BE years 2500 to 2700 and rejects years outside that window', () => {
-    expect(parseThaiDateInput('01/01/2500')).toEqual({ kind: 'valid', iso: '1957-01-01' })
+  test('accepts BE years 2399 to 2700, including the start of fiscal year 2400, and rejects years outside that window', () => {
+    expect(parseThaiDateInput('01/10/2399')).toEqual({ kind: 'valid', iso: '1856-10-01' })
     expect(parseThaiDateInput('31/12/2700')).toEqual({ kind: 'valid', iso: '2157-12-31' })
-    expect(parseThaiDateInput('31/12/2499').kind).toBe('invalid')
+    expect(parseThaiDateInput('31/12/2398').kind).toBe('invalid')
     expect(parseThaiDateInput('01/01/2701').kind).toBe('invalid')
   })
 
