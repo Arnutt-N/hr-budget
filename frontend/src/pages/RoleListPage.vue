@@ -166,7 +166,7 @@ function confirmToggle(role: Role): void {
         await updateMutation.mutateAsync({ id: role.id, data: { is_active: !role.is_active } })
         notify.success('อัปเดตสถานะบทบาทแล้ว')
       } catch (e: unknown) {
-        notify.error('อัปเดตไม่สำเร็จ', e)
+        notify.failure('อัปเดตไม่สำเร็จ', e)
       }
     },
   })
@@ -182,7 +182,7 @@ function onDelete(role: Role): void {
         await deleteMutation.mutateAsync(role.id)
         notify.success('ลบบทบาทสำเร็จ')
       } catch (e: unknown) {
-        notify.error('ลบไม่สำเร็จ', e)
+        notify.failure('ลบไม่สำเร็จ', e)
       }
     },
   })

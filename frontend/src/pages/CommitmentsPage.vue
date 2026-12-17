@@ -245,7 +245,7 @@ async function openEdit(row: Commitment): Promise<void> {
     }))
     showDialog.value = true
   } catch (e: unknown) {
-    notify.error('โหลดรายละเอียดไม่สำเร็จ', e)
+    notify.failure('โหลดรายละเอียดไม่สำเร็จ', e)
   }
 }
 
@@ -342,7 +342,7 @@ async function save(): Promise<void> {
     }
     showDialog.value = false
   } catch (e: unknown) {
-    notify.error('บันทึกไม่สำเร็จ', e)
+    notify.failure('บันทึกไม่สำเร็จ', e)
   } finally {
     saving.value = false
   }
@@ -356,7 +356,7 @@ function onDelete(row: Commitment): void {
         await deleteMutation.mutateAsync(row.id)
         notify.success('ลบรายการผูกพันสำเร็จ')
       } catch (e: unknown) {
-        notify.error('ลบไม่สำเร็จ', e)
+        notify.failure('ลบไม่สำเร็จ', e)
       }
     },
   })

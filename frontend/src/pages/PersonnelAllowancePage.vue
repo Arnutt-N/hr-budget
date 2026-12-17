@@ -77,7 +77,7 @@ async function onSave(): Promise<void> {
     notify.success('บันทึกการรับจริงสำเร็จ')
     showDialog.value = false
   } catch (e: unknown) {
-    notify.error('บันทึกไม่สำเร็จ', e)
+    notify.failure('บันทึกไม่สำเร็จ', e)
   }
 }
 
@@ -91,7 +91,7 @@ function confirmDelete(id: number): void {
         await deleteMutation.mutateAsync(id)
         notify.success('ลบสำเร็จ')
       } catch (e: unknown) {
-        notify.error('ลบไม่สำเร็จ', e)
+        notify.failure('ลบไม่สำเร็จ', e)
       }
     },
   })

@@ -89,7 +89,7 @@ const onSave = handleSubmit(async (values) => {
     }
     showDialog.value = false
   } catch (e: unknown) {
-    notify.error('บันทึกไม่สำเร็จ', e)
+    notify.failure('บันทึกไม่สำเร็จ', e)
   }
 })
 
@@ -101,7 +101,7 @@ function confirmDelete(item: BudgetCategoryItem): void {
         await deleteMutation.mutateAsync({ categoryId: props.categoryId, itemId: item.id })
         notify.success('ลบรายการสำเร็จ')
       } catch (e: unknown) {
-        notify.error('ลบไม่สำเร็จ', e)
+        notify.failure('ลบไม่สำเร็จ', e)
       }
     },
   })
@@ -112,7 +112,7 @@ async function restore(item: BudgetCategoryItem): Promise<void> {
     await restoreMutation.mutateAsync({ categoryId: props.categoryId, itemId: item.id })
     notify.success('กู้คืนรายการสำเร็จ')
   } catch (e: unknown) {
-    notify.error('กู้คืนไม่สำเร็จ', e)
+    notify.failure('กู้คืนไม่สำเร็จ', e)
   }
 }
 </script>

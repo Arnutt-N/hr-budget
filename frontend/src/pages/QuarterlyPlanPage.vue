@@ -224,7 +224,7 @@ async function save(): Promise<void> {
     }
     showDialog.value = false
   } catch (e: unknown) {
-    notify.error('บันทึกไม่สำเร็จ', e)
+    notify.failure('บันทึกไม่สำเร็จ', e)
   } finally {
     saving.value = false
   }
@@ -238,7 +238,7 @@ function onDelete(row: QuarterlyPlan): void {
         await deleteMutation.mutateAsync(row.id)
         notify.success('ลบแผนรายไตรมาสสำเร็จ')
       } catch (e: unknown) {
-        notify.error('ลบไม่สำเร็จ', e)
+        notify.failure('ลบไม่สำเร็จ', e)
       }
     },
   })

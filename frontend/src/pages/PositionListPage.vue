@@ -180,7 +180,7 @@ const onSave = handleSubmit(async (values) => {
     }
     showDialog.value = false
   } catch (e: unknown) {
-    notify.error('บันทึกไม่สำเร็จ', e)
+    notify.failure('บันทึกไม่สำเร็จ', e)
   }
 })
 
@@ -193,7 +193,7 @@ function confirmDelete(p: Position): void {
         page.value = 1
         notify.success('ลบอัตรากำลังสำเร็จ')
       } catch (e: unknown) {
-        notify.error('ลบไม่สำเร็จ', e)
+        notify.failure('ลบไม่สำเร็จ', e)
       }
     },
   })
@@ -293,7 +293,7 @@ const onAddVersion = handleVersionSubmit(async (values) => {
     })
     notify.success('เพิ่มเวอร์ชันสำเร็จ (เวอร์ชันเดิมถูกปิดอัตโนมัติ)')
   } catch (e: unknown) {
-    notify.error('เพิ่มเวอร์ชันไม่สำเร็จ', e)
+    notify.failure('เพิ่มเวอร์ชันไม่สำเร็จ', e)
   }
 })
 
@@ -345,7 +345,7 @@ const onAddAllowance = handleAllowanceSubmit(async (values) => {
     notify.success('เพิ่มสิทธิ์สำเร็จ')
     resetAllowanceForm({ values: { allowance_type_id: 0, effective_from: '', doc_no: '' } })
   } catch (e: unknown) {
-    notify.error('เพิ่มสิทธิ์ไม่สำเร็จ', e)
+    notify.failure('เพิ่มสิทธิ์ไม่สำเร็จ', e)
   }
 })
 
@@ -360,7 +360,7 @@ function confirmDeleteAllowance(allowanceId: number): void {
         await deleteAllowanceMutation.mutateAsync({ positionId: allowancePositionId.value, allowanceId })
         notify.success('ลบสิทธิ์สำเร็จ')
       } catch (e: unknown) {
-        notify.error('ลบไม่สำเร็จ', e)
+        notify.failure('ลบไม่สำเร็จ', e)
       }
     },
   })

@@ -65,7 +65,7 @@ function confirmDeleteSession(id: number, orgName: string): void {
         await deleteMut.mutateAsync(id)
         notify.success('ลบรอบการบันทึกสำเร็จ')
       } catch (e) {
-        notify.error('ลบไม่สำเร็จ', e)
+        notify.failure('ลบไม่สำเร็จ', e)
       }
     },
   })

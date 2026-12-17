@@ -101,7 +101,7 @@ const onSave = handleSubmit(async (values) => {
     }
     showDialog.value = false
   } catch (e: unknown) {
-    notify.error('บันทึกไม่สำเร็จ', e)
+    notify.failure('บันทึกไม่สำเร็จ', e)
   }
 })
 
@@ -113,7 +113,7 @@ function onDelete(fy: FiscalYear): void {
         await deleteMutation.mutateAsync(fy.id)
         notify.success('ลบปีงบประมาณสำเร็จ')
       } catch (e: unknown) {
-        notify.error('ลบไม่สำเร็จ', e)
+        notify.failure('ลบไม่สำเร็จ', e)
       }
     },
   })
@@ -129,7 +129,7 @@ function confirmSetCurrent(fy: FiscalYear): void {
         await setCurrentMutation.mutateAsync(fy.id)
         notify.success(`ตั้งปี ${fy.year} เป็นปีปัจจุบันแล้ว`)
       } catch (e: unknown) {
-        notify.error('ตั้งปีปัจจุบันไม่สำเร็จ', e)
+        notify.failure('ตั้งปีปัจจุบันไม่สำเร็จ', e)
       }
     },
   })

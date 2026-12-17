@@ -85,7 +85,7 @@ const onSave = handleSubmit(async (values) => {
     notify.success('เพิ่มอัตราเงินเดือนสำเร็จ')
     showDialog.value = false
   } catch (e: unknown) {
-    notify.error('บันทึกไม่สำเร็จ', e)
+    notify.failure('บันทึกไม่สำเร็จ', e)
   }
 })
 
@@ -97,7 +97,7 @@ function onDelete(s: SalaryScale): void {
         await deleteMutation.mutateAsync(s.id)
         notify.success('ลบสำเร็จ')
       } catch (e: unknown) {
-        notify.error('ลบไม่สำเร็จ', e)
+        notify.failure('ลบไม่สำเร็จ', e)
       }
     },
   })

@@ -81,7 +81,7 @@ function handleDelete(fileId: number, fileName: string): void {
         notify.success('ลบไฟล์สำเร็จ')
         emit('removed')
       } catch (e) {
-        notify.error('ลบไฟล์ไม่สำเร็จ', e, 'ลบไฟล์ไม่สำเร็จ')
+        notify.failure('ลบไฟล์ไม่สำเร็จ', e, 'ลบไฟล์ไม่สำเร็จ')
       }
     },
   })

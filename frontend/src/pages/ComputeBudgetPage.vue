@@ -70,7 +70,7 @@ async function runDryRun(): Promise<void> {
     result.value = await computeMutation.mutateAsync({ fiscalYearId: selectedYearId.value, dryRun: true })
     notify.success('คำนวณ (ทดลอง) สำเร็จ')
   } catch (e: unknown) {
-    notify.error('คำนวณไม่สำเร็จ', e)
+    notify.failure('คำนวณไม่สำเร็จ', e)
   }
 }
 
@@ -95,7 +95,7 @@ async function runCommit(confirmEmpty = false): Promise<void> {
     }
     notify.success('เขียนงบสำเร็จ', `${res?.written ?? 0} รายการ`)
   } catch (e: unknown) {
-    notify.error('เขียนงบไม่สำเร็จ', e)
+    notify.failure('เขียนงบไม่สำเร็จ', e)
   }
 }
 

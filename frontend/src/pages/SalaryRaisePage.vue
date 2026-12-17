@@ -36,7 +36,7 @@ async function onToggleInclude(r: SalaryRaiseRound, value: boolean): Promise<voi
     await includeMutation.mutateAsync({ roundId: r.id, include: value })
     notify.success(value ? `นับรอบ ${roundLabel(r)} ในงบแล้ว` : `ตัดรอบ ${roundLabel(r)} ออกจากงบแล้ว`)
   } catch (e: unknown) {
-    notify.error('อัปเดตไม่สำเร็จ', e)
+    notify.failure('อัปเดตไม่สำเร็จ', e)
   }
 }
 
@@ -65,7 +65,7 @@ async function onToggleStatus(p: SalaryRaiseProgress): Promise<void> {
       status: next,
     })
   } catch (e: unknown) {
-    notify.error('บันทึกไม่สำเร็จ', e)
+    notify.failure('บันทึกไม่สำเร็จ', e)
   }
 }
 
@@ -75,7 +75,7 @@ async function onSeedAll(): Promise<void> {
     const res = await seedMutation.mutateAsync(activeRoundId.value)
     notify.success(`สร้างแถวติดตาม ${res?.created ?? 0} หน่วยงาน`)
   } catch (e: unknown) {
-    notify.error('สร้างแถวไม่สำเร็จ', e)
+    notify.failure('สร้างแถวไม่สำเร็จ', e)
   }
 }
 </script>
