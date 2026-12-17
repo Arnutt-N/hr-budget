@@ -12,7 +12,7 @@ import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
-import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useDeleteAction } from '@/composables/useDeleteAction'
 import { useNotify } from '@/composables/useNotify'
 import Tag from 'primevue/tag'
 import { vaultFileDownloadUrl } from '@/api/vault'
@@ -32,7 +32,6 @@ import type { VaultFolder, VaultFile, Breadcrumb } from '@/types/vault'
 import { formatSize } from '@/lib/format'
 import FormField from '@/components/FormField.vue'
 
-const confirmDeletePrompt = useDeleteConfirm()
 const notify = useNotify()
 
 const { data: capabilities, isPending: capabilitiesLoading, isError: capabilitiesError, error: capabilitiesErr } = useVaultCapabilities()
@@ -69,9 +68,9 @@ const folders = computed<VaultFolder[]>(() => folderData.value?.folders ?? [])
 const breadcrumb = computed<Breadcrumb[]>(() => folderData.value?.breadcrumb ?? [])
 
 const createMutation = useCreateFolder()
-const deleteFolderMutation = useDeleteFolder()
+const confirmFolderDelete = useDeleteAction(useDeleteFolder(), { success: 'ลบโฟลเดอร์สำเร็จ' })
 const uploadMutation = useUploadVaultFile()
-const deleteFileMutation = useDeleteVaultFile()
+const confirmVaultFileDelete = useDeleteAction(useDeleteVaultFile(), { success: 'ลบไฟล์สำเร็จ' })
 const initMutation = useInitializeVaultYear()
 const initializing = computed(() => initMutation.isPending.value)
 
@@ -137,17 +136,7 @@ const onSave = handleSubmit(async (values) => {
 })
 
 function confirmDeleteFolder(folder: VaultFolder): void {
-  confirmDeletePrompt({
-    message: `ยืนยันลบโฟลเดอร์ "${folder.name}" และไฟล์ทั้งหมดภายใน?`,
-    accept: async () => {
-      try {
-        await deleteFolderMutation.mutateAsync(folder.id)
-        notify.success('ลบโฟลเดอร์สำเร็จ')
-      } catch (e: unknown) {
-        notify.failure('ลบไม่สำเร็จ', e)
-      }
-    },
-  })
+  confirmFolderDelete(`ยืนยันลบโฟลเดอร์ "${folder.name}" และไฟล์ทั้งหมดภายใน?`, folder.id)
 }
 
 // ── Upload ──────────────────────────────────────────────────────────────
@@ -174,17 +163,7 @@ async function onFileSelected(event: Event): Promise<void> {
 }
 
 function confirmDeleteFile(file: VaultFile): void {
-  confirmDeletePrompt({
-    message: `ยืนยันลบไฟล์ "${file.original_name}"?`,
-    accept: async () => {
-      try {
-        await deleteFileMutation.mutateAsync(file.id)
-        notify.success('ลบไฟล์สำเร็จ')
-      } catch (e: unknown) {
-        notify.failure('ลบไม่สำเร็จ', e)
-      }
-    },
-  })
+  confirmVaultFileDelete(`ยืนยันลบไฟล์ "${file.original_name}"?`, file.id)
 }
 
 </script>

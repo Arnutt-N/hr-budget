@@ -13,7 +13,7 @@ import InputNumber from 'primevue/inputnumber'
 import Tag from 'primevue/tag'
 import Message from 'primevue/message'
 import FormField from '@/components/FormField.vue'
-import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useDeleteAction } from '@/composables/useDeleteAction'
 import { useNotify } from '@/composables/useNotify'
 import type { BudgetCategoryItem } from '@/types/budget-category'
 import {
@@ -26,13 +26,12 @@ import {
 
 const props = defineProps<{ categoryId: number }>()
 
-const confirmDeletePrompt = useDeleteConfirm()
 const notify = useNotify()
 
 const { data: items, isLoading, isError, error } = useCategoryItems(() => props.categoryId)
 const createMutation = useCreateCategoryItem()
 const updateMutation = useUpdateCategoryItem()
-const deleteMutation = useDeleteCategoryItem()
+const confirmCategoryItemDelete = useDeleteAction(useDeleteCategoryItem(), { success: 'ลบรายการสำเร็จ' })
 const restoreMutation = useRestoreCategoryItem()
 
 const showDialog = ref(false)
@@ -94,17 +93,7 @@ const onSave = handleSubmit(async (values) => {
 })
 
 function confirmDelete(item: BudgetCategoryItem): void {
-  confirmDeletePrompt({
-    message: `ยืนยันลบรายการ "${item.name}"?`,
-    accept: async () => {
-      try {
-        await deleteMutation.mutateAsync({ categoryId: props.categoryId, itemId: item.id })
-        notify.success('ลบรายการสำเร็จ')
-      } catch (e: unknown) {
-        notify.failure('ลบไม่สำเร็จ', e)
-      }
-    },
-  })
+  confirmCategoryItemDelete(`ยืนยันลบรายการ "${item.name}"?`, { categoryId: props.categoryId, itemId: item.id })
 }
 
 async function restore(item: BudgetCategoryItem): Promise<void> {

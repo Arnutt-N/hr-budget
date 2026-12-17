@@ -19,7 +19,7 @@ import CommitmentSchedulesTimeline from '@/components/CommitmentSchedulesTimelin
 import RowActions from '@/components/RowActions.vue'
 import { numberFormats } from '@/lib/format'
 import { queryClient } from '@/lib/queryClient'
-import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useDeleteAction } from '@/composables/useDeleteAction'
 import { useNotify } from '@/composables/useNotify'
 import { useSelectedFiscalYear, useFiscalYearOptions } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
@@ -44,7 +44,6 @@ import type {
 } from '@/types/budget-document'
 
 const notify = useNotify()
-const confirmDelete = useDeleteConfirm()
 
 const { selected: selectedYear } = useSelectedFiscalYear()
 const yearOptions = useFiscalYearOptions()
@@ -349,22 +348,12 @@ async function save(): Promise<void> {
 }
 
 function onDelete(row: Commitment): void {
-  confirmDelete({
-    message: `ยืนยันลบรายการ "${row.item_name}"?`,
-    accept: async () => {
-      try {
-        await deleteMutation.mutateAsync(row.id)
-        notify.success('ลบรายการผูกพันสำเร็จ')
-      } catch (e: unknown) {
-        notify.failure('ลบไม่สำเร็จ', e)
-      }
-    },
-  })
+  confirmCommitmentDelete(`ยืนยันลบรายการ "${row.item_name}"?`, row.id)
 }
 
 const createMutation = useCreateCommitment()
 const updateMutation = useUpdateCommitment()
-const deleteMutation = useDeleteCommitment()
+const confirmCommitmentDelete = useDeleteAction(useDeleteCommitment(), { success: 'ลบรายการผูกพันสำเร็จ' })
 </script>
 
 <template>

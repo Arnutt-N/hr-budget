@@ -17,7 +17,7 @@ import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import RowActions from '@/components/RowActions.vue'
-import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useDeleteAction } from '@/composables/useDeleteAction'
 import { useNotify } from '@/composables/useNotify'
 import type { Division } from '@/types/division'
 import {
@@ -28,12 +28,11 @@ import {
 } from '@/queries/useDivisions'
 
 const notify = useNotify()
-const confirmDelete = useDeleteConfirm()
 
 const { data: divisions, isLoading, isError, error } = useDivisionList()
 const createMutation = useCreateDivision()
 const updateMutation = useUpdateDivision()
-const deleteMutation = useDeleteDivision()
+const confirmDivisionDelete = useDeleteAction(useDeleteDivision(), { success: 'ลบกอง/สำนักสำเร็จ' })
 
 // Same labels as migration 009 divisions.type enum
 const TYPE_LABELS: Record<string, string> = {
@@ -113,17 +112,7 @@ const onSave = handleSubmit(async (values) => {
 })
 
 function onDelete(division: Division): void {
-  confirmDelete({
-    message: `ยืนยันลบกอง/สำนัก "${division.name_th}"?`,
-    accept: async () => {
-      try {
-        await deleteMutation.mutateAsync(division.id)
-        notify.success('ลบกอง/สำนักสำเร็จ')
-      } catch (e: unknown) {
-        notify.failure('ลบไม่สำเร็จ', e)
-      }
-    },
-  })
+  confirmDivisionDelete(`ยืนยันลบกอง/สำนัก "${division.name_th}"?`, division.id)
 }
 
 async function moveOrder(divisionId: number, direction: -1 | 1): Promise<void> {

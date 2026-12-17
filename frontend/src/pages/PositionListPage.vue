@@ -17,7 +17,7 @@ import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import RowActions from '@/components/RowActions.vue'
-import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useDeleteAction } from '@/composables/useDeleteAction'
 import { useNotify } from '@/composables/useNotify'
 import { formatThaiDate } from '@/lib/date'
 import type { Position, EmployeeCategory } from '@/types/position'
@@ -39,7 +39,6 @@ import { useAllowanceTypeList } from '@/queries/useAllowances'
 import { CATEGORY_OPTIONS, OCCUPANCY_OPTIONS, categoryLabel, occupancyTag } from '@/lib/personnel'
 import type { PositionFilters } from '@/api/positions'
 
-const confirmDeletePrompt = useDeleteConfirm()
 const notify = useNotify()
 
 const filters = ref<PositionFilters>({})
@@ -68,7 +67,12 @@ function onPage(event: { page: number }): void {
 const { data: organizations } = useOrganizationList()
 const createMutation = useCreatePosition()
 const updateMutation = useUpdatePosition()
-const deleteMutation = useDeletePosition()
+const confirmPositionDelete = useDeleteAction(useDeletePosition(), {
+  success: 'ลบอัตรากำลังสำเร็จ',
+  onDeleted: () => {
+    page.value = 1
+  },
+})
 
 // ---------- create/edit dialog ----------
 const showDialog = ref(false)
@@ -185,18 +189,7 @@ const onSave = handleSubmit(async (values) => {
 })
 
 function confirmDelete(p: Position): void {
-  confirmDeletePrompt({
-    message: `ยืนยันลบอัตราเลขถือจ่าย ${p.pay_no}?`,
-    accept: async () => {
-      try {
-        await deleteMutation.mutateAsync(p.id)
-        page.value = 1
-        notify.success('ลบอัตรากำลังสำเร็จ')
-      } catch (e: unknown) {
-        notify.failure('ลบไม่สำเร็จ', e)
-      }
-    },
-  })
+  confirmPositionDelete(`ยืนยันลบอัตราเลขถือจ่าย ${p.pay_no}?`, p.id)
 }
 
 // ---------- versions dialog ----------
@@ -302,7 +295,7 @@ const showAllowances = ref(false)
 const allowancePositionId = ref<number | null>(null)
 const { data: allowances, isLoading: allowancesLoading } = usePositionAllowances(allowancePositionId)
 const createAllowanceMutation = useCreatePositionAllowance()
-const deleteAllowanceMutation = useDeletePositionAllowance()
+const confirmPositionAllowanceDelete = useDeleteAction(useDeletePositionAllowance(), { success: 'ลบสิทธิ์สำเร็จ' })
 const { data: allowanceTypes } = useAllowanceTypeList()
 
 const allowanceSchema = toTypedSchema(
@@ -350,20 +343,10 @@ const onAddAllowance = handleAllowanceSubmit(async (values) => {
 })
 
 function confirmDeleteAllowance(allowanceId: number): void {
+  if (!allowancePositionId.value) return
   const target = allowances.value?.find((a) => a.id === allowanceId)
   const name = target?.allowance_name ?? `#${allowanceId}`
-  confirmDeletePrompt({
-    message: `ลบสิทธิ์เงินเพิ่ม "${name}"?`,
-    accept: async () => {
-      if (!allowancePositionId.value) return
-      try {
-        await deleteAllowanceMutation.mutateAsync({ positionId: allowancePositionId.value, allowanceId })
-        notify.success('ลบสิทธิ์สำเร็จ')
-      } catch (e: unknown) {
-        notify.failure('ลบไม่สำเร็จ', e)
-      }
-    },
-  })
+  confirmPositionAllowanceDelete(`ลบสิทธิ์เงินเพิ่ม "${name}"?`, { positionId: allowancePositionId.value, allowanceId })
 }
 </script>
 

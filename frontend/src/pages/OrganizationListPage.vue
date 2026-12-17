@@ -18,7 +18,7 @@ import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import RowActions from '@/components/RowActions.vue'
-import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useDeleteAction } from '@/composables/useDeleteAction'
 import { useNotify } from '@/composables/useNotify'
 import type { Organization } from '@/types/organization'
 import {
@@ -29,7 +29,6 @@ import {
 } from '@/queries/useOrganizations'
 
 const notify = useNotify()
-const confirmDelete = useDeleteConfirm()
 
 const page = ref(1)
 const perPage = 25
@@ -42,7 +41,12 @@ function onPage(event: { page: number }): void {
 }
 const createMutation = useCreateOrganization()
 const updateMutation = useUpdateOrganization()
-const deleteMutation = useDeleteOrganization()
+const confirmOrganizationDelete = useDeleteAction(useDeleteOrganization(), {
+  success: 'ลบหน่วยงานสำเร็จ',
+  onDeleted: () => {
+    page.value = 1
+  },
+})
 
 // Same labels as legacy Organization::getTypeLabels()
 const ORG_TYPE_LABELS: Record<string, string> = {
@@ -114,18 +118,7 @@ const onSave = handleSubmit(async (values) => {
 })
 
 function onDelete(org: Organization): void {
-  confirmDelete({
-    message: `ยืนยันลบหน่วยงาน "${org.name_th}"?`,
-    accept: async () => {
-      try {
-        await deleteMutation.mutateAsync(org.id)
-        page.value = 1
-        notify.success('ลบหน่วยงานสำเร็จ')
-      } catch (e: unknown) {
-        notify.failure('ลบไม่สำเร็จ', e)
-      }
-    },
-  })
+  confirmOrganizationDelete(`ยืนยันลบหน่วยงาน "${org.name_th}"?`, org.id)
 }
 
 async function toggleActive(org: Organization, nextActive: boolean): Promise<void> {

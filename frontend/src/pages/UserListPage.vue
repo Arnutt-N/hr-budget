@@ -19,7 +19,7 @@ import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import RowActions from '@/components/RowActions.vue'
-import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useDeleteAction } from '@/composables/useDeleteAction'
 import { useNotify } from '@/composables/useNotify'
 import type { User, UpdateUser } from '@/types/user'
 import { useUserPage, useCreateUser, useUpdateUser, useDeleteUser } from '@/queries/useUsers'
@@ -27,7 +27,6 @@ import { useAuthStore } from '@/stores/auth'
 import { useMyPermissions } from '@/queries/usePermissions'
 
 const notify = useNotify()
-const confirmDelete = useDeleteConfirm()
 const router = useRouter()
 const auth = useAuthStore()
 const { data: myPermissions } = useMyPermissions()
@@ -43,7 +42,12 @@ function onPage(event: { page: number }): void {
 }
 const createMutation = useCreateUser()
 const updateMutation = useUpdateUser()
-const deleteMutation = useDeleteUser()
+const confirmUserDelete = useDeleteAction(useDeleteUser(), {
+  success: 'ลบผู้ใช้สำเร็จ',
+  onDeleted: () => {
+    page.value = 1
+  },
+})
 
 const isSuperAdmin = computed(
   () => auth.user?.role === 'admin' || myPermissions.value?.is_super_admin === true,
@@ -124,18 +128,7 @@ const onSave = handleSubmit(async (values) => {
 })
 
 function onDelete(user: User): void {
-  confirmDelete({
-    message: `ยืนยันลบผู้ใช้ "${user.name}"?`,
-    accept: async () => {
-      try {
-        await deleteMutation.mutateAsync(user.id)
-        page.value = 1
-        notify.success('ลบผู้ใช้สำเร็จ')
-      } catch (e: unknown) {
-        notify.failure('ลบไม่สำเร็จ', e)
-      }
-    },
-  })
+  confirmUserDelete(`ยืนยันลบผู้ใช้ "${user.name}"?`, user.id)
 }
 
 function roleSeverity(r: string): string {

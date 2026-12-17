@@ -17,7 +17,7 @@ import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import RowActions from '@/components/RowActions.vue'
-import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useDeleteAction } from '@/composables/useDeleteAction'
 import { useNotify } from '@/composables/useNotify'
 import { formatThaiDate } from '@/lib/date'
 import type { SalaryScale } from '@/types/salary'
@@ -26,11 +26,10 @@ import { CATEGORY_OPTIONS, categoryLabel } from '@/lib/personnel'
 import { useSalaryScaleList, useCreateSalaryScale, useDeleteSalaryScale } from '@/queries/useSalary'
 
 const notify = useNotify()
-const confirmDelete = useDeleteConfirm()
 
 const { data: scales, isLoading, isError, error, refetch } = useSalaryScaleList()
 const createMutation = useCreateSalaryScale()
-const deleteMutation = useDeleteSalaryScale()
+const confirmSalaryScaleDelete = useDeleteAction(useDeleteSalaryScale(), { success: 'ลบสำเร็จ' })
 
 const showDialog = ref(false)
 const saving = computed(() => createMutation.isPending.value)
@@ -90,17 +89,7 @@ const onSave = handleSubmit(async (values) => {
 })
 
 function onDelete(s: SalaryScale): void {
-  confirmDelete({
-    message: `ยืนยันลบอัตรา ${categoryLabel(s.employee_category)} ระดับ ${s.level_code}?`,
-    accept: async () => {
-      try {
-        await deleteMutation.mutateAsync(s.id)
-        notify.success('ลบสำเร็จ')
-      } catch (e: unknown) {
-        notify.failure('ลบไม่สำเร็จ', e)
-      }
-    },
-  })
+  confirmSalaryScaleDelete(`ยืนยันลบอัตรา ${categoryLabel(s.employee_category)} ระดับ ${s.level_code}?`, s.id)
 }
 </script>
 

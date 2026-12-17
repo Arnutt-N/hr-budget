@@ -17,7 +17,7 @@ import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import RowActions from '@/components/RowActions.vue'
-import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useDeleteAction } from '@/composables/useDeleteAction'
 import { useNotify } from '@/composables/useNotify'
 import type { TargetType } from '@/types/target-type'
 import {
@@ -28,12 +28,11 @@ import {
 } from '@/queries/useTargetTypes'
 
 const notify = useNotify()
-const confirmDelete = useDeleteConfirm()
 
 const { data: targetTypes, isLoading, isError, error } = useTargetTypeList()
 const createMutation = useCreateTargetType()
 const updateMutation = useUpdateTargetType()
-const deleteMutation = useDeleteTargetType()
+const confirmTargetTypeDelete = useDeleteAction(useDeleteTargetType(), { success: 'ลบประเภทเป้าหมายสำเร็จ' })
 
 const showDialog = ref(false)
 const editingId = ref<number | null>(null)
@@ -90,17 +89,7 @@ const onSave = handleSubmit(async (values) => {
 })
 
 function onDelete(tt: TargetType): void {
-  confirmDelete({
-    message: `ยืนยันลบประเภทเป้าหมาย "${tt.name_th}"?`,
-    accept: async () => {
-      try {
-        await deleteMutation.mutateAsync(tt.id)
-        notify.success('ลบประเภทเป้าหมายสำเร็จ')
-      } catch (e: unknown) {
-        notify.failure('ลบไม่สำเร็จ', e)
-      }
-    },
-  })
+  confirmTargetTypeDelete(`ยืนยันลบประเภทเป้าหมาย "${tt.name_th}"?`, tt.id)
 }
 </script>
 

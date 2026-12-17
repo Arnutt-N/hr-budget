@@ -16,7 +16,7 @@ import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import RowActions from '@/components/RowActions.vue'
-import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useDeleteAction } from '@/composables/useDeleteAction'
 import { useNotify } from '@/composables/useNotify'
 import type { Target, CreateTarget, UpdateTarget } from '@/types/target'
 import {
@@ -31,12 +31,11 @@ import { useOrganizationList } from '@/queries/useOrganizations'
 import { useCategoryList } from '@/queries/useCategories'
 
 const notify = useNotify()
-const confirmDelete = useDeleteConfirm()
 
 const { data: targets, isLoading, isError, error } = useTargetList()
 const createMutation = useCreateTarget()
 const updateMutation = useUpdateTarget()
-const deleteMutation = useDeleteTarget()
+const confirmTargetDelete = useDeleteAction(useDeleteTarget(), { success: 'ลบเป้าหมายสำเร็จ' })
 
 // Dropdown data sources
 const { data: targetTypes } = useTargetTypeList()
@@ -174,17 +173,7 @@ const onSave = handleSubmit(async (values) => {
 
 function onDelete(target: Target): void {
   const when = `ปี ${target.fiscal_year ?? '—'}${target.quarter ? ` ไตรมาส ${target.quarter}` : ''}`
-  confirmDelete({
-    message: `ยืนยันลบเป้าหมาย (${when})?`,
-    accept: async () => {
-      try {
-        await deleteMutation.mutateAsync(target.id)
-        notify.success('ลบเป้าหมายสำเร็จ')
-      } catch (e: unknown) {
-        notify.failure('ลบไม่สำเร็จ', e)
-      }
-    },
-  })
+  confirmTargetDelete(`ยืนยันลบเป้าหมาย (${when})?`, target.id)
 }
 </script>
 

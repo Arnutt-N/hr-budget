@@ -18,7 +18,7 @@ import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import { useAppConfirm } from '@/composables/useAppConfirm'
-import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useDeleteAction } from '@/composables/useDeleteAction'
 import { useNotify } from '@/composables/useNotify'
 import type { Role, Permission } from '@/types/rbac'
 import {
@@ -31,14 +31,13 @@ import { usePermissionCatalogue } from '@/queries/usePermissions'
 import { activeSeverity } from '@/lib/rbac'
 
 const confirmAction = useAppConfirm()
-const confirmDelete = useDeleteConfirm()
 const notify = useNotify()
 
 const { data: roles, isLoading, isError, error } = useRoleList()
 const { data: permissions } = usePermissionCatalogue()
 const createMutation = useCreateRole()
 const updateMutation = useUpdateRole()
-const deleteMutation = useDeleteRole()
+const confirmRoleDelete = useDeleteAction(useDeleteRole(), { success: 'ลบบทบาทสำเร็จ', header: 'ยืนยันลบบทบาท' })
 
 // Permission catalogue grouped by resource for the picker.
 const ROOT_GROUP = 'อื่น ๆ'
@@ -173,19 +172,7 @@ function confirmToggle(role: Role): void {
 }
 
 function onDelete(role: Role): void {
-  // Custom header/copy overrides the shared delete-confirm defaults via spread
-  confirmDelete({
-    header: 'ยืนยันลบบทบาท',
-    message: `ลบบทบาท "${role.name_th}" อย่างถาวร? ต้องถอนสิทธิ์ผู้ใช้ที่ถูกมอบบทบาทนี้ออกก่อน`,
-    accept: async () => {
-      try {
-        await deleteMutation.mutateAsync(role.id)
-        notify.success('ลบบทบาทสำเร็จ')
-      } catch (e: unknown) {
-        notify.failure('ลบไม่สำเร็จ', e)
-      }
-    },
-  })
+  confirmRoleDelete(`ลบบทบาท "${role.name_th}" อย่างถาวร? ต้องถอนสิทธิ์ผู้ใช้ที่ถูกมอบบทบาทนี้ออกก่อน`, role.id)
 }
 </script>
 

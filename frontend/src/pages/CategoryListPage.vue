@@ -14,7 +14,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
-import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useDeleteAction } from '@/composables/useDeleteAction'
 import { useNotify } from '@/composables/useNotify'
 import CategoryItemsPanel from '@/components/CategoryItemsPanel.vue'
 import RowActions from '@/components/RowActions.vue'
@@ -27,12 +27,11 @@ import {
 } from '@/queries/useCategories'
 
 const notify = useNotify()
-const confirmDelete = useDeleteConfirm()
 
 const { data: categories, isLoading, isError, error } = useCategoryList()
 const createMutation = useCreateCategory()
 const updateMutation = useUpdateCategory()
-const deleteMutation = useDeleteCategory()
+const confirmCategoryDelete = useDeleteAction(useDeleteCategory(), { success: 'ลบหมวดสำเร็จ' })
 
 // Expanded rows show the items panel (nested DataTable)
 const expandedRows = ref<Record<number, boolean>>({})
@@ -92,17 +91,7 @@ const onSave = handleSubmit(async (values) => {
 })
 
 function onDelete(cat: BudgetCategory): void {
-  confirmDelete({
-    message: `ยืนยันลบหมวด "${cat.name_th}"? รายการทั้งหมดในหมวดจะถูกลบด้วย`,
-    accept: async () => {
-      try {
-        await deleteMutation.mutateAsync(cat.id)
-        notify.success('ลบหมวดสำเร็จ')
-      } catch (e: unknown) {
-        notify.failure('ลบไม่สำเร็จ', e)
-      }
-    },
-  })
+  confirmCategoryDelete(`ยืนยันลบหมวด "${cat.name_th}"? รายการทั้งหมดในหมวดจะถูกลบด้วย`, cat.id)
 }
 </script>
 
