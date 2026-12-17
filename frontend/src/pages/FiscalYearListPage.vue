@@ -18,7 +18,7 @@ import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import RowActions from '@/components/RowActions.vue'
 import { useAppConfirm } from '@/composables/useAppConfirm'
-import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useDeleteAction } from '@/composables/useDeleteAction'
 import { useNotify } from '@/composables/useNotify'
 import { formatThaiDate } from '@/lib/date'
 import type { FiscalYear } from '@/types/fiscal-year'
@@ -32,12 +32,11 @@ import {
 
 const notify = useNotify()
 const confirmAction = useAppConfirm()
-const confirmDelete = useDeleteConfirm()
 
 const { data: fiscalYears, isLoading, isError, error } = useFiscalYearList()
 const createMutation = useCreateFiscalYear()
 const updateMutation = useUpdateFiscalYear()
-const deleteMutation = useDeleteFiscalYear()
+const confirmFiscalYearDelete = useDeleteAction(useDeleteFiscalYear(), { success: 'ลบปีงบประมาณสำเร็จ' })
 const setCurrentMutation = useSetCurrentFiscalYear()
 
 const showDialog = ref(false)
@@ -106,17 +105,7 @@ const onSave = handleSubmit(async (values) => {
 })
 
 function onDelete(fy: FiscalYear): void {
-  confirmDelete({
-    message: `ยืนยันลบปีงบประมาณ ${fy.year}?`,
-    accept: async () => {
-      try {
-        await deleteMutation.mutateAsync(fy.id)
-        notify.success('ลบปีงบประมาณสำเร็จ')
-      } catch (e: unknown) {
-        notify.failure('ลบไม่สำเร็จ', e)
-      }
-    },
-  })
+  confirmFiscalYearDelete(`ยืนยันลบปีงบประมาณ ${fy.year}?`, fy.id)
 }
 
 function confirmSetCurrent(fy: FiscalYear): void {
@@ -125,12 +114,10 @@ function confirmSetCurrent(fy: FiscalYear): void {
     message: `ตั้งปีงบประมาณ ${fy.year} เป็นปีปัจจุบัน?`,
     header: 'ยืนยันการตั้งปีปัจจุบัน',
     accept: async () => {
-      try {
-        await setCurrentMutation.mutateAsync(fy.id)
-        notify.success(`ตั้งปี ${fy.year} เป็นปีปัจจุบันแล้ว`)
-      } catch (e: unknown) {
-        notify.failure('ตั้งปีปัจจุบันไม่สำเร็จ', e)
-      }
+      await notify.run(setCurrentMutation.mutateAsync(fy.id), {
+        success: `ตั้งปี ${fy.year} เป็นปีปัจจุบันแล้ว`,
+        error: 'ตั้งปีปัจจุบันไม่สำเร็จ',
+      })
     },
   })
 }

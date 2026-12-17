@@ -37,9 +37,7 @@ vi.mock('@/queries/useOrganizations', () => ({
   useDeleteOrganization: () => ({ mutateAsync: mockMutateDelete, isPending: ref(false) }),
 }))
 
-vi.mock('@/composables/useNotify', () => ({
-  useNotify: () => ({ success: vi.fn(), error: vi.fn() }),
-}))
+vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
 
 vi.mock('@/composables/useDeleteConfirm', () => ({
   useDeleteConfirm: () => vi.fn(),

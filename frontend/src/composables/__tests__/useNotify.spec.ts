@@ -98,4 +98,24 @@ describe('useNotify', () => {
       expect(lastToast().detail).toBe('ลองอีกครั้ง')
     })
   })
+
+  describe('run', () => {
+    const messages = { success: 'บันทึกสำเร็จ', error: 'บันทึกไม่สำเร็จ' }
+
+    test('a fulfilled task shows only the success toast and reports true', async () => {
+      const done = await useNotify().run(Promise.resolve({ id: 1 }), messages)
+
+      expect(done).toBe(true)
+      expect(addMock).toHaveBeenCalledOnce()
+      expect(lastToast()).toStrictEqual({ severity: 'success', summary: 'บันทึกสำเร็จ', life: 3000 })
+    })
+
+    test('a rejected task shows only the failure toast with its message and reports false', async () => {
+      const done = await useNotify().run(Promise.reject(new Error('รหัสซ้ำ')), messages)
+
+      expect(done).toBe(false)
+      expect(addMock).toHaveBeenCalledOnce()
+      expect(lastToast()).toStrictEqual({ severity: 'error', summary: 'บันทึกไม่สำเร็จ', detail: 'รหัสซ้ำ', life: 5000 })
+    })
+  })
 })

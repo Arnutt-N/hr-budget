@@ -17,7 +17,7 @@ import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import RowActions from '@/components/RowActions.vue'
-import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useDeleteAction } from '@/composables/useDeleteAction'
 import { useNotify } from '@/composables/useNotify'
 import { formatThaiDate } from '@/lib/date'
 import type { SalaryScale } from '@/types/salary'
@@ -26,11 +26,10 @@ import { CATEGORY_OPTIONS, categoryLabel } from '@/lib/personnel'
 import { useSalaryScaleList, useCreateSalaryScale, useDeleteSalaryScale } from '@/queries/useSalary'
 
 const notify = useNotify()
-const confirmDelete = useDeleteConfirm()
 
 const { data: scales, isLoading, isError, error, refetch } = useSalaryScaleList()
 const createMutation = useCreateSalaryScale()
-const deleteMutation = useDeleteSalaryScale()
+const confirmSalaryScaleDelete = useDeleteAction(useDeleteSalaryScale(), { success: 'ลบสำเร็จ' })
 
 const showDialog = ref(false)
 const saving = computed(() => createMutation.isPending.value)
@@ -73,34 +72,22 @@ const onSave = handleSubmit(async (values) => {
     notify.error('อัตราขั้นสูงต้องไม่ต่ำกว่าขั้นต่ำ')
     return
   }
-  try {
-    await createMutation.mutateAsync({
+  const done = await notify.run(
+    createMutation.mutateAsync({
       employee_category: values.employee_category as EmployeeCategory,
       level_code: values.level_code,
       min_amount: values.min_amount,
       max_amount: values.max_amount,
       effective_from: values.effective_from,
       doc_no: values.doc_no || null,
-    })
-    notify.success('เพิ่มอัตราเงินเดือนสำเร็จ')
-    showDialog.value = false
-  } catch (e: unknown) {
-    notify.failure('บันทึกไม่สำเร็จ', e)
-  }
+    }),
+    { success: 'เพิ่มอัตราเงินเดือนสำเร็จ', error: 'บันทึกไม่สำเร็จ' },
+  )
+  if (done) showDialog.value = false
 })
 
 function onDelete(s: SalaryScale): void {
-  confirmDelete({
-    message: `ยืนยันลบอัตรา ${categoryLabel(s.employee_category)} ระดับ ${s.level_code}?`,
-    accept: async () => {
-      try {
-        await deleteMutation.mutateAsync(s.id)
-        notify.success('ลบสำเร็จ')
-      } catch (e: unknown) {
-        notify.failure('ลบไม่สำเร็จ', e)
-      }
-    },
-  })
+  confirmSalaryScaleDelete(`ยืนยันลบอัตรา ${categoryLabel(s.employee_category)} ระดับ ${s.level_code}?`, s.id)
 }
 </script>
 

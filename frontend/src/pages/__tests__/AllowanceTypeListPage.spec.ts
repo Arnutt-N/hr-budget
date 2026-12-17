@@ -7,9 +7,6 @@ import AllowanceTypeListPage from '../AllowanceTypeListPage.vue'
 import type { AllowanceType } from '@/types/allowance'
 
 const updateMutateAsync = vi.fn()
-const notifySuccess = vi.fn()
-const notifyError = vi.fn()
-const notifyWarn = vi.fn()
 
 const sampleType: AllowanceType = {
   id: 7,
@@ -28,14 +25,7 @@ const sampleType: AllowanceType = {
   is_active: 1,
 }
 
-vi.mock('@/composables/useNotify', () => ({
-  useNotify: () => ({
-    success: notifySuccess,
-    error: notifyError,
-    warn: notifyWarn,
-    info: vi.fn(),
-  }),
-}))
+vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
 
 vi.mock('@/composables/useDeleteConfirm', () => ({
   useDeleteConfirm: () => vi.fn(),
@@ -76,9 +66,6 @@ describe('AllowanceTypeListPage', () => {
   beforeEach(() => {
     updateMutateAsync.mockReset()
     updateMutateAsync.mockResolvedValue({})
-    notifySuccess.mockReset()
-    notifyError.mockReset()
-    notifyWarn.mockReset()
   })
 
   test('renders code column and แก้ไข button, and saves updated code', async () => {

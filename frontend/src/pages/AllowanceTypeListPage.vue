@@ -15,7 +15,7 @@ import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import RowActions from '@/components/RowActions.vue'
-import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useDeleteAction } from '@/composables/useDeleteAction'
 import { useNotify } from '@/composables/useNotify'
 import { formatThaiDate } from '@/lib/date'
 import type { AllowanceType } from '@/types/allowance'
@@ -28,7 +28,6 @@ import {
 } from '@/queries/useAllowances'
 
 const notify = useNotify()
-const confirmDelete = useDeleteConfirm()
 
 const { data: types, isLoading, isError, error } = useAllowanceTypeList()
 const updateMutation = useUpdateAllowanceType()
@@ -89,8 +88,8 @@ async function onSaveEdit(): Promise<void> {
   const reportScope: string[] = []
   if (editForm.value.report_scope_personnel) reportScope.push('personnel')
   if (editForm.value.report_scope_operating) reportScope.push('operating')
-  try {
-    await updateMutation.mutateAsync({
+  const done = await notify.run(
+    updateMutation.mutateAsync({
       id: editing.value.id,
       data: {
         code,
@@ -102,12 +101,10 @@ async function onSaveEdit(): Promise<void> {
         legal_ref: editForm.value.legal_ref,
         is_active: editForm.value.is_active,
       },
-    })
-    notify.success('บันทึกการแก้ไขสำเร็จ')
-    showEdit.value = false
-  } catch (e: unknown) {
-    notify.failure('บันทึกไม่สำเร็จ', e)
-  }
+    }),
+    { success: 'บันทึกการแก้ไขสำเร็จ', error: 'บันทึกไม่สำเร็จ' },
+  )
+  if (done) showEdit.value = false
 }
 
 // ---------- rates dialog ----------
@@ -116,7 +113,7 @@ const activeTypeId = ref<number | null>(null)
 const activeType = computed(() => types.value?.find((t) => t.id === activeTypeId.value) ?? null)
 const { data: rates, isLoading: ratesLoading } = useAllowanceRates(activeTypeId)
 const createRateMutation = useCreateAllowanceRate()
-const deleteRateMutation = useDeleteAllowanceRate()
+const confirmAllowanceRateDelete = useDeleteAction(useDeleteAllowanceRate(), { success: 'ลบอัตราสำเร็จ' })
 
 const rateForm = ref({
   level_code: '',
@@ -150,8 +147,8 @@ function openRates(t: AllowanceType): void {
 
 async function onAddRate(): Promise<void> {
   if (!activeTypeId.value || !rateForm.value.effective_from) return
-  try {
-    await createRateMutation.mutateAsync({
+  const done = await notify.run(
+    createRateMutation.mutateAsync({
       typeId: activeTypeId.value,
       data: {
         level_code: rateForm.value.level_code || null,
@@ -162,29 +159,17 @@ async function onAddRate(): Promise<void> {
         effective_from: rateForm.value.effective_from,
         doc_no: rateForm.value.doc_no || null,
       },
-    })
-    notify.success('บันทึกอัตราสำเร็จ')
-    rateForm.value = { ...rateForm.value, amount: null, percent: null, derives_from_type_id: null, fallback_amount: null, doc_no: '' }
-  } catch (e: unknown) {
-    notify.failure('บันทึกอัตราไม่สำเร็จ', e)
-  }
+    }),
+    { success: 'บันทึกอัตราสำเร็จ', error: 'บันทึกอัตราไม่สำเร็จ' },
+  )
+  if (done) rateForm.value = { ...rateForm.value, amount: null, percent: null, derives_from_type_id: null, fallback_amount: null, doc_no: '' }
 }
 
 function onDeleteRate(rateId: number): void {
+  if (!activeTypeId.value) return
   const rate = rates.value?.find((r) => r.id === rateId)
   const rateLabel = rate?.level_code ?? (rate?.amount != null ? `${rate.amount} บาท` : `#${rateId}`)
-  confirmDelete({
-    message: `ยืนยันลบอัตรา "${rateLabel}"?`,
-    accept: async () => {
-      if (!activeTypeId.value) return
-      try {
-        await deleteRateMutation.mutateAsync({ typeId: activeTypeId.value, rateId })
-        notify.success('ลบอัตราสำเร็จ')
-      } catch (e: unknown) {
-        notify.failure('ลบไม่สำเร็จ', e)
-      }
-    },
-  })
+  confirmAllowanceRateDelete(`ยืนยันลบอัตรา "${rateLabel}"?`, { typeId: activeTypeId.value, rateId })
 }
 </script>
 

@@ -12,7 +12,7 @@ import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
-import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useDeleteAction } from '@/composables/useDeleteAction'
 import { useNotify } from '@/composables/useNotify'
 import Tag from 'primevue/tag'
 import { vaultFileDownloadUrl } from '@/api/vault'
@@ -32,7 +32,6 @@ import type { VaultFolder, VaultFile, Breadcrumb } from '@/types/vault'
 import { formatSize } from '@/lib/format'
 import FormField from '@/components/FormField.vue'
 
-const confirmDeletePrompt = useDeleteConfirm()
 const notify = useNotify()
 
 const { data: capabilities, isPending: capabilitiesLoading, isError: capabilitiesError, error: capabilitiesErr } = useVaultCapabilities()
@@ -69,9 +68,9 @@ const folders = computed<VaultFolder[]>(() => folderData.value?.folders ?? [])
 const breadcrumb = computed<Breadcrumb[]>(() => folderData.value?.breadcrumb ?? [])
 
 const createMutation = useCreateFolder()
-const deleteFolderMutation = useDeleteFolder()
+const confirmFolderDelete = useDeleteAction(useDeleteFolder(), { success: 'ลบโฟลเดอร์สำเร็จ' })
 const uploadMutation = useUploadVaultFile()
-const deleteFileMutation = useDeleteVaultFile()
+const confirmVaultFileDelete = useDeleteAction(useDeleteVaultFile(), { success: 'ลบไฟล์สำเร็จ' })
 const initMutation = useInitializeVaultYear()
 const initializing = computed(() => initMutation.isPending.value)
 
@@ -122,32 +121,20 @@ function openCreate(): void {
 }
 
 const onSave = handleSubmit(async (values) => {
-  try {
-    await createMutation.mutateAsync({
+  const done = await notify.run(
+    createMutation.mutateAsync({
       name: values.name,
       description: values.description || null,
       parent_id: currentFolderId.value,
       fiscal_year: currentFolderId.value === null ? year.value : null,
-    })
-    notify.success('สร้างโฟลเดอร์สำเร็จ')
-    showDialog.value = false
-  } catch (e: unknown) {
-    notify.failure('สร้างไม่สำเร็จ', e)
-  }
+    }),
+    { success: 'สร้างโฟลเดอร์สำเร็จ', error: 'สร้างไม่สำเร็จ' },
+  )
+  if (done) showDialog.value = false
 })
 
 function confirmDeleteFolder(folder: VaultFolder): void {
-  confirmDeletePrompt({
-    message: `ยืนยันลบโฟลเดอร์ "${folder.name}" และไฟล์ทั้งหมดภายใน?`,
-    accept: async () => {
-      try {
-        await deleteFolderMutation.mutateAsync(folder.id)
-        notify.success('ลบโฟลเดอร์สำเร็จ')
-      } catch (e: unknown) {
-        notify.failure('ลบไม่สำเร็จ', e)
-      }
-    },
-  })
+  confirmFolderDelete(`ยืนยันลบโฟลเดอร์ "${folder.name}" และไฟล์ทั้งหมดภายใน?`, folder.id)
 }
 
 // ── Upload ──────────────────────────────────────────────────────────────
@@ -163,28 +150,15 @@ async function onFileSelected(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   if (!file || currentFolderId.value === null) return
-  try {
-    await uploadMutation.mutateAsync({ folderId: currentFolderId.value, file })
-    notify.success('อัปโหลดไฟล์สำเร็จ')
-  } catch (e: unknown) {
-    notify.failure('อัปโหลดไม่สำเร็จ', e)
-  } finally {
-    input.value = ''
-  }
+  await notify.run(uploadMutation.mutateAsync({ folderId: currentFolderId.value, file }), {
+    success: 'อัปโหลดไฟล์สำเร็จ',
+    error: 'อัปโหลดไม่สำเร็จ',
+  })
+  input.value = ''
 }
 
 function confirmDeleteFile(file: VaultFile): void {
-  confirmDeletePrompt({
-    message: `ยืนยันลบไฟล์ "${file.original_name}"?`,
-    accept: async () => {
-      try {
-        await deleteFileMutation.mutateAsync(file.id)
-        notify.success('ลบไฟล์สำเร็จ')
-      } catch (e: unknown) {
-        notify.failure('ลบไม่สำเร็จ', e)
-      }
-    },
-  })
+  confirmVaultFileDelete(`ยืนยันลบไฟล์ "${file.original_name}"?`, file.id)
 }
 
 </script>

@@ -17,7 +17,7 @@ import ComparisonChart from '@/components/ComparisonChart.vue'
 import RowActions from '@/components/RowActions.vue'
 import { numberFormats } from '@/lib/format'
 import { formatThaiDate } from '@/lib/date'
-import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useDeleteAction } from '@/composables/useDeleteAction'
 import { useNotify } from '@/composables/useNotify'
 import { useSelectedFiscalYear, useFiscalYearOptions } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
@@ -37,7 +37,6 @@ import type {
 } from '@/types/budget-document'
 
 const notify = useNotify()
-const confirmDelete = useDeleteConfirm()
 
 const { selected: selectedYear } = useSelectedFiscalYear()
 const yearOptions = useFiscalYearOptions()
@@ -231,22 +230,12 @@ async function save(): Promise<void> {
 }
 
 function onDelete(row: QuarterlyPlan): void {
-  confirmDelete({
-    message: `ยืนยันลบแผนรายไตรมาสของ "${row.plan_name ?? row.org_name}"?`,
-    accept: async () => {
-      try {
-        await deleteMutation.mutateAsync(row.id)
-        notify.success('ลบแผนรายไตรมาสสำเร็จ')
-      } catch (e: unknown) {
-        notify.failure('ลบไม่สำเร็จ', e)
-      }
-    },
-  })
+  confirmQuarterlyPlanDelete(`ยืนยันลบแผนรายไตรมาสของ "${row.plan_name ?? row.org_name}"?`, row.id)
 }
 
 const createMutation = useCreateQuarterlyPlan()
 const updateMutation = useUpdateQuarterlyPlan()
-const deleteMutation = useDeleteQuarterlyPlan()
+const confirmQuarterlyPlanDelete = useDeleteAction(useDeleteQuarterlyPlan(), { success: 'ลบแผนรายไตรมาสสำเร็จ' })
 </script>
 
 <template>

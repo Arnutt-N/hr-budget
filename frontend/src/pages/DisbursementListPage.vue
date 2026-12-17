@@ -13,12 +13,11 @@ import { useDisbursementSessions, useDeleteSession } from '@/queries/useDisburse
 import { useFiscalYearOptions } from '@/queries/useFiscalYears'
 import { formatThaiDate } from '@/lib/date'
 import { useDisbursementWizard } from '@/stores/disbursementWizard'
-import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useDeleteAction } from '@/composables/useDeleteAction'
 import { useNotify } from '@/composables/useNotify'
 import { MONTH_LABELS, MONTH_OPTIONS, type SessionFilters } from '@/types/disbursement'
 
 const router = useRouter()
-const confirmDelete = useDeleteConfirm()
 const notify = useNotify()
 const wizard = useDisbursementWizard()
 
@@ -34,7 +33,7 @@ const meta = computed(() => query.data.value?.meta ?? null)
 const currentPage = computed(() => meta.value?.page ?? 1)
 const totalRecords = computed(() => meta.value?.total ?? 0)
 
-const deleteMut = useDeleteSession()
+const confirmSessionDelete = useDeleteAction(useDeleteSession(), { success: 'ลบรอบการบันทึกสำเร็จ' })
 
 const fiscalYearOptions = useFiscalYearOptions()
 
@@ -58,17 +57,7 @@ function startWizard(): void {
 }
 
 function confirmDeleteSession(id: number, orgName: string): void {
-  confirmDelete({
-    message: `ยืนยันลบรอบการบันทึกของ "${orgName}"? ข้อมูลการเบิกจ่ายทั้งหมดในรอบนี้จะถูกลบ`,
-    accept: async () => {
-      try {
-        await deleteMut.mutateAsync(id)
-        notify.success('ลบรอบการบันทึกสำเร็จ')
-      } catch (e) {
-        notify.failure('ลบไม่สำเร็จ', e)
-      }
-    },
-  })
+  confirmSessionDelete(`ยืนยันลบรอบการบันทึกของ "${orgName}"? ข้อมูลการเบิกจ่ายทั้งหมดในรอบนี้จะถูกลบ`, id)
 }
 </script>
 

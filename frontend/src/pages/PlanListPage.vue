@@ -18,20 +18,19 @@ import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import RowActions from '@/components/RowActions.vue'
-import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { useDeleteAction } from '@/composables/useDeleteAction'
 import { useNotify } from '@/composables/useNotify'
 import type { Plan } from '@/types/plan'
 import { usePlanList, useCreatePlan, useUpdatePlan, useDeletePlan } from '@/queries/usePlans'
 import { useFiscalYearList, useFiscalYearOptions } from '@/queries/useFiscalYears'
 
 const notify = useNotify()
-const confirmDelete = useDeleteConfirm()
 
 const { data: plans, isLoading, isError, error } = usePlanList()
 const { data: fiscalYears } = useFiscalYearList()
 const createMutation = useCreatePlan()
 const updateMutation = useUpdatePlan()
-const deleteMutation = useDeletePlan()
+const confirmPlanDelete = useDeleteAction(useDeletePlan(), { success: 'ลบแผนงานสำเร็จ' })
 
 const yearOptions = useFiscalYearOptions()
 
@@ -113,17 +112,7 @@ const onSave = handleSubmit(async (values) => {
 })
 
 function onDelete(plan: Plan): void {
-  confirmDelete({
-    message: `ยืนยันลบแผนงาน "${plan.name_th}"?`,
-    accept: async () => {
-      try {
-        await deleteMutation.mutateAsync(plan.id)
-        notify.success('ลบแผนงานสำเร็จ')
-      } catch (e: unknown) {
-        notify.failure('ลบไม่สำเร็จ', e)
-      }
-    },
-  })
+  confirmPlanDelete(`ยืนยันลบแผนงาน "${plan.name_th}"?`, plan.id)
 }
 </script>
 
