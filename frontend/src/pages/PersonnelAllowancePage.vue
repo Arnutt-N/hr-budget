@@ -64,20 +64,18 @@ async function onSave(): Promise<void> {
     notify.error('กรุณากรอกข้อมูลให้ครบ', `ยังขาด: ${missing.join('、 ')}`)
     return
   }
-  try {
-    await createMutation.mutateAsync({
+  const done = await notify.run(
+    createMutation.mutateAsync({
       person_id: form.value.person_id,
       position_id: form.value.position_id,
       allowance_type_id: form.value.allowance_type_id,
       amount: form.value.amount,
       effective_from: form.value.effective_from,
       doc_no: form.value.doc_no || null,
-    })
-    notify.success('บันทึกการรับจริงสำเร็จ')
-    showDialog.value = false
-  } catch (e: unknown) {
-    notify.failure('บันทึกไม่สำเร็จ', e)
-  }
+    }),
+    { success: 'บันทึกการรับจริงสำเร็จ', error: 'บันทึกไม่สำเร็จ' },
+  )
+  if (done) showDialog.value = false
 }
 
 function confirmDelete(id: number): void {

@@ -123,14 +123,11 @@ function onDelete(org: Organization): void {
 
 async function toggleActive(org: Organization, nextActive: boolean): Promise<void> {
   togglingId.value = org.id
-  try {
-    await updateMutation.mutateAsync({ id: org.id, data: { is_active: nextActive } })
-    notify.success(nextActive ? 'เปิดใช้งานหน่วยงานแล้ว' : 'ปิดใช้งานหน่วยงานแล้ว')
-  } catch (e: unknown) {
-    notify.failure('เปลี่ยนสถานะไม่สำเร็จ', e)
-  } finally {
-    togglingId.value = null
-  }
+  await notify.run(updateMutation.mutateAsync({ id: org.id, data: { is_active: nextActive } }), {
+    success: nextActive ? 'เปิดใช้งานหน่วยงานแล้ว' : 'ปิดใช้งานหน่วยงานแล้ว',
+    error: 'เปลี่ยนสถานะไม่สำเร็จ',
+  })
+  togglingId.value = null
 }
 </script>
 

@@ -161,12 +161,10 @@ function confirmToggle(role: Role): void {
     header: turningOff ? 'ยืนยันปิดบทบาท' : 'ยืนยันเปิดบทบาท',
     acceptLabel: turningOff ? 'ปิดใช้งาน' : 'เปิดใช้งาน',
     accept: async () => {
-      try {
-        await updateMutation.mutateAsync({ id: role.id, data: { is_active: !role.is_active } })
-        notify.success('อัปเดตสถานะบทบาทแล้ว')
-      } catch (e: unknown) {
-        notify.failure('อัปเดตไม่สำเร็จ', e)
-      }
+      await notify.run(updateMutation.mutateAsync({ id: role.id, data: { is_active: !role.is_active } }), {
+        success: 'อัปเดตสถานะบทบาทแล้ว',
+        error: 'อัปเดตไม่สำเร็จ',
+      })
     },
   })
 }

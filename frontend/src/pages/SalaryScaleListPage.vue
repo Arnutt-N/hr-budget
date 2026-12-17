@@ -72,20 +72,18 @@ const onSave = handleSubmit(async (values) => {
     notify.error('อัตราขั้นสูงต้องไม่ต่ำกว่าขั้นต่ำ')
     return
   }
-  try {
-    await createMutation.mutateAsync({
+  const done = await notify.run(
+    createMutation.mutateAsync({
       employee_category: values.employee_category as EmployeeCategory,
       level_code: values.level_code,
       min_amount: values.min_amount,
       max_amount: values.max_amount,
       effective_from: values.effective_from,
       doc_no: values.doc_no || null,
-    })
-    notify.success('เพิ่มอัตราเงินเดือนสำเร็จ')
-    showDialog.value = false
-  } catch (e: unknown) {
-    notify.failure('บันทึกไม่สำเร็จ', e)
-  }
+    }),
+    { success: 'เพิ่มอัตราเงินเดือนสำเร็จ', error: 'บันทึกไม่สำเร็จ' },
+  )
+  if (done) showDialog.value = false
 })
 
 function onDelete(s: SalaryScale): void {

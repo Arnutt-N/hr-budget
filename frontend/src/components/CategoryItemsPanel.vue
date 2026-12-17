@@ -97,12 +97,10 @@ function confirmDelete(item: BudgetCategoryItem): void {
 }
 
 async function restore(item: BudgetCategoryItem): Promise<void> {
-  try {
-    await restoreMutation.mutateAsync({ categoryId: props.categoryId, itemId: item.id })
-    notify.success('กู้คืนรายการสำเร็จ')
-  } catch (e: unknown) {
-    notify.failure('กู้คืนไม่สำเร็จ', e)
-  }
+  await notify.run(restoreMutation.mutateAsync({ categoryId: props.categoryId, itemId: item.id }), {
+    success: 'กู้คืนรายการสำเร็จ',
+    error: 'กู้คืนไม่สำเร็จ',
+  })
 }
 </script>
 

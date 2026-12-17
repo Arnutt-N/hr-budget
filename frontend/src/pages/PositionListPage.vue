@@ -267,8 +267,8 @@ function openVersions(p: Position): void {
 
 const onAddVersion = handleVersionSubmit(async (values) => {
   if (!activePositionId.value) return
-  try {
-    await createVersionMutation.mutateAsync({
+  await notify.run(
+    createVersionMutation.mutateAsync({
       id: activePositionId.value,
       data: {
         organization_id: values.organization_id,
@@ -283,11 +283,9 @@ const onAddVersion = handleVersionSubmit(async (values) => {
         effective_from: values.effective_from,
         order_doc_no: values.order_doc_no || null,
       },
-    })
-    notify.success('เพิ่มเวอร์ชันสำเร็จ (เวอร์ชันเดิมถูกปิดอัตโนมัติ)')
-  } catch (e: unknown) {
-    notify.failure('เพิ่มเวอร์ชันไม่สำเร็จ', e)
-  }
+    }),
+    { success: 'เพิ่มเวอร์ชันสำเร็จ (เวอร์ชันเดิมถูกปิดอัตโนมัติ)', error: 'เพิ่มเวอร์ชันไม่สำเร็จ' },
+  )
 })
 
 // ---------- allowances dialog ----------
@@ -326,20 +324,18 @@ function openAllowances(p: Position): void {
 
 const onAddAllowance = handleAllowanceSubmit(async (values) => {
   if (!allowancePositionId.value) return
-  try {
-    await createAllowanceMutation.mutateAsync({
+  const done = await notify.run(
+    createAllowanceMutation.mutateAsync({
       positionId: allowancePositionId.value,
       data: {
         allowance_type_id: values.allowance_type_id,
         effective_from: values.effective_from,
         doc_no: values.doc_no || null,
       },
-    })
-    notify.success('เพิ่มสิทธิ์สำเร็จ')
-    resetAllowanceForm({ values: { allowance_type_id: 0, effective_from: '', doc_no: '' } })
-  } catch (e: unknown) {
-    notify.failure('เพิ่มสิทธิ์ไม่สำเร็จ', e)
-  }
+    }),
+    { success: 'เพิ่มสิทธิ์สำเร็จ', error: 'เพิ่มสิทธิ์ไม่สำเร็จ' },
+  )
+  if (done) resetAllowanceForm({ values: { allowance_type_id: 0, effective_from: '', doc_no: '' } })
 })
 
 function confirmDeleteAllowance(allowanceId: number): void {

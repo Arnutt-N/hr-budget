@@ -55,19 +55,17 @@ function openCreate(): void {
 
 async function onSave(): Promise<void> {
   if (!form.value.position_id || !form.value.fiscal_year_id) return
-  try {
-    await createMutation.mutateAsync({
+  const done = await notify.run(
+    createMutation.mutateAsync({
       position_id: form.value.position_id,
       fiscal_year_id: form.value.fiscal_year_id,
       type: form.value.type as 'ready_to_fill',
       doc_no: form.value.doc_no || null,
       doc_date: form.value.doc_date || null,
-    })
-    notify.success('บันทึกหลักฐานสรรหาสำเร็จ')
-    showDialog.value = false
-  } catch (e: unknown) {
-    notify.failure('บันทึกไม่สำเร็จ', e)
-  }
+    }),
+    { success: 'บันทึกหลักฐานสรรหาสำเร็จ', error: 'บันทึกไม่สำเร็จ' },
+  )
+  if (done) showDialog.value = false
 }
 
 function confirmDelete(item: { id: number; pay_no: string | null }): void {

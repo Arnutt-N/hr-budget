@@ -114,12 +114,10 @@ function confirmSetCurrent(fy: FiscalYear): void {
     message: `ตั้งปีงบประมาณ ${fy.year} เป็นปีปัจจุบัน?`,
     header: 'ยืนยันการตั้งปีปัจจุบัน',
     accept: async () => {
-      try {
-        await setCurrentMutation.mutateAsync(fy.id)
-        notify.success(`ตั้งปี ${fy.year} เป็นปีปัจจุบันแล้ว`)
-      } catch (e: unknown) {
-        notify.failure('ตั้งปีปัจจุบันไม่สำเร็จ', e)
-      }
+      await notify.run(setCurrentMutation.mutateAsync(fy.id), {
+        success: `ตั้งปี ${fy.year} เป็นปีปัจจุบันแล้ว`,
+        error: 'ตั้งปีปัจจุบันไม่สำเร็จ',
+      })
     },
   })
 }

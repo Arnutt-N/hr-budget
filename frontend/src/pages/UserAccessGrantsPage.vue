@@ -110,12 +110,7 @@ function confirmRevoke(g: AccessGrant): void {
     header: 'ยืนยันถอนสิทธิ์',
     acceptLabel: 'ถอนสิทธิ์',
     accept: async () => {
-      try {
-        await deleteMutation.mutateAsync(g.id)
-        notify.success('ถอนสิทธิ์สำเร็จ')
-      } catch (e: unknown) {
-        notify.failure('ถอนสิทธิ์ไม่สำเร็จ', e)
-      }
+      await notify.run(deleteMutation.mutateAsync(g.id), { success: 'ถอนสิทธิ์สำเร็จ', error: 'ถอนสิทธิ์ไม่สำเร็จ' })
     },
   })
 }

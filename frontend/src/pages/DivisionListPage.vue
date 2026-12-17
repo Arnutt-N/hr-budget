@@ -141,14 +141,12 @@ async function moveOrder(divisionId: number, direction: -1 | 1): Promise<void> {
     updates.push({ id: current.id, sort_order: currentOrder + 1 })
   }
 
-  try {
-    await Promise.all(
+  await notify.run(
+    Promise.all(
       updates.map((u) => updateMutation.mutateAsync({ id: u.id, data: { sort_order: u.sort_order } })),
-    )
-    notify.success('จัดลำดับกอง/สำนักสำเร็จ')
-  } catch (e: unknown) {
-    notify.failure('จัดลำดับไม่สำเร็จ', e)
-  }
+    ),
+    { success: 'จัดลำดับกอง/สำนักสำเร็จ', error: 'จัดลำดับไม่สำเร็จ' },
+  )
 }
 
 const activeSortField = ref<string | null>(null)

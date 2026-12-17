@@ -32,12 +32,10 @@ function roundLabel(r: SalaryRaiseRound): string {
 }
 
 async function onToggleInclude(r: SalaryRaiseRound, value: boolean): Promise<void> {
-  try {
-    await includeMutation.mutateAsync({ roundId: r.id, include: value })
-    notify.success(value ? `นับรอบ ${roundLabel(r)} ในงบแล้ว` : `ตัดรอบ ${roundLabel(r)} ออกจากงบแล้ว`)
-  } catch (e: unknown) {
-    notify.failure('อัปเดตไม่สำเร็จ', e)
-  }
+  await notify.run(includeMutation.mutateAsync({ roundId: r.id, include: value }), {
+    success: value ? `นับรอบ ${roundLabel(r)} ในงบแล้ว` : `ตัดรอบ ${roundLabel(r)} ออกจากงบแล้ว`,
+    error: 'อัปเดตไม่สำเร็จ',
+  })
 }
 
 // ---------- progress dialog ----------
