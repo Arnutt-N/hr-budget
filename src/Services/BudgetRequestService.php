@@ -14,9 +14,11 @@ use App\Repositories\BudgetRequestApprovalRepository;
 use App\Repositories\BudgetRequestItemRepository;
 use App\Repositories\BudgetRequestRepository;
 use App\Services\BudgetRequest\BudgetCeilingExceededException;
+use App\Services\BudgetRequest\BudgetCeilingGuard;
 use App\Services\BudgetRequest\BudgetCeilingUnavailableException;
 use App\Services\BudgetRequest\BudgetRequestException;
 use App\Services\BudgetRequest\IdempotencyKeyConflictException;
+use App\Services\BudgetRequest\NestedCeilingLockException;
 use App\Services\BudgetRequest\RequestNotCreatedException;
 use App\Services\BudgetRequest\RequestNotUpdatedException;
 use App\Services\BudgetRequest\StaleRevisionException;
@@ -33,6 +35,7 @@ final class BudgetRequestService
         private readonly NotificationService $notificationService = new NotificationService(),
         private readonly AccessScopeResolver $scopeResolver = new AccessScopeResolver(),
         private readonly ApprovalChainService $approvalChain = new ApprovalChainService(),
+        private readonly BudgetCeilingGuard $ceiling = new BudgetCeilingGuard(),
     ) {}
 
     /**
@@ -114,33 +117,18 @@ final class BudgetRequestService
             return $replayId;
         }
 
-        Database::beginTransaction();
-        try {
-            // Must stay the FIRST statement: the lookup below is a plain
-            // SELECT and would pin the snapshot (see lockCeiling()).
-            if ($dto->orgId !== null) {
-                $this->lockCeiling($dto->orgId);
-            }
-
+        $write = function () use ($userId, $dto, $key, $contentHash, $totalAmount, $itemRows): int {
             // Again after the lock: a same-key request we waited on has
             // committed by now, and counting it twice could fail the ceiling.
             $replayId = $this->replayIdFor($userId, $key, $contentHash);
             if ($replayId !== null) {
-                Database::commit();
                 return $replayId;
             }
 
-            // Budget ceiling BEFORE the new commitment lands (PR-09 P1):
-            // allocated_received + transfer_in - transfer_out over live
-            // allocations for (fiscal_year, org_id) must cover the existing
-            // committed total plus this request. No allocation row = no
-            // ceiling configured, so the check is skipped (legacy path). A
+            // Budget ceiling BEFORE the new commitment lands (PR-09 P1). A
             // 0.00 request adds no commitment, so it never needs the ceiling.
-            if ($dto->orgId !== null
-                && bccomp($totalAmount, '0', 2) > 0
-                && $this->ceilingExceeded($dto->fiscalYear, $dto->orgId, $totalAmount, false)
-            ) {
-                throw new BudgetCeilingExceededException();
+            if ($dto->orgId !== null && bccomp($totalAmount, '0', 2) > 0) {
+                $this->ceiling->assertFits($dto->fiscalYear, $dto->orgId, $totalAmount);
             }
 
             $requestId = $this->requestRepo->insert([
@@ -162,13 +150,16 @@ final class BudgetRequestService
             }
 
             $this->approvalRepo->log($requestId, 'created', $userId);
-            Database::commit();
             return $requestId;
-        } catch (BudgetRequestException $e) {
-            Database::rollback();
+        };
+
+        try {
+            return $dto->orgId === null
+                ? Database::transaction($write)
+                : $this->ceiling->withLock($dto->orgId, $write);
+        } catch (BudgetRequestException | NestedCeilingLockException $e) {
             throw $e;
         } catch (\Throwable $e) {
-            Database::rollback();
             // A parallel request with the same key committed first: the UNIQUE
             // index refused our insert. Read the winner OUTSIDE the failed
             // transaction (its snapshot predates the winner) and replay it.
@@ -221,80 +212,6 @@ final class BudgetRequestService
             'items' => $items,
         ];
         return hash('sha256', json_encode($payload, JSON_UNESCAPED_UNICODE) ?: '');
-    }
-
-    /**
-     * A locking read, taken before any plain SELECT: InnoDB's default
-     * REPEATABLE READ fixes the snapshot at the first plain SELECT, and a
-     * locking read pins none, so a writer that waited here reads the previous
-     * writer's commit afterwards. It locks allocation rows, not a range of
-     * budget_requests: gap locks do not conflict with each other, so two
-     * writers could both pass a range lock and then deadlock on their inserts.
-     *
-     * Keyed on organization_id alone, on purpose. budget_allocations has no
-     * (fiscal_year, organization_id) index, so that pair makes MySQL intersect
-     * the two single-column indexes and lock the rows of both, in two passes.
-     * Writers on crossing buckets then take each other's rows in opposite
-     * order and deadlock (measured: 1690 deadlocks in 12000 transactions,
-     * lock-deadlock-stress-g.fy-org.txt). The organization index alone is one
-     * pass in id order over rows no other organization shares, so different
-     * organizations never wait on each other and the same one only queues
-     * (0 in 12000). The price is that one org's fiscal years share a lock.
-     */
-    private function lockCeiling(int $orgId): void
-    {
-        $lock = Database::getInstance()->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql'
-            ? ' FOR UPDATE'
-            : '';
-        try {
-            Database::query('SELECT id FROM budget_allocations WHERE organization_id = ?' . $lock, [$orgId]);
-        } catch (\Throwable $e) {
-            throw self::ceilingUnavailable($e);
-        }
-    }
-
-    private function ceilingExceeded(int $fiscalYear, int $orgId, string $amount, bool $amountStored): bool
-    {
-        try {
-            $alloc = Database::queryOne(
-                "SELECT COUNT(*) AS cnt,
-                        COALESCE(SUM(allocated_received), 0) AS rec,
-                        COALESCE(SUM(transfer_in), 0) AS tin,
-                        COALESCE(SUM(transfer_out), 0) AS tout
-                 FROM budget_allocations
-                 WHERE fiscal_year = ? AND organization_id = ? AND status = 'active' AND deleted_at IS NULL
-                   AND (allocated_received <> 0 OR transfer_in <> 0 OR transfer_out <> 0)",
-                [$fiscalYear, $orgId]
-            );
-        } catch (\Throwable $e) {
-            throw self::ceilingUnavailable($e);
-        }
-        if ($alloc === null || (int) ($alloc['cnt'] ?? 0) === 0) {
-            return false; // nothing received or transferred for this (year, org) yet: no ceiling
-        }
-        $ceiling = bcsub(bcadd((string) $alloc['rec'], (string) $alloc['tin'], 2), (string) $alloc['tout'], 2);
-        if (bccomp($ceiling, '0', 2) <= 0) {
-            return bccomp($amount, '0', 2) > 0;
-        }
-
-        try {
-            $committedRow = Database::queryOne(
-                "SELECT COALESCE(SUM(total_amount), 0) AS committed FROM budget_requests
-                 WHERE fiscal_year = ? AND org_id = ? AND request_status IN ('draft','saved','pending','approved')",
-                [$fiscalYear, $orgId]
-            );
-        } catch (\Throwable $e) {
-            throw self::ceilingUnavailable($e);
-        }
-        $committed = (string) ($committedRow['committed'] ?? '0');
-        $total = $amountStored ? $committed : bcadd($committed, $amount, 2);
-        return bccomp($total, $ceiling, 2) > 0;
-    }
-
-    private static function ceilingUnavailable(\Throwable $cause): BudgetCeilingUnavailableException
-    {
-        error_log("[BudgetRequestService::ceilingExceeded] cannot read the budget ceiling: {$cause->getMessage()}");
-        return new BudgetCeilingUnavailableException($cause);
     }
 
     /**
@@ -437,9 +354,9 @@ final class BudgetRequestService
             $updateData['org_id'] = $dto->orgId;
         }
 
+        $itemRows = [];
         if ($dto->items !== null) {
             $totalAmount = '0';
-            $itemRows = [];
             foreach ($dto->items as $item) {
                 $itemRows[] = $item->toInsertArray();
                 $totalAmount = bcadd($totalAmount, $item->amount(), 2);
@@ -452,22 +369,19 @@ final class BudgetRequestService
         // PR-09 P1 optimistic lock: the client seeds its edit from the
         // revision it loaded. A second tab that still holds the old revision
         // loses with a 409 and the first save stays intact, even when the
-        // stale payload changes nothing.
+        // stale payload changes nothing. It must also be the revision read
+        // here: the write is conditioned on it, so the row it lands on is the
+        // one the ceiling decision below was computed from.
+        if ((int) ($request['revision'] ?? 0) !== $revision) {
+            throw new StaleRevisionException();
+        }
         if ($updateData === []) {
-            if ((int) ($request['revision'] ?? 0) !== $revision) {
-                throw new StaleRevisionException();
-            }
             return;
         }
 
         $grown = self::grownCommitment($request, $updateData);
 
-        Database::beginTransaction();
-        try {
-            if ($grown !== null) {
-                $this->lockCeiling($grown['orgId']);
-            }
-
+        $write = function () use ($userId, $id, $request, $revision, $updateData, $grown, $dto, $itemRows): void {
             $updated = $this->requestRepo->updateWhereRevision(
                 $id,
                 (string) $request['request_status'],
@@ -478,8 +392,9 @@ final class BudgetRequestService
                 throw new StaleRevisionException();
             }
 
-            if ($grown !== null && $this->ceilingExceeded($grown['fiscalYear'], $grown['orgId'], $grown['amount'], true)) {
-                throw new BudgetCeilingExceededException();
+            // Checked after the revision write so a stale tab still gets its 409 first.
+            if ($grown !== null) {
+                $this->ceiling->assertFits($grown['fiscalYear'], $grown['orgId'], $grown['amount'], $id);
             }
 
             if ($dto->items !== null) {
@@ -487,12 +402,17 @@ final class BudgetRequestService
             }
 
             $this->approvalRepo->log($id, 'modified', $userId);
-            Database::commit();
-        } catch (BudgetRequestException $e) {
-            Database::rollback();
+        };
+
+        try {
+            if ($grown === null) {
+                Database::transaction($write);
+            } else {
+                $this->ceiling->withLock($grown['orgId'], $write);
+            }
+        } catch (BudgetRequestException | NestedCeilingLockException $e) {
             throw $e;
         } catch (\Throwable $e) {
-            Database::rollback();
             error_log("[BudgetRequestService::update] {$e->getMessage()}");
             throw new RequestNotUpdatedException($e);
         }

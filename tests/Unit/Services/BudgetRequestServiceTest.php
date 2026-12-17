@@ -174,7 +174,7 @@ final class BudgetRequestServiceTest extends BudgetRequestServiceTestCase
     /** @test */
     public function update_succeeds_for_draft(): void
     {
-        [$service, $reqRepo, , $approvalRepo] = $this->makeService(['id' => 1, 'created_by' => 5, 'request_status' => 'draft']);
+        [$service, $reqRepo, , $approvalRepo] = $this->makeService(['id' => 1, 'created_by' => 5, 'request_status' => 'draft', 'revision' => 1]);
 
         $service->update(5, 'staff', 1, new UpdateBudgetRequestDto(requestTitle: 'Updated', revision: 1));
         $this->assertSame('Updated', $reqRepo->lastUpdateData['data']['request_title']);
@@ -204,7 +204,7 @@ final class BudgetRequestServiceTest extends BudgetRequestServiceTestCase
     /** @test */
     public function update_rollbackswhen_status_changed_between_read_and_write(): void
     {
-        [$service, $reqRepo, , $approvalRepo] = $this->makeService(['id' => 1, 'created_by' => 5, 'request_status' => 'draft']);
+        [$service, $reqRepo, , $approvalRepo] = $this->makeService(['id' => 1, 'created_by' => 5, 'request_status' => 'draft', 'revision' => 1]);
         $reqRepo->setUpdateWhereRevisionResult(false);
 
         $threw = false;
@@ -344,7 +344,7 @@ final class BudgetRequestServiceTest extends BudgetRequestServiceTestCase
     /** @test */
     public function update_conflict_inside_an_outer_transaction_leaves_that_transaction_alive(): void
     {
-        [$service, $reqRepo] = $this->makeService(['id' => 1, 'created_by' => 5, 'request_status' => 'draft']);
+        [$service, $reqRepo] = $this->makeService(['id' => 1, 'created_by' => 5, 'request_status' => 'draft', 'revision' => 1]);
         $reqRepo->setUpdateWhereRevisionResult(false);
 
         Database::beginTransaction();

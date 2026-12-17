@@ -8,8 +8,11 @@ use App\Core\Database;
 use App\Dtos\BudgetRequestItemDto;
 use App\Dtos\CreateBudgetRequestDto;
 use App\Dtos\UpdateBudgetRequestDto;
+use App\Repositories\BudgetRequestRepository;
 use App\Services\BudgetRequest\BudgetCeilingExceededException;
 use App\Services\BudgetRequest\BudgetCeilingUnavailableException;
+use App\Services\BudgetRequest\NestedCeilingLockException;
+use App\Services\BudgetRequest\StaleRevisionException;
 use App\Services\BudgetRequestService;
 
 final class BudgetRequestCeilingTest extends BudgetRequestServiceTestCase
@@ -294,6 +297,125 @@ final class BudgetRequestCeilingTest extends BudgetRequestServiceTestCase
 
         $service->update(5, 'admin', $id, new UpdateBudgetRequestDto(requestTitle: 'Still editable', revision: 1));
         $this->assertSame(2, $this->stored($id)['revision'], 'an edit that adds no commitment never needs the ceiling');
+    }
+
+    /** @test */
+    public function create_inside_an_outer_transaction_is_refused_before_it_takes_the_lock(): void
+    {
+        $this->seedCeiling('30000.00');
+        Database::beginTransaction();
+
+        try {
+            (new BudgetRequestService())->create(5, new CreateBudgetRequestDto('Nested', 2569, 1, [
+                new BudgetRequestItemDto('Item A', '1', '100'),
+            ]));
+            $this->fail('the ceiling lock cannot be the first statement of an outer transaction');
+        } catch (NestedCeilingLockException) {
+        }
+
+        $this->assertTrue(Database::getInstance()->inTransaction(), 'the outer transaction stays with its owner');
+        Database::rollback();
+        $this->assertSame([], Database::query('SELECT id FROM budget_requests'));
+    }
+
+    /** @test */
+    public function raising_update_inside_an_outer_transaction_is_refused_before_it_takes_the_lock(): void
+    {
+        $this->seedCeiling('30000.00');
+        $service = new BudgetRequestService();
+        $id = $this->storeRequest($service, '100');
+        Database::beginTransaction();
+
+        try {
+            $this->setAmount($service, $id, '200');
+            $this->fail('the ceiling lock cannot be the first statement of an outer transaction');
+        } catch (NestedCeilingLockException) {
+        }
+
+        Database::rollback();
+        $this->assertSame(['total_amount' => '100.00', 'revision' => 1, 'org_id' => 1, 'fiscal_year' => 2569, 'items' => '100.00'], $this->stored($id));
+    }
+
+    /** @test */
+    public function move_whose_revision_is_ahead_of_its_read_is_stale_and_cannot_over_commit(): void
+    {
+        $this->seedCeiling('1000.00', 2);
+        $service = new BudgetRequestService();
+        $this->storeRequest($service, '900', 2);
+        $id = $this->storeRequest($service, '10');
+
+        // Read at revision 1 (total 10); the owner's other tab raises it to 500 before the write.
+        $racing = $this->serviceThatRunsBetweenReadAndWrite(function () use ($service, $id): void {
+            $this->setAmount($service, $id, '500');
+        });
+
+        try {
+            $racing->update(5, 'admin', $id, new UpdateBudgetRequestDto(orgId: 2, revision: 2));
+            $this->fail('a revision the read did not see must not move the request');
+        } catch (StaleRevisionException) {
+        }
+
+        $this->assertSame('900.00', $this->bucketTotal(2), 'org 2 stays within its 1000 ceiling');
+        $this->assertSame(['total_amount' => '500.00', 'revision' => 2, 'org_id' => 1, 'fiscal_year' => 2569, 'items' => '500.00'], $this->stored($id));
+    }
+
+    /** @test */
+    public function edit_whose_revision_is_ahead_of_its_read_cannot_skip_the_ceiling(): void
+    {
+        $this->seedCeiling('1000.00');
+        $service = new BudgetRequestService();
+        $this->storeRequest($service, '900');
+        $id = $this->storeRequest($service, '10');
+
+        // The read sees total 10, so resending 10 looks like no growth. Before the write the
+        // request drops to 1 and another request takes the room it left.
+        $racing = $this->serviceThatRunsBetweenReadAndWrite(function () use ($service, $id): void {
+            $this->setAmount($service, $id, '1');
+            $this->storeRequest($service, '99');
+        });
+
+        try {
+            $racing->update(5, 'admin', $id, new UpdateBudgetRequestDto(
+                items: [new BudgetRequestItemDto('Item A', '1', '10')],
+                revision: 2,
+            ));
+            $this->fail('a revision the read did not see must not rewrite the total');
+        } catch (StaleRevisionException) {
+        }
+
+        $this->assertSame('1000.00', $this->bucketTotal(1), 'org 1 stays at its 1000 ceiling');
+    }
+
+    /** A service whose request read runs $between once, after the read and before the write. */
+    private function serviceThatRunsBetweenReadAndWrite(\Closure $between): BudgetRequestService
+    {
+        return new BudgetRequestService(new class ($between) extends BudgetRequestRepository {
+            public function __construct(private ?\Closure $between)
+            {
+            }
+
+            public function findById(int $id): ?array
+            {
+                $row = parent::findById($id);
+                $between = $this->between;
+                $this->between = null;
+                if ($between !== null) {
+                    $between();
+                }
+
+                return $row;
+            }
+        });
+    }
+
+    private function bucketTotal(int $orgId): string
+    {
+        $row = Database::queryOne(
+            'SELECT COALESCE(SUM(total_amount), 0) AS s FROM budget_requests WHERE fiscal_year = 2569 AND org_id = ?',
+            [$orgId]
+        );
+
+        return number_format((float) ($row['s'] ?? 0), 2, '.', '');
     }
 
     /** @param list<string> $log */

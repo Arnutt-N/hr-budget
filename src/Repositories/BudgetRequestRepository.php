@@ -99,13 +99,9 @@ class BudgetRequestRepository
 
         // Lock the row so a concurrent transition cannot slip between the
         // status check and the UPDATE (TOCTOU). Callers always run inside a
-        // transaction; SQLite (tests) has no FOR UPDATE and serialises writes
-        // itself.
-        $lock = Database::getInstance()->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql'
-            ? ' FOR UPDATE'
-            : '';
+        // transaction; SQLite (tests) serialises writes itself.
         $matches = Database::queryOne(
-            'SELECT id FROM budget_requests WHERE id = ? AND request_status = ?' . $lock,
+            'SELECT id FROM budget_requests WHERE id = ? AND request_status = ?' . Database::forUpdate(),
             [$id, $expectedStatus]
         );
         if ($matches === null) {
@@ -148,11 +144,8 @@ class BudgetRequestRepository
         // Revision always advances by exactly one from the expected value.
         $updateData['revision'] = $expectedRevision + 1;
 
-        $lock = Database::getInstance()->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql'
-            ? ' FOR UPDATE'
-            : '';
         $matches = Database::queryOne(
-            'SELECT id FROM budget_requests WHERE id = ? AND request_status = ? AND revision = ?' . $lock,
+            'SELECT id FROM budget_requests WHERE id = ? AND request_status = ? AND revision = ?' . Database::forUpdate(),
             [$id, $expectedStatus, $expectedRevision]
         );
         if ($matches === null) {

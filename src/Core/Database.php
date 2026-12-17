@@ -203,6 +203,37 @@ class Database
 
     private static int $txDepth = 0;
 
+    public static function inTransaction(): bool
+    {
+        return self::getInstance()->inTransaction();
+    }
+
+    /** Locking-read suffix: MySQL only, SQLite (the unit harness) rejects the syntax. */
+    public static function forUpdate(): string
+    {
+        return self::getInstance()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+    }
+
+    /**
+     * Run $work in a transaction (a savepoint when nested), rolled back when it throws.
+     *
+     * @template T
+     * @param callable(): T $work
+     * @return T
+     */
+    public static function transaction(callable $work): mixed
+    {
+        self::beginTransaction();
+        try {
+            $result = $work();
+            self::commit();
+            return $result;
+        } catch (\Throwable $e) {
+            self::rollback();
+            throw $e;
+        }
+    }
+
     /**
      * Begin transaction (supports nesting via SAVEPOINT).
      */
