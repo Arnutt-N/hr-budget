@@ -82,7 +82,7 @@ async function onInitializeYear(): Promise<void> {
     const res = await initMutation.mutateAsync(year.value)
     notify.success('สร้างโครงสร้างโฟลเดอร์สำเร็จ', `เพิ่ม ${res.created} โฟลเดอร์มาตรฐานสำหรับปีงบ ${year.value}`)
   } catch (e: unknown) {
-    notify.error('สร้างไม่สำเร็จ', e)
+    notify.failure('สร้างไม่สำเร็จ', e)
   }
 }
 
@@ -132,7 +132,7 @@ const onSave = handleSubmit(async (values) => {
     notify.success('สร้างโฟลเดอร์สำเร็จ')
     showDialog.value = false
   } catch (e: unknown) {
-    notify.error('สร้างไม่สำเร็จ', e)
+    notify.failure('สร้างไม่สำเร็จ', e)
   }
 })
 
@@ -144,7 +144,7 @@ function confirmDeleteFolder(folder: VaultFolder): void {
         await deleteFolderMutation.mutateAsync(folder.id)
         notify.success('ลบโฟลเดอร์สำเร็จ')
       } catch (e: unknown) {
-        notify.error('ลบไม่สำเร็จ', e)
+        notify.failure('ลบไม่สำเร็จ', e)
       }
     },
   })
@@ -167,7 +167,7 @@ async function onFileSelected(event: Event): Promise<void> {
     await uploadMutation.mutateAsync({ folderId: currentFolderId.value, file })
     notify.success('อัปโหลดไฟล์สำเร็จ')
   } catch (e: unknown) {
-    notify.error('อัปโหลดไม่สำเร็จ', e)
+    notify.failure('อัปโหลดไม่สำเร็จ', e)
   } finally {
     input.value = ''
   }
@@ -181,7 +181,7 @@ function confirmDeleteFile(file: VaultFile): void {
         await deleteFileMutation.mutateAsync(file.id)
         notify.success('ลบไฟล์สำเร็จ')
       } catch (e: unknown) {
-        notify.error('ลบไม่สำเร็จ', e)
+        notify.failure('ลบไม่สำเร็จ', e)
       }
     },
   })

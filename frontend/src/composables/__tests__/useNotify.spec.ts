@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { beforeEach, describe, expect, expectTypeOf, test, vi } from 'vitest'
 import { GENERIC_ERROR_MESSAGE, useNotify } from '../useNotify'
 
 const { addMock } = vi.hoisted(() => ({ addMock: vi.fn() }))
@@ -49,8 +49,31 @@ describe('useNotify', () => {
   })
 
   describe('error', () => {
+    test('shows the detail text as it is', () => {
+      useNotify().error('กรุณากรอกข้อมูลให้ครบ', 'ยังขาด: ชื่อ')
+
+      expect(lastToast()).toStrictEqual({
+        severity: 'error',
+        summary: 'กรุณากรอกข้อมูลให้ครบ',
+        detail: 'ยังขาด: ชื่อ',
+        life: 5000,
+      })
+    })
+
+    test('without a detail there is no detail line', () => {
+      useNotify().error('อัตราขั้นสูงต้องไม่ต่ำกว่าขั้นต่ำ')
+
+      expect(lastToast()).toStrictEqual({ severity: 'error', summary: 'อัตราขั้นสูงต้องไม่ต่ำกว่าขั้นต่ำ', life: 5000 })
+    })
+
+    test('takes detail text only, so a caught error goes through failure()', () => {
+      expectTypeOf(useNotify().error).parameter(1).toEqualTypeOf<string | undefined>()
+    })
+  })
+
+  describe('failure', () => {
     test('shows the message of a caught Error as the detail', () => {
-      useNotify().error('ลบไม่สำเร็จ', new Error('ข้อมูลถูกใช้งานอยู่'))
+      useNotify().failure('ลบไม่สำเร็จ', new Error('ข้อมูลถูกใช้งานอยู่'))
 
       expect(lastToast()).toStrictEqual({
         severity: 'error',
@@ -64,30 +87,13 @@ describe('useNotify', () => {
       ['an Error with an empty message', new Error('')],
       ['a non-Error value', { code: 500 }],
     ])('falls back to the generic text for %s', (_label, cause) => {
-      useNotify().error('บันทึกไม่สำเร็จ', cause)
+      useNotify().failure('บันทึกไม่สำเร็จ', cause)
 
       expect(lastToast().detail).toBe(GENERIC_ERROR_MESSAGE)
     })
 
-    test('a string cause is used as the detail line as it is', () => {
-      useNotify().error('กรุณากรอกข้อมูลให้ครบ', 'ยังขาด: ชื่อ')
-
-      expect(lastToast()).toStrictEqual({
-        severity: 'error',
-        summary: 'กรุณากรอกข้อมูลให้ครบ',
-        detail: 'ยังขาด: ชื่อ',
-        life: 5000,
-      })
-    })
-
-    test('without a cause or fallback there is no detail line', () => {
-      useNotify().error('อัตราขั้นสูงต้องไม่ต่ำกว่าขั้นต่ำ')
-
-      expect(lastToast()).toStrictEqual({ severity: 'error', summary: 'อัตราขั้นสูงต้องไม่ต่ำกว่าขั้นต่ำ', life: 5000 })
-    })
-
     test('a caller fallback replaces the generic text', () => {
-      useNotify().error('ลบไฟล์ไม่สำเร็จ', new Error(''), 'ลองอีกครั้ง')
+      useNotify().failure('ลบไฟล์ไม่สำเร็จ', new Error(''), 'ลองอีกครั้ง')
 
       expect(lastToast().detail).toBe('ลองอีกครั้ง')
     })

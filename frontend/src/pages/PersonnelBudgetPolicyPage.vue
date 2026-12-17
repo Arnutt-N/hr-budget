@@ -88,7 +88,7 @@ async function onSave(): Promise<void> {
     }
     showDialog.value = false
   } catch (e: unknown) {
-    notify.error('บันทึกไม่สำเร็จ', e)
+    notify.failure('บันทึกไม่สำเร็จ', e)
   }
 }
 </script>

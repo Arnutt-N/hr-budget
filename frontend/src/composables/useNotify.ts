@@ -24,14 +24,12 @@ export function useNotify() {
       show('warn', summary, detail, TOAST_LIFE_LONG_MS)
     },
 
-    error(summary: string, cause?: unknown, fallback?: string): void {
-      const hasDetail = cause !== undefined || fallback !== undefined
-      show(
-        'error',
-        summary,
-        hasDetail ? errorMessage(cause, fallback ?? GENERIC_ERROR_MESSAGE) : undefined,
-        TOAST_LIFE_LONG_MS,
-      )
+    error(summary: string, detail?: string): void {
+      show('error', summary, detail, TOAST_LIFE_LONG_MS)
+    },
+
+    failure(summary: string, cause: unknown, fallback = GENERIC_ERROR_MESSAGE): void {
+      show('error', summary, errorMessage(cause, fallback), TOAST_LIFE_LONG_MS)
     },
   }
 }

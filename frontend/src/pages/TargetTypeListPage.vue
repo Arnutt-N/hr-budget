@@ -85,7 +85,7 @@ const onSave = handleSubmit(async (values) => {
     }
     showDialog.value = false
   } catch (e: unknown) {
-    notify.error('บันทึกไม่สำเร็จ', e)
+    notify.failure('บันทึกไม่สำเร็จ', e)
   }
 })
 
@@ -97,7 +97,7 @@ function onDelete(tt: TargetType): void {
         await deleteMutation.mutateAsync(tt.id)
         notify.success('ลบประเภทเป้าหมายสำเร็จ')
       } catch (e: unknown) {
-        notify.error('ลบไม่สำเร็จ', e)
+        notify.failure('ลบไม่สำเร็จ', e)
       }
     },
   })

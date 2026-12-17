@@ -109,7 +109,7 @@ const onSave = handleSubmit(async (values) => {
     }
     showDialog.value = false
   } catch (e: unknown) {
-    notify.error('บันทึกไม่สำเร็จ', e)
+    notify.failure('บันทึกไม่สำเร็จ', e)
   }
 })
 
@@ -122,7 +122,7 @@ function onDelete(org: Organization): void {
         page.value = 1
         notify.success('ลบหน่วยงานสำเร็จ')
       } catch (e: unknown) {
-        notify.error('ลบไม่สำเร็จ', e)
+        notify.failure('ลบไม่สำเร็จ', e)
       }
     },
   })
@@ -134,7 +134,7 @@ async function toggleActive(org: Organization, nextActive: boolean): Promise<voi
     await updateMutation.mutateAsync({ id: org.id, data: { is_active: nextActive } })
     notify.success(nextActive ? 'เปิดใช้งานหน่วยงานแล้ว' : 'ปิดใช้งานหน่วยงานแล้ว')
   } catch (e: unknown) {
-    notify.error('เปลี่ยนสถานะไม่สำเร็จ', e)
+    notify.failure('เปลี่ยนสถานะไม่สำเร็จ', e)
   } finally {
     togglingId.value = null
   }

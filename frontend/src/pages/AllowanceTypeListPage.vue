@@ -106,7 +106,7 @@ async function onSaveEdit(): Promise<void> {
     notify.success('บันทึกการแก้ไขสำเร็จ')
     showEdit.value = false
   } catch (e: unknown) {
-    notify.error('บันทึกไม่สำเร็จ', e)
+    notify.failure('บันทึกไม่สำเร็จ', e)
   }
 }
 
@@ -166,7 +166,7 @@ async function onAddRate(): Promise<void> {
     notify.success('บันทึกอัตราสำเร็จ')
     rateForm.value = { ...rateForm.value, amount: null, percent: null, derives_from_type_id: null, fallback_amount: null, doc_no: '' }
   } catch (e: unknown) {
-    notify.error('บันทึกอัตราไม่สำเร็จ', e)
+    notify.failure('บันทึกอัตราไม่สำเร็จ', e)
   }
 }
 
@@ -181,7 +181,7 @@ function onDeleteRate(rateId: number): void {
         await deleteRateMutation.mutateAsync({ typeId: activeTypeId.value, rateId })
         notify.success('ลบอัตราสำเร็จ')
       } catch (e: unknown) {
-        notify.error('ลบไม่สำเร็จ', e)
+        notify.failure('ลบไม่สำเร็จ', e)
       }
     },
   })

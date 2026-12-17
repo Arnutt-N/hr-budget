@@ -108,7 +108,7 @@ const onSave = handleSubmit(async (values) => {
     }
     showDialog.value = false
   } catch (e: unknown) {
-    notify.error('บันทึกไม่สำเร็จ', e)
+    notify.failure('บันทึกไม่สำเร็จ', e)
   }
 })
 
@@ -120,7 +120,7 @@ function onDelete(division: Division): void {
         await deleteMutation.mutateAsync(division.id)
         notify.success('ลบกอง/สำนักสำเร็จ')
       } catch (e: unknown) {
-        notify.error('ลบไม่สำเร็จ', e)
+        notify.failure('ลบไม่สำเร็จ', e)
       }
     },
   })
@@ -158,7 +158,7 @@ async function moveOrder(divisionId: number, direction: -1 | 1): Promise<void> {
     )
     notify.success('จัดลำดับกอง/สำนักสำเร็จ')
   } catch (e: unknown) {
-    notify.error('จัดลำดับไม่สำเร็จ', e)
+    notify.failure('จัดลำดับไม่สำเร็จ', e)
   }
 }
 
