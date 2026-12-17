@@ -69,7 +69,7 @@ const cards = computed(() => {
   const s = stats.value
   if (!s) return []
   return [
-    { label: 'งบสุทธิ', value: baht.format(s.total_budget), accent: 'sky' as const, icon: Landmark },
+    { label: 'งบสุทธิ', value: baht.format(s.total_budget), accent: 'sky' as const, hero: true, icon: Landmark },
     {
       label: 'ใช้ไปแล้ว',
       value: baht.format(s.total_used),

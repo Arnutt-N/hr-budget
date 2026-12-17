@@ -73,7 +73,7 @@ const cards = computed(() => {
   if (!s) return []
   const net = s.allocated_received + s.transfer
   return [
-    { label: 'งบตาม พ.ร.บ.', value: baht.format(s.plan_allocated_pba), accent: 'sky' as const, icon: Landmark },
+    { label: 'งบตาม พ.ร.บ.', value: baht.format(s.plan_allocated_pba), accent: 'sky' as const, hero: true, icon: Landmark },
     { label: 'งบสุทธิที่ได้รับ', value: baht.format(net), accent: 'emerald' as const, icon: Banknote },
     {
       label: 'เบิกจ่าย + PO',

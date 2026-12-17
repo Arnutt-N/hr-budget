@@ -26,6 +26,7 @@ const cards = computed(() => [
     label: 'ยอดขอ',
     value: baht.format(props.report.requested),
     accent: 'sky' as const,
+    hero: true,
     icon: FileText,
   },
   {

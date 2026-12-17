@@ -4,6 +4,7 @@ import { mount } from '@vue/test-utils'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { Landmark } from '@lucide/vue'
 import StatCard from '../StatCard.vue'
 
 describe('StatCard', () => {
@@ -66,6 +67,42 @@ describe('StatCard', () => {
     const valueEl = wrapper.findAll('p')[1]
     expect(valueEl.classes()).toContain('text-emerald-400')
     expect(valueEl.classes()).not.toContain('text-sky-400')
+  })
+
+  it('renders value in white when hero is true, keeping the accent chip color', () => {
+    const wrapper = mount(StatCard, {
+      props: {
+        label: 'งบประมาณทั้งหมด',
+        value: '12,345,678.00',
+        accent: 'sky',
+        hero: true,
+        icon: Landmark,
+      },
+    })
+
+    const valueEl = wrapper.findAll('p')[1]
+    expect(valueEl.classes()).toContain('text-white')
+    expect(valueEl.classes()).not.toContain('text-sky-400')
+    expect(valueEl.classes()).not.toContain('text-red-400')
+    const chipEl = wrapper.find('span')
+    expect(chipEl.classes()).toContain('bg-sky-500/15')
+    expect(chipEl.classes()).toContain('text-sky-400')
+  })
+
+  it('renders value in red when both danger and hero are true', () => {
+    const wrapper = mount(StatCard, {
+      props: {
+        label: 'คงเหลือ',
+        value: '-1,000.00',
+        accent: 'sky',
+        hero: true,
+        danger: true,
+      },
+    })
+
+    const valueEl = wrapper.findAll('p')[1]
+    expect(valueEl.classes()).toContain('text-red-400')
+    expect(valueEl.classes()).not.toContain('text-white')
   })
 
   it('renders value in cyan when accent is cyan', () => {
