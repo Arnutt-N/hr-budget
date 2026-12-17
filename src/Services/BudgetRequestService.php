@@ -369,11 +369,13 @@ final class BudgetRequestService
         // PR-09 P1 optimistic lock: the client seeds its edit from the
         // revision it loaded. A second tab that still holds the old revision
         // loses with a 409 and the first save stays intact, even when the
-        // stale payload changes nothing.
+        // stale payload changes nothing. It must also be the revision read
+        // here: the write is conditioned on it, so the row it lands on is the
+        // one the ceiling decision below was computed from.
+        if ((int) ($request['revision'] ?? 0) !== $revision) {
+            throw new StaleRevisionException();
+        }
         if ($updateData === []) {
-            if ((int) ($request['revision'] ?? 0) !== $revision) {
-                throw new StaleRevisionException();
-            }
             return;
         }
 
