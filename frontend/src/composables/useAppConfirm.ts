@@ -3,8 +3,6 @@ import type { ConfirmationOptions } from 'primevue/confirmationoptions'
 
 export type ConfirmTone = 'danger' | 'primary'
 
-export const PRIMARY_CONFIRM_GROUP = 'primary'
-
 export interface AppConfirmOptions {
   tone: ConfirmTone
   header: string
@@ -14,19 +12,14 @@ export interface AppConfirmOptions {
   rejectLabel?: string
 }
 
-const TONE_OPTIONS: Record<ConfirmTone, Partial<ConfirmationOptions>> = {
-  danger: { acceptClass: 'p-button-danger', defaultFocus: 'reject' },
-  primary: { group: PRIMARY_CONFIRM_GROUP },
+export interface AppConfirmation extends ConfirmationOptions {
+  tone: ConfirmTone
 }
 
 export function useAppConfirm() {
   const confirm = useConfirm()
-  return function confirmAction({
-    tone,
-    acceptLabel = 'ยืนยัน',
-    rejectLabel = 'ยกเลิก',
-    ...options
-  }: AppConfirmOptions): void {
-    confirm.require({ ...TONE_OPTIONS[tone], acceptLabel, rejectLabel, ...options })
+  return function confirmAction({ acceptLabel = 'ยืนยัน', rejectLabel = 'ยกเลิก', ...options }: AppConfirmOptions): void {
+    const confirmation: AppConfirmation = { acceptLabel, rejectLabel, ...options }
+    confirm.require(confirmation)
   }
 }

@@ -35,7 +35,7 @@ import {
 } from '@lucide/vue'
 import Toast from 'primevue/toast'
 import AppConfirmDialog from '@/components/AppConfirmDialog.vue'
-import { PRIMARY_CONFIRM_GROUP, useAppConfirm } from '@/composables/useAppConfirm'
+import { useAppConfirm } from '@/composables/useAppConfirm'
 import { useAuthStore } from '@/stores/auth'
 import { useCurrentFiscalYear } from '@/queries/useFiscalYears'
 import { useMyPermissions } from '@/queries/usePermissions'
@@ -144,7 +144,6 @@ function onLogout(): void {
     <a href="#main" @click.prevent="focusMain" class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded focus:bg-primary-600 focus:px-4 focus:py-2 focus:text-white">ข้ามไปเนื้อหา</a>
     <Toast position="top-right" />
     <AppConfirmDialog />
-    <AppConfirmDialog :group="PRIMARY_CONFIRM_GROUP" icon="info" />
 
     <!-- Mobile Overlay -->
     <div
