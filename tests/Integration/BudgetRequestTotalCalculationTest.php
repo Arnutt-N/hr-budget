@@ -66,14 +66,13 @@ class BudgetRequestTotalCalculationTest extends TestCase
             ['Item 1', '5', '100'],   // 500.00
         ]);
 
-        $ok = $this->service->update(
+        $this->service->update(
             (int) $user['id'],
             'admin',
             $requestId,
             new UpdateBudgetRequestDto(items: [new BudgetRequestItemDto('Item 2', '3', '200')], revision: 1),
         );
 
-        $this->assertTrue($ok);
         $request = BudgetRequest::find($requestId);
         $this->assertSame('600.00', (string) $request['total_amount']);
         $this->assertCount(1, BudgetRequestItem::getByRequestId($requestId));
@@ -87,14 +86,13 @@ class BudgetRequestTotalCalculationTest extends TestCase
             ['Item 1', '5', '100'],   // 500.00
         ]);
 
-        $ok = $this->service->update(
+        $this->service->update(
             (int) $user['id'],
             'admin',
             $requestId,
             new UpdateBudgetRequestDto(items: [], revision: 1),
         );
 
-        $this->assertTrue($ok);
         $request = BudgetRequest::find($requestId);
         $this->assertSame('0.00', (string) $request['total_amount']);
     }

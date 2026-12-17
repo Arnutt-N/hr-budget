@@ -4,9 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Core\BudgetCeilingExceededException;
-use App\Core\BudgetCeilingUnavailableException;
-use App\Core\ConflictException;
 use App\Core\Database;
 use App\Dtos\ApprovalActionDto;
 use App\Dtos\BudgetRequestListQueryDto;
@@ -16,11 +13,14 @@ use App\Dtos\UpdateBudgetRequestDto;
 use App\Repositories\BudgetRequestApprovalRepository;
 use App\Repositories\BudgetRequestItemRepository;
 use App\Repositories\BudgetRequestRepository;
-
-/** Write-reach denial (H3 review): controllers map this to HTTP 403. */
-final class WriteDeniedException extends \RuntimeException
-{
-}
+use App\Services\BudgetRequest\BudgetCeilingExceededException;
+use App\Services\BudgetRequest\BudgetCeilingUnavailableException;
+use App\Services\BudgetRequest\BudgetRequestException;
+use App\Services\BudgetRequest\IdempotencyKeyConflictException;
+use App\Services\BudgetRequest\RequestNotCreatedException;
+use App\Services\BudgetRequest\RequestNotUpdatedException;
+use App\Services\BudgetRequest\StaleRevisionException;
+use App\Services\BudgetRequest\WriteDeniedException;
 
 final class BudgetRequestService
 {
@@ -85,12 +85,13 @@ final class BudgetRequestService
      * A repeated idempotency key from the same creator returns the ID of the
      * request already stored under it, provided the content is identical.
      *
-     * @throws WriteDeniedException              the caller lacks write reach on the organization (HTTP 403)
-     * @throws BudgetCeilingExceededException    the request would exceed the allocated ceiling (HTTP 422)
-     * @throws BudgetCeilingUnavailableException the ceiling could not be read, nothing was written (HTTP 503)
-     * @throws ConflictException                 the idempotency key belongs to a request with other content (HTTP 409)
+     * @throws WriteDeniedException              the caller lacks write reach on the organization
+     * @throws BudgetCeilingExceededException    the request would exceed the allocated ceiling
+     * @throws BudgetCeilingUnavailableException the ceiling could not be read, nothing was written
+     * @throws IdempotencyKeyConflictException   the idempotency key belongs to a request with other content
+     * @throws RequestNotCreatedException        the write failed, nothing was written
      */
-    public function create(int $userId, CreateBudgetRequestDto $dto, string $role = 'staff'): ?int
+    public function create(int $userId, CreateBudgetRequestDto $dto, string $role = 'staff'): int
     {
         if (!$this->canWriteOrg($userId, $role, $dto->orgId, 'request.create')) {
             throw new WriteDeniedException();
@@ -139,7 +140,7 @@ final class BudgetRequestService
                 && bccomp($totalAmount, '0', 2) > 0
                 && $this->ceilingExceeded($dto->fiscalYear, $dto->orgId, $totalAmount, false)
             ) {
-                throw new BudgetCeilingExceededException('budget ceiling exceeded');
+                throw new BudgetCeilingExceededException();
             }
 
             $requestId = $this->requestRepo->insert([
@@ -163,7 +164,7 @@ final class BudgetRequestService
             $this->approvalRepo->log($requestId, 'created', $userId);
             Database::commit();
             return $requestId;
-        } catch (ConflictException | BudgetCeilingExceededException | BudgetCeilingUnavailableException $e) {
+        } catch (BudgetRequestException $e) {
             Database::rollback();
             throw $e;
         } catch (\Throwable $e) {
@@ -178,7 +179,7 @@ final class BudgetRequestService
                 }
             }
             error_log("[BudgetRequestService::create] {$e->getMessage()}");
-            return null;
+            throw new RequestNotCreatedException($e);
         }
     }
 
@@ -186,7 +187,7 @@ final class BudgetRequestService
      * The ID already stored under this creator's key, or null when the key is
      * absent or unused.
      *
-     * @throws ConflictException the key holds a request with other content
+     * @throws IdempotencyKeyConflictException the key holds a request with other content
      */
     private function replayIdFor(int $userId, ?string $key, string $contentHash): ?int
     {
@@ -195,17 +196,15 @@ final class BudgetRequestService
             return null;
         }
         if (($existing['content_hash'] ?? null) !== $contentHash) {
-            throw new ConflictException('idempotency key reused with different content');
+            throw new IdempotencyKeyConflictException();
         }
         return (int) $existing['id'];
     }
 
-    /** MySQL 1062 on uq_budget_requests_creator_idem; SQLite names the column instead. */
     private static function isIdempotencyKeyCollision(\PDOException $e): bool
     {
-        return (($e->errorInfo[0] ?? null) === '23000')
-            && (str_contains($e->getMessage(), 'uq_budget_requests_creator_idem')
-                || str_contains($e->getMessage(), 'idempotency_key'));
+        return ($e->errorInfo[1] ?? null) === 1062
+            && str_contains((string) ($e->errorInfo[2] ?? ''), 'uq_budget_requests_creator_idem');
     }
 
     /** Stable hash of the create payload for idempotency replay checks. */
@@ -295,7 +294,7 @@ final class BudgetRequestService
     private static function ceilingUnavailable(\Throwable $cause): BudgetCeilingUnavailableException
     {
         error_log("[BudgetRequestService::ceilingExceeded] cannot read the budget ceiling: {$cause->getMessage()}");
-        return new BudgetCeilingUnavailableException('budget ceiling cannot be read', 0, $cause);
+        return new BudgetCeilingUnavailableException($cause);
     }
 
     /**
@@ -400,27 +399,28 @@ final class BudgetRequestService
     /**
      * Update a draft/saved request.
      *
-     * @throws ConflictException                 the revision is stale (HTTP 409)
-     * @throws BudgetCeilingExceededException    the edit would push the bucket over its ceiling (HTTP 422)
-     * @throws BudgetCeilingUnavailableException the ceiling could not be read, nothing was written (HTTP 503)
+     * @throws RequestNotUpdatedException        the request is missing, out of reach or no longer editable, or the write failed
+     * @throws StaleRevisionException            the revision is stale
+     * @throws BudgetCeilingExceededException    the edit would push the bucket over its ceiling
+     * @throws BudgetCeilingUnavailableException the ceiling could not be read, nothing was written
      */
-    public function update(int $userId, string $role, int $id, UpdateBudgetRequestDto $dto): bool
+    public function update(int $userId, string $role, int $id, UpdateBudgetRequestDto $dto): void
     {
         $request = $this->requestRepo->findById($id);
         if ($request === null) {
-            return false;
+            throw new RequestNotUpdatedException();
         }
 
         if (!$this->canWriteOrg($userId, $role, (int) ($request['org_id'] ?? 0) ?: null, 'request.create')) {
-            return false;
+            throw new RequestNotUpdatedException();
         }
 
         if ($role !== 'admin' && (int) $request['created_by'] !== $userId) {
-            return false;
+            throw new RequestNotUpdatedException();
         }
 
         if (!in_array($request['request_status'], self::EDITABLE_STATUSES, true)) {
-            return false;
+            throw new RequestNotUpdatedException();
         }
 
         $updateData = [];
@@ -432,7 +432,7 @@ final class BudgetRequestService
         }
         if ($dto->orgId !== null) {
             if (!$this->canWriteOrg($userId, $role, $dto->orgId, 'request.create')) {
-                return false;
+                throw new RequestNotUpdatedException();
             }
             $updateData['org_id'] = $dto->orgId;
         }
@@ -455,9 +455,9 @@ final class BudgetRequestService
         // stale payload changes nothing.
         if ($updateData === []) {
             if ((int) ($request['revision'] ?? 0) !== $revision) {
-                throw new ConflictException('stale budget request revision');
+                throw new StaleRevisionException();
             }
-            return true;
+            return;
         }
 
         $grown = self::grownCommitment($request, $updateData);
@@ -475,11 +475,11 @@ final class BudgetRequestService
                 $updateData,
             );
             if (!$updated) {
-                throw new ConflictException('stale budget request revision');
+                throw new StaleRevisionException();
             }
 
             if ($grown !== null && $this->ceilingExceeded($grown['fiscalYear'], $grown['orgId'], $grown['amount'], true)) {
-                throw new BudgetCeilingExceededException('budget ceiling exceeded');
+                throw new BudgetCeilingExceededException();
             }
 
             if ($dto->items !== null) {
@@ -488,16 +488,14 @@ final class BudgetRequestService
 
             $this->approvalRepo->log($id, 'modified', $userId);
             Database::commit();
-        } catch (ConflictException | BudgetCeilingExceededException | BudgetCeilingUnavailableException $e) {
+        } catch (BudgetRequestException $e) {
             Database::rollback();
             throw $e;
         } catch (\Throwable $e) {
             Database::rollback();
             error_log("[BudgetRequestService::update] {$e->getMessage()}");
-            return false;
+            throw new RequestNotUpdatedException($e);
         }
-
-        return true;
     }
 
     /**

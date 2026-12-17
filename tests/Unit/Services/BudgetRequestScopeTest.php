@@ -114,7 +114,7 @@ class BudgetRequestScopeTest extends BudgetRequestScopeTestCase
             new BudgetRequestItemDto('Item', '1', '100'),
         ]);
 
-        $this->expectException(\App\Services\WriteDeniedException::class);
+        $this->expectException(\App\Services\BudgetRequest\WriteDeniedException::class);
         $this->service->create($user['id'], $dto, $user['role']);
     }
 
@@ -129,7 +129,7 @@ class BudgetRequestScopeTest extends BudgetRequestScopeTestCase
             new BudgetRequestItemDto('Item', '1', '100'),
         ]);
 
-        $this->expectException(\App\Services\WriteDeniedException::class);
+        $this->expectException(\App\Services\BudgetRequest\WriteDeniedException::class);
         $this->service->create($user['id'], $dto, $user['role']);
     }
 
@@ -158,7 +158,8 @@ class BudgetRequestScopeTest extends BudgetRequestScopeTestCase
         $req = $this->makeRequest($allowed, $user['id'], 'draft');
         $dto = new UpdateBudgetRequestDto(orgId: $outside);
 
-        $this->assertFalse($this->service->update($user['id'], 'viewer', $req, $dto));
+        $this->expectException(\App\Services\BudgetRequest\RequestNotUpdatedException::class);
+        $this->service->update($user['id'], 'viewer', $req, $dto);
     }
 
     /** @test */
