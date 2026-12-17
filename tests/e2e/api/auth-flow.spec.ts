@@ -32,14 +32,14 @@ test.describe('Auth Flow (Day 1)', () => {
     await page.goto('/login')
     // Browser native "required" will block, but we check form is present
     await expect(page.getByLabel('อีเมล')).toBeVisible()
-    await expect(page.getByLabel('รหัสผ่าน')).toBeVisible()
+    await expect(page.getByLabel('รหัสผ่าน', { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: /เข้าสู่ระบบ/ })).toBeVisible()
   })
 
   test('rejects invalid credentials with visible error', async ({ page }) => {
     await page.goto('/login')
     await page.getByLabel('อีเมล').fill('wrong@hr.local')
-    await page.getByLabel('รหัสผ่าน').fill('badpassword')
+    await page.getByLabel('รหัสผ่าน', { exact: true }).fill('badpassword')
     await page.getByRole('button', { name: /เข้าสู่ระบบ/ }).click()
 
     await expect(page.getByRole('alert')).toContainText('อีเมลหรือรหัสผ่าน')
@@ -49,7 +49,7 @@ test.describe('Auth Flow (Day 1)', () => {
   test('accepts valid credentials → redirects to /dashboard', async ({ page }) => {
     await page.goto('/login')
     await page.getByLabel('อีเมล').fill(USER_EMAIL)
-    await page.getByLabel('รหัสผ่าน').fill(USER_PASSWORD)
+    await page.getByLabel('รหัสผ่าน', { exact: true }).fill(USER_PASSWORD)
     await page.getByRole('button', { name: /เข้าสู่ระบบ/ }).click()
 
     await expect(page).toHaveURL(/\/dashboard/)
@@ -60,7 +60,7 @@ test.describe('Auth Flow (Day 1)', () => {
     // Login
     await page.goto('/login')
     await page.getByLabel('อีเมล').fill(USER_EMAIL)
-    await page.getByLabel('รหัสผ่าน').fill(USER_PASSWORD)
+    await page.getByLabel('รหัสผ่าน', { exact: true }).fill(USER_PASSWORD)
     await page.getByRole('button', { name: /เข้าสู่ระบบ/ }).click()
     await expect(page).toHaveURL(/\/dashboard/)
 
@@ -80,14 +80,15 @@ test.describe('Auth Flow (Day 1)', () => {
     // Login first
     await page.goto('/login')
     await page.getByLabel('อีเมล').fill(USER_EMAIL)
-    await page.getByLabel('รหัสผ่าน').fill(USER_PASSWORD)
+    await page.getByLabel('รหัสผ่าน', { exact: true }).fill(USER_PASSWORD)
     await page.getByRole('button', { name: /เข้าสู่ระบบ/ }).click()
     await expect(page).toHaveURL(/\/dashboard/)
 
-    // Click logout
+    // Click logout, then confirm in the dialog
     await page.getByRole('button', { name: /ออกจากระบบ/ }).click()
+    await page.locator('.p-confirmdialog').getByRole('button', { name: 'ออกจากระบบ' }).click()
 
-    await expect(page).toHaveURL(/\/login/)
+    await page.waitForURL('**/login')
     const token = await page.evaluate(() => localStorage.getItem('hr_budget_token'))
     expect(token).toBeFalsy()
   })
@@ -112,7 +113,7 @@ test.describe('API Direct (Day 1)', () => {
 
   test('POST /api/v1/auth/login with wrong password returns 401 + Thai message', async ({ request }) => {
     const res = await request.post(`${API}/api/v1/auth/login`, {
-      data: { email: USER_EMAIL, password: 'wrong' },
+      data: { email: USER_EMAIL, password: 'wrong-password' },
     })
     expect(res.status()).toBe(401)
     const body = await res.json()
