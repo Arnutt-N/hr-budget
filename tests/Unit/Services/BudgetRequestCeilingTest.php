@@ -296,6 +296,43 @@ final class BudgetRequestCeilingTest extends BudgetRequestServiceTestCase
         $this->assertSame(2, $this->stored($id)['revision'], 'an edit that adds no commitment never needs the ceiling');
     }
 
+    /** @test */
+    public function create_inside_an_outer_transaction_is_refused_before_it_takes_the_lock(): void
+    {
+        $this->seedCeiling('30000.00');
+        Database::beginTransaction();
+
+        try {
+            (new BudgetRequestService())->create(5, new CreateBudgetRequestDto('Nested', 2569, 1, [
+                new BudgetRequestItemDto('Item A', '1', '100'),
+            ]));
+            $this->fail('the ceiling lock cannot be the first statement of an outer transaction');
+        } catch (\LogicException) {
+        }
+
+        $this->assertTrue(Database::getInstance()->inTransaction(), 'the outer transaction stays with its owner');
+        Database::rollback();
+        $this->assertSame([], Database::query('SELECT id FROM budget_requests'));
+    }
+
+    /** @test */
+    public function raising_update_inside_an_outer_transaction_is_refused_before_it_takes_the_lock(): void
+    {
+        $this->seedCeiling('30000.00');
+        $service = new BudgetRequestService();
+        $id = $this->storeRequest($service, '100');
+        Database::beginTransaction();
+
+        try {
+            $this->setAmount($service, $id, '200');
+            $this->fail('the ceiling lock cannot be the first statement of an outer transaction');
+        } catch (\LogicException) {
+        }
+
+        Database::rollback();
+        $this->assertSame(['total_amount' => '100.00', 'revision' => 1, 'org_id' => 1, 'fiscal_year' => 2569, 'items' => '100.00'], $this->stored($id));
+    }
+
     /** @param list<string> $log */
     private function firstIndexOf(array $log, string $prefix): ?int
     {
