@@ -9,6 +9,12 @@ use PHPUnit\Framework\TestCase;
 final class BudgetRequestControllerTest extends TestCase
 {
     private const STALE_REVISION_MESSAGE = 'ข้อมูลนี้ถูกแก้ไขโดยผู้ใช้อื่นแล้ว กรุณาโหลดข้อมูลล่าสุดแล้วบันทึกอีกครั้ง';
+    private const KEY_REUSED_MESSAGE = 'รหัสป้องกันการส่งซ้ำนี้ถูกใช้กับคำขออื่นที่มีข้อมูลต่างกันแล้ว กรุณาโหลดหน้าใหม่แล้วลองอีกครั้ง';
+    private const CEILING_EXCEEDED_MESSAGE = 'ยอดคำขอเกินวงเงินงบประมาณที่ได้รับจัดสรร กรุณาปรับลดจำนวนเงินแล้วลองอีกครั้ง';
+    private const CEILING_UNAVAILABLE_MESSAGE = 'ไม่สามารถตรวจสอบวงเงินงบประมาณได้ในขณะนี้ กรุณาลองใหม่อีกครั้งภายหลัง';
+    private const CREATE_DENIED_MESSAGE = 'ไม่มีสิทธิ์สร้างคำขอในหน่วยงานนี้';
+    private const NOT_CREATED_MESSAGE = 'ไม่สามารถสร้างคำขอได้';
+    private const NOT_UPDATED_MESSAGE = 'ไม่สามารถแก้ไขคำขอได้ อาจเป็นเพราะสถานะไม่อนุญาต';
 
     /**
      * @param array<string,mixed> $scenario
@@ -91,8 +97,28 @@ final class BudgetRequestControllerTest extends TestCase
 
         $this->assertSame(409, $result['status']);
         $this->assertFalse($result['body']['success']);
-        $this->assertNotSame('', trim((string) $result['body']['error']));
+        $this->assertSame(self::KEY_REUSED_MESSAGE, $result['body']['error']);
         $this->assertCount(1, $result['rows']);
+    }
+
+    /** @test */
+    public function create_outside_the_callers_reach_is_403_and_writes_nothing(): void
+    {
+        $result = $this->post($this->createBody('Denied', ['org_id' => 1]), ['role' => 'staff']);
+
+        $this->assertSame(403, $result['status']);
+        $this->assertSame(self::CREATE_DENIED_MESSAGE, $result['body']['error']);
+        $this->assertCount(0, $result['rows']);
+    }
+
+    /** @test */
+    public function create_whose_write_fails_is_500_and_writes_nothing(): void
+    {
+        $result = $this->post($this->createBody(), ['items_unwritable' => true]);
+
+        $this->assertSame(500, $result['status']);
+        $this->assertSame(self::NOT_CREATED_MESSAGE, $result['body']['error']);
+        $this->assertCount(0, $result['rows'], 'the half-written request must be rolled back');
     }
 
     /** @test */
@@ -121,7 +147,7 @@ final class BudgetRequestControllerTest extends TestCase
 
         $this->assertSame(422, $result['status']);
         $this->assertFalse($result['body']['success']);
-        $this->assertMatchesRegularExpression('/\p{Thai}/u', (string) $result['body']['error']);
+        $this->assertSame(self::CEILING_EXCEEDED_MESSAGE, $result['body']['error']);
         $this->assertCount(0, $result['rows'], 'a request over the ceiling must not be stored');
     }
 
@@ -141,7 +167,7 @@ final class BudgetRequestControllerTest extends TestCase
 
         $this->assertSame(503, $result['status']);
         $this->assertFalse($result['body']['success']);
-        $this->assertMatchesRegularExpression('/\p{Thai}/u', (string) $result['body']['error']);
+        $this->assertSame(self::CEILING_UNAVAILABLE_MESSAGE, $result['body']['error']);
         $this->assertCount(0, $result['rows'], 'the write must not go through unchecked');
     }
 
@@ -157,7 +183,7 @@ final class BudgetRequestControllerTest extends TestCase
 
         $this->assertSame(422, $result['status']);
         $this->assertFalse($result['body']['success']);
-        $this->assertMatchesRegularExpression('/\p{Thai}/u', (string) $result['body']['error']);
+        $this->assertSame(self::CEILING_EXCEEDED_MESSAGE, $result['body']['error']);
         $this->assertSame(1, (int) $result['rows'][0]['revision'], 'the refused edit must not bump the revision');
         $this->assertSame('100.00', $result['rows'][0]['total_amount']);
     }
@@ -179,7 +205,7 @@ final class BudgetRequestControllerTest extends TestCase
 
         $this->assertSame(503, $result['status']);
         $this->assertFalse($result['body']['success']);
-        $this->assertMatchesRegularExpression('/\p{Thai}/u', (string) $result['body']['error']);
+        $this->assertSame(self::CEILING_UNAVAILABLE_MESSAGE, $result['body']['error']);
         $this->assertSame(1, (int) $result['rows'][0]['revision']);
         $this->assertSame('100.00', $result['rows'][0]['total_amount']);
     }
@@ -203,6 +229,27 @@ final class BudgetRequestControllerTest extends TestCase
         $this->assertSame(409, $result['status']);
         $this->assertSame(self::STALE_REVISION_MESSAGE, $result['body']['error']);
         $this->assertSame(1, (int) $result['rows'][0]['revision']);
+    }
+
+    /** @test */
+    public function update_of_a_missing_request_is_422(): void
+    {
+        $result = $this->put('{"request_title":"Ghost","revision":1}', ['id' => '99']);
+
+        $this->assertSame(422, $result['status']);
+        $this->assertSame(self::NOT_UPDATED_MESSAGE, $result['body']['error']);
+        $this->assertSame('Seeded', $result['rows'][0]['request_title']);
+    }
+
+    /** @test */
+    public function update_whose_write_fails_is_422_and_changes_nothing(): void
+    {
+        $result = $this->put($this->raiseTo('200'), ['items_unwritable' => true]);
+
+        $this->assertSame(422, $result['status']);
+        $this->assertSame(self::NOT_UPDATED_MESSAGE, $result['body']['error']);
+        $this->assertSame(1, (int) $result['rows'][0]['revision']);
+        $this->assertSame('100.00', $result['rows'][0]['total_amount']);
     }
 
     /** @test */
