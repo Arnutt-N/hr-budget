@@ -41,7 +41,6 @@ vi.mock('@/queries/useFiscalYears', () => ({
 }))
 
 vi.mock('@/composables/useAppConfirm', () => ({
-  PRIMARY_CONFIRM_GROUP: 'primary',
   useAppConfirm: () => vi.fn(),
 }))
 

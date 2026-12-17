@@ -17,7 +17,6 @@ vi.mock('vue-router', () => ({
 }))
 
 vi.mock('@/composables/useAppConfirm', () => ({
-  PRIMARY_CONFIRM_GROUP: 'primary',
   useAppConfirm: () => confirmAction,
 }))
 

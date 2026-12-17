@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
-import { PRIMARY_CONFIRM_GROUP, useAppConfirm } from '../useAppConfirm'
+import { useAppConfirm } from '../useAppConfirm'
 import { useDeleteConfirm } from '../useDeleteConfirm'
 
 const { requireMock } = vi.hoisted(() => ({ requireMock: vi.fn() }))
@@ -13,24 +13,10 @@ function lastOptions(): Record<string, unknown> {
 describe('useAppConfirm', () => {
   beforeEach(() => requireMock.mockReset())
 
-  test('danger tone: red accept button, focus on cancel, warning-icon dialog', () => {
-    useAppConfirm()({ tone: 'danger', header: 'h', message: 'm', accept: vi.fn() })
+  test.each(['danger', 'primary'] as const)('a %s confirm carries its tone and the Thai default labels', (tone) => {
+    useAppConfirm()({ tone, header: 'h', message: 'm', accept: vi.fn() })
 
-    expect(lastOptions()).toMatchObject({
-      acceptClass: 'p-button-danger',
-      defaultFocus: 'reject',
-      acceptLabel: 'ยืนยัน',
-      rejectLabel: 'ยกเลิก',
-    })
-    expect(lastOptions()).not.toHaveProperty('group')
-  })
-
-  test('primary tone: blue accept button on the question-icon dialog', () => {
-    useAppConfirm()({ tone: 'primary', header: 'h', message: 'm', accept: vi.fn() })
-
-    expect(lastOptions()).toMatchObject({ group: PRIMARY_CONFIRM_GROUP })
-    expect(lastOptions()).not.toHaveProperty('acceptClass')
-    expect(lastOptions()).not.toHaveProperty('defaultFocus')
+    expect(lastOptions()).toMatchObject({ tone, header: 'h', message: 'm', acceptLabel: 'ยืนยัน', rejectLabel: 'ยกเลิก' })
   })
 
   test('a caller label replaces the Thai default and accept is passed through', () => {
@@ -49,12 +35,7 @@ describe('useDeleteConfirm', () => {
   test('is a danger confirm with the delete header and label', () => {
     useDeleteConfirm()({ message: 'ลบ?', accept: vi.fn() })
 
-    expect(lastOptions()).toMatchObject({
-      header: 'ยืนยันการลบ',
-      acceptLabel: 'ลบ',
-      acceptClass: 'p-button-danger',
-      defaultFocus: 'reject',
-    })
+    expect(lastOptions()).toMatchObject({ tone: 'danger', header: 'ยืนยันการลบ', acceptLabel: 'ลบ' })
   })
 
   test('a caller header overrides the default', () => {
