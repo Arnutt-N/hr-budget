@@ -586,16 +586,17 @@ final class VaultServiceTest extends TestCase
     /** @test */
     public function duplicate_root_recovery_uses_a_current_read_not_the_snapshot(): void
     {
-        // M5: the recovery path must use a locking read (FOR UPDATE) so the
-        // winner's row is visible under REPEATABLE READ. FolderRepository is
-        // final, so pin the SQL contract directly.
+        // M5: the recovery path must use a locking read (FOR UPDATE, through
+        // Database::forUpdate()) so the winner's row is visible under
+        // REPEATABLE READ. FolderRepository is final, so pin the SQL contract
+        // directly.
         $method = new \ReflectionMethod(\App\Repositories\FolderRepository::class, 'findRootByCategoryForUpdate');
         $source = (string) file_get_contents($method->getFileName());
         $start = (int) $method->getStartLine();
         $end = (int) $method->getEndLine();
         $body = implode("\n", array_slice(explode("\n", $source), $start - 1, $end - $start + 1));
 
-        $this->assertStringContainsString('FOR UPDATE', $body);
+        $this->assertStringContainsString('Database::forUpdate()', $body);
     }
 
     /** @test */
