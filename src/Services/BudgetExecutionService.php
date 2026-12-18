@@ -155,15 +155,17 @@ final class BudgetExecutionService
     }
 
     /**
-     * Flat per-activity rows for the xlsx export. Denial propagates from
-     * report() (null) so /export can never widen what /report hides.
+     * Flat per-activity rows for the xlsx export, plus the report's data
+     * source and close-of-period date so the file can state its provenance.
+     * Denial propagates from report() (null) so /export can never widen what
+     * /report hides.
      *
      * Tracking rows export '' for allocated_pba and as_of_date (no such
      * figures exist for monthly flows).
      *
-     * @return array<int,array<string,mixed>>|null null = caller denied
+     * @return array{rows:array<int,array<string,mixed>>,data_source:string,as_of_date:?string}|null null = caller denied
      */
-    public function exportRows(
+    public function exportReport(
         int $fiscalYear,
         ?int $orgId,
         ?array $user = null,
@@ -202,7 +204,26 @@ final class BudgetExecutionService
             }
         }
 
-        return $rows;
+        return [
+            'rows' => $rows,
+            'data_source' => (string) $report['data_source'],
+            'as_of_date' => $report['as_of_date'],
+        ];
+    }
+
+    /**
+     * @return array<int,array<string,mixed>>|null null = caller denied
+     */
+    public function exportRows(
+        int $fiscalYear,
+        ?int $orgId,
+        ?array $user = null,
+        ?string $source = null,
+        ?string $asOfDate = null,
+    ): ?array {
+        $report = $this->exportReport($fiscalYear, $orgId, $user, $source, $asOfDate);
+
+        return $report === null ? null : $report['rows'];
     }
 
     /** @param array<string,mixed> $row */

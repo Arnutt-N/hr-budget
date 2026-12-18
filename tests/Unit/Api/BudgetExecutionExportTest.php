@@ -29,13 +29,13 @@ final class BudgetExecutionExportTest extends TestCase
 
         $sheet = $this->buildSheet($rows);
 
-        $this->assertSame('=HYPERLINK("http://evil")', $sheet->getCell('A2')->getValue());
-        $this->assertSame('+SUM(1,1)', $sheet->getCell('D2')->getValue());
-        $this->assertSame('@cmd', $sheet->getCell('E2')->getValue());
-        $this->assertSame(\PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING, $sheet->getCell('A2')->getDataType());
-        $this->assertSame(\PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING, $sheet->getCell('C2')->getDataType());
-        $this->assertSame(\PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING, $sheet->getCell('D2')->getDataType());
-        $this->assertSame(\PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING, $sheet->getCell('E2')->getDataType());
+        $this->assertSame('=HYPERLINK("http://evil")', $sheet->getCell('A3')->getValue());
+        $this->assertSame('+SUM(1,1)', $sheet->getCell('D3')->getValue());
+        $this->assertSame('@cmd', $sheet->getCell('E3')->getValue());
+        $this->assertSame(\PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING, $sheet->getCell('A3')->getDataType());
+        $this->assertSame(\PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING, $sheet->getCell('C3')->getDataType());
+        $this->assertSame(\PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING, $sheet->getCell('D3')->getDataType());
+        $this->assertSame(\PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING, $sheet->getCell('E3')->getDataType());
     }
 
     public function test_exported_numeric_cells_stay_numeric(): void
@@ -50,16 +50,45 @@ final class BudgetExecutionExportTest extends TestCase
 
         $sheet = $this->buildSheet($rows);
 
-        $this->assertSame(900.0, $sheet->getCell('B2')->getValue());
-        $this->assertSame(100.5, $sheet->getCell('F2')->getValue());
-        $this->assertSame(0.1, $sheet->getCell('N2')->getValue());
+        $this->assertSame(900.0, $sheet->getCell('B3')->getValue());
+        $this->assertSame(100.5, $sheet->getCell('F3')->getValue());
+        $this->assertSame(0.1, $sheet->getCell('N3')->getValue());
+    }
+
+    public function test_snapshot_export_names_the_source_and_as_of_date(): void
+    {
+        $sheet = $this->buildSheet([], 'snapshot', '2027-09-30');
+
+        $this->assertSame(
+            'แหล่งข้อมูล: ข้อมูลสะสมจาก snapshot ณ วันที่ 30 ก.ย. 2570',
+            $sheet->getCell('A1')->getValue()
+        );
+        $this->assertSame(
+            \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING,
+            $sheet->getCell('A1')->getDataType()
+        );
+        $this->assertSame('หน่วยงาน', $sheet->getCell('A2')->getValue());
+    }
+
+    public function test_tracking_export_names_the_source(): void
+    {
+        $sheet = $this->buildSheet([], 'tracking', null);
+
+        $this->assertSame(
+            'แหล่งข้อมูล: ข้อมูลจากบันทึกการเบิกจ่ายรายเดือน',
+            $sheet->getCell('A1')->getValue()
+        );
+        $this->assertSame(
+            \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING,
+            $sheet->getCell('A1')->getDataType()
+        );
     }
 
     /** @param array<int,array<string,mixed>> $rows */
-    private function buildSheet(array $rows): \PhpOffice\PhpSpreadsheet\Worksheet\Worksheet
+    private function buildSheet(array $rows, string $dataSource = 'snapshot', ?string $asOfDate = null): \PhpOffice\PhpSpreadsheet\Worksheet\Worksheet
     {
         $method = new \ReflectionMethod(BudgetExecutionController::class, 'buildSpreadsheet');
-        $spreadsheet = $method->invoke(new BudgetExecutionController(), $rows, 2569);
+        $spreadsheet = $method->invoke(new BudgetExecutionController(), $rows, 2569, $dataSource, $asOfDate);
         return $spreadsheet->getActiveSheet();
     }
 }

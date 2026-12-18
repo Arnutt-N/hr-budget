@@ -7,6 +7,7 @@ namespace App\Api\Controllers;
 use App\Api\Middleware\AuthMiddleware;
 use App\Api\Responses\ApiResponse;
 use App\Dtos\PlanVsActualQueryDto;
+use App\Helpers\ExportProvenance;
 use App\Services\PlanVsActualService;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -97,7 +98,13 @@ final class PlanVsActualController
                 ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงข้อมูลหน่วยงานนี้', $exit);
                 return;
             }
-            $this->streamXlsx($report['rows'], $dto->fiscalYear, $exit);
+            $this->streamXlsx(
+                $report['rows'],
+                $dto->fiscalYear,
+                (string) $report['data_source'],
+                $report['as_of_date'],
+                $exit,
+            );
         } catch (\Throwable $e) {
             error_log("[PlanVsActualController::export] {$e->getMessage()}");
             ApiResponse::error('สร้างไฟล์ส่งออกไม่สำเร็จ', 500, null, $exit);
@@ -110,9 +117,9 @@ final class PlanVsActualController
      *
      * @param array<int,array<string,mixed>> $rows
      */
-    private function streamXlsx(array $rows, int $fiscalYear, bool $exit = true): void
+    private function streamXlsx(array $rows, int $fiscalYear, string $dataSource, ?string $asOfDate, bool $exit = true): void
     {
-        $spreadsheet = $this->buildSpreadsheet($rows, $fiscalYear);
+        $spreadsheet = $this->buildSpreadsheet($rows, $fiscalYear, $dataSource, $asOfDate);
         $filename = sprintf('plan_vs_actual_%d.xlsx', $fiscalYear);
         if (!headers_sent()) {
             header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -127,7 +134,7 @@ final class PlanVsActualController
     }
 
     /** @param array<int,array<string,mixed>> $rows */
-    private function buildSpreadsheet(array $rows, int $fiscalYear): Spreadsheet
+    private function buildSpreadsheet(array $rows, int $fiscalYear, string $dataSource, ?string $asOfDate): Spreadsheet
     {
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
@@ -135,6 +142,11 @@ final class PlanVsActualController
         $spreadsheet->getProperties()
             ->setCreator('HR Budget System')
             ->setTitle('รายงานแผนงบประมาณเทียบผลเบิกจ่าย ปี ' . $fiscalYear);
+
+        // Title row 1 names the data source and close-of-period date; the
+        // column headers sit on row 2 and the data starts on row 3.
+        $sheet->setCellValueExplicit('A1', ExportProvenance::line($dataSource, $asOfDate), DataType::TYPE_STRING);
+        $sheet->getStyle('A1')->getFont()->setBold(true);
 
         $headers = [
             'A' => 'หน่วยงาน',
@@ -159,17 +171,17 @@ final class PlanVsActualController
             'T' => 'ณ วันที่',
         ];
         foreach ($headers as $col => $text) {
-            $sheet->setCellValue($col . '1', $text);
+            $sheet->setCellValue($col . '2', $text);
             $sheet->getColumnDimension($col)->setAutoSize(true);
         }
-        $sheet->getStyle('A1:T1')->applyFromArray([
+        $sheet->getStyle('A2:T2')->applyFromArray([
             'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
             'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '4B5563']],
             'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER],
             'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN]],
         ]);
 
-        $rowNum = 2;
+        $rowNum = 3;
         foreach ($rows as $r) {
             // Text cells are explicit strings to block spreadsheet formula
             // injection (cells starting with =, +, -, @, tab or CR are
@@ -200,10 +212,10 @@ final class PlanVsActualController
         }
 
         $lastRow = $rowNum - 1;
-        if ($lastRow >= 2) {
-            $sheet->getStyle("H2:Q{$lastRow}")->getNumberFormat()->setFormatCode('#,##0.00');
-            $sheet->getStyle("R2:S{$lastRow}")->getNumberFormat()->setFormatCode('0.0%');
-            $sheet->getStyle("A2:T{$lastRow}")
+        if ($lastRow >= 3) {
+            $sheet->getStyle("H3:Q{$lastRow}")->getNumberFormat()->setFormatCode('#,##0.00');
+            $sheet->getStyle("R3:S{$lastRow}")->getNumberFormat()->setFormatCode('0.0%');
+            $sheet->getStyle("A3:T{$lastRow}")
                 ->applyFromArray(['borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN]]]);
         }
 
