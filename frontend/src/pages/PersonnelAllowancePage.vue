@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Plus } from '@lucide/vue'
-import { ref, computed } from 'vue'
+import { ref, computed, useTemplateRef } from 'vue'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
@@ -11,6 +11,7 @@ import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import PageHeader from '@/components/PageHeader.vue'
 import FormField from '@/components/FormField.vue'
+import ThaiDateInput from '@/components/ThaiDateInput.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import RowActions from '@/components/RowActions.vue'
@@ -24,6 +25,8 @@ import {
 } from '@/queries/usePersonnel'
 import { usePositionList } from '@/queries/usePositions'
 import { useAllowanceTypeList } from '@/queries/useAllowances'
+
+const effectiveDateInput = useTemplateRef<InstanceType<typeof ThaiDateInput>>('effectiveDateInput')
 
 const notify = useNotify()
 
@@ -55,6 +58,7 @@ function openCreate(): void {
 }
 
 async function onSave(): Promise<void> {
+  if (!effectiveDateInput.value?.commitDraft()) return
   const missing: string[] = []
   if (!form.value.person_id) missing.push('รหัสบุคคล')
   if (!form.value.position_id) missing.push('อัตรากำลัง')
@@ -172,7 +176,7 @@ function confirmDelete(id: number): void {
         </FormField>
         <div class="grid grid-cols-2 gap-3">
           <FormField id="pa-from" label="วันเริ่มรับ">
-            <InputText id="pa-from" v-model="form.effective_from" type="date" fluid />
+            <ThaiDateInput ref="effectiveDateInput" input-id="pa-from" v-model="form.effective_from" />
           </FormField>
           <FormField id="pa-doc" label="เลขที่คำสั่ง">
             <InputText id="pa-doc" v-model="form.doc_no" fluid />

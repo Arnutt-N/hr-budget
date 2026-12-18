@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Plus } from '@lucide/vue'
-import { ref, computed } from 'vue'
+import { ref, computed, useTemplateRef } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { z } from 'zod'
@@ -14,6 +14,7 @@ import Select from 'primevue/select'
 import Message from 'primevue/message'
 import PageHeader from '@/components/PageHeader.vue'
 import FormField from '@/components/FormField.vue'
+import ThaiDateInput from '@/components/ThaiDateInput.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import RowActions from '@/components/RowActions.vue'
@@ -24,6 +25,8 @@ import type { SalaryScale } from '@/types/salary'
 import type { EmployeeCategory } from '@/types/position'
 import { CATEGORY_OPTIONS, categoryLabel } from '@/lib/personnel'
 import { useSalaryScaleList, useCreateSalaryScale, useDeleteSalaryScale } from '@/queries/useSalary'
+
+const effectiveDateInput = useTemplateRef<InstanceType<typeof ThaiDateInput>>('effectiveDateInput')
 
 const notify = useNotify()
 
@@ -143,7 +146,7 @@ function onDelete(s: SalaryScale): void {
     </template>
 
     <Dialog v-model:visible="showDialog" header="เพิ่มอัตราเงินเดือน" modal class="w-full max-w-md">
-      <form class="space-y-4" @submit.prevent="onSave">
+      <form class="space-y-4" @submit.prevent="effectiveDateInput?.commitDraft() && onSave($event)">
         <FormField id="ss-category" labelled-by label="ประเภทบุคลากร" :error="errors.employee_category">
           <Select
             v-model="employeeCategory"
@@ -191,13 +194,12 @@ function onDelete(s: SalaryScale): void {
         </div>
 
         <FormField id="ss-effective" label="วันเริ่มมีผล" :error="errors.effective_from">
-          <InputText
-            id="ss-effective"
+          <ThaiDateInput
+            ref="effectiveDateInput"
+            input-id="ss-effective"
             v-model="effectiveFrom"
-            type="date"
             :invalid="!!errors.effective_from"
             :aria-describedby="errors.effective_from ? 'ss-effective-error' : undefined"
-            fluid
           />
         </FormField>
 

@@ -47,7 +47,7 @@ describe('KpiActualEntryModal', () => {
     mutateAsync.mockResolvedValue({})
   })
 
-  test('renders native date input with today ISO date and submits ISO recorded_date', async () => {
+  test('renders today in BE, blocks an invalid click-to-save and submits the typed CE ISO date', async () => {
     const wrapper = mount(KpiActualEntryModal, {
       props: { visible: true, target: targetRow },
       global: {
@@ -58,11 +58,17 @@ describe('KpiActualEntryModal', () => {
 
     const dateInput = wrapper.find<HTMLInputElement>('input#kpi-actual-date')
     expect(dateInput.exists()).toBe(true)
-    expect(dateInput.attributes('type')).toBe('date')
-    expect(dateInput.element.value).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(dateInput.attributes('type')).toBe('text')
+    expect(dateInput.element.value).toMatch(/^\d{2}\/\d{2}\/2[5-6]\d{2}$/)
 
     await wrapper.find('input#kpi-actual-value').setValue('42')
-    await dateInput.setValue('2026-12-14')
+    await dateInput.setValue('31/02/2569')
+    await dateInput.trigger('blur')
+    await wrapper.find('form').trigger('submit')
+    expect(mutateAsync).not.toHaveBeenCalled()
+    expect(wrapper.get('[role="alert"]').text()).toContain('ไม่มีวันที่')
+
+    await dateInput.setValue('14/12/2569')
     await wrapper.find('form').trigger('submit')
 
     expect(mutateAsync).toHaveBeenCalledTimes(1)

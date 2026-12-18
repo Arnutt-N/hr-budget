@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Plus } from '@lucide/vue'
-import { ref, computed } from 'vue'
+import { ref, computed, useTemplateRef } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { z } from 'zod'
@@ -8,12 +8,12 @@ import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
 import Button from 'primevue/button'
-import InputText from 'primevue/inputtext'
 import InputNumber from 'primevue/inputnumber'
 import Checkbox from 'primevue/checkbox'
 import Tag from 'primevue/tag'
 import PageHeader from '@/components/PageHeader.vue'
 import FormField from '@/components/FormField.vue'
+import ThaiDateInput from '@/components/ThaiDateInput.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import RowActions from '@/components/RowActions.vue'
@@ -29,6 +29,9 @@ import {
   useDeleteFiscalYear,
   useSetCurrentFiscalYear,
 } from '@/queries/useFiscalYears'
+
+const startDateInput = useTemplateRef<InstanceType<typeof ThaiDateInput>>('startDateInput')
+const endDateInput = useTemplateRef<InstanceType<typeof ThaiDateInput>>('endDateInput')
 
 const notify = useNotify()
 const confirmAction = useAppConfirm()
@@ -103,6 +106,12 @@ const onSave = handleSubmit(async (values) => {
     notify.failure('บันทึกไม่สำเร็จ', e)
   }
 })
+
+function submitDates(event: SubmitEvent): void {
+  const startValid = startDateInput.value?.commitDraft()
+  const endValid = endDateInput.value?.commitDraft()
+  if (startValid && endValid) void onSave(event)
+}
 
 function onDelete(fy: FiscalYear): void {
   confirmFiscalYearDelete(`ยืนยันลบปีงบประมาณ ${fy.year}?`, fy.id)
@@ -188,7 +197,7 @@ function statusOf(fy: FiscalYear): { label: string; severity: string } {
     </div>
 
     <Dialog v-model:visible="showDialog" :header="dialogTitle" modal class="w-full max-w-md">
-      <form class="space-y-4" @submit.prevent="onSave">
+      <form class="space-y-4" @submit.prevent="submitDates">
         <FormField id="fy-year" label="ปีงบประมาณ (พ.ศ.)" :error="errors.year">
           <InputNumber
             v-model="year"
@@ -201,24 +210,22 @@ function statusOf(fy: FiscalYear): { label: string; severity: string } {
         </FormField>
 
         <FormField id="fy-start" label="วันเริ่มต้น" :error="errors.start_date">
-          <InputText
-            id="fy-start"
+          <ThaiDateInput
+            ref="startDateInput"
+            input-id="fy-start"
             v-model="startDate"
-            type="date"
             :invalid="!!errors.start_date"
             :aria-describedby="errors.start_date ? 'fy-start-error' : undefined"
-            fluid
           />
         </FormField>
 
         <FormField id="fy-end" label="วันสิ้นสุด" :error="errors.end_date">
-          <InputText
-            id="fy-end"
+          <ThaiDateInput
+            ref="endDateInput"
+            input-id="fy-end"
             v-model="endDate"
-            type="date"
             :invalid="!!errors.end_date"
             :aria-describedby="errors.end_date ? 'fy-end-error' : undefined"
-            fluid
           />
         </FormField>
 
