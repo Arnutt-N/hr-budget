@@ -8,8 +8,8 @@
 --       = 25,704,395 = plan section 3 unit total for กองประสานราชการยุติธรรมจังหวัด
 --     ปสจ. E 31 2 20 11 (31,502,100) + ปสจ. U 31 2 20 12 (5,288,000)
 --       = 36,790,100 = plan section 3 "กองประสานราชการยุติธรรมจังหวัด (งบดำเนินงาน)"
---     ปสจ. P 33 0 51 01 (1,976,000) = section 3 unit total; row description also
---       names "กองประสานราชการยุติธรรมจังหวัด".
+--     ปสจ. P 33 0 51 01 (1,976,000) = section 3 unit total for
+--       กองประสานราชการยุติธรรมจังหวัด (row description: ค่าใช้จ่ายในการขับเคลื่อนยุติธรรมชุมชน).
 --
 --   ศปท. -> ศูนย์ปฏิบัติการต่อต้านการทุจริต กระทรวงยุติธรรม (OPS-ACT)
 --     ศปท P 70 0 51 01..08 sum = 705,700 = plan section 3 unit total.
@@ -19,7 +19,10 @@
 -- fills them in via DivisionListPage (field "ชื่อย่อ"). Existing values are
 -- never overwritten, so re-running this migration is a no-op.
 -- budget_line_items is untouched: the 79 rows with division_id NULL have no
--- evidenced division and stay unassigned (hidden from scoped users by design).
+-- evidenced division and stay unassigned. They still carry department_id=2 and
+-- ministry_id=1, so the report's COALESCE(division_id, department_id, ministry_id)
+-- places them under department 2 for scope checks (only rows with all three
+-- columns NULL fall out of every scoped user's list).
 SET NAMES utf8mb4;
 
 UPDATE divisions
