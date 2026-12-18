@@ -18,14 +18,16 @@
 
 กฎทั้งหมดอยู่ใน [AccessScopeResolver.php:32](../src/Services/AccessScopeResolver.php#L32) (`SHARED_REACH_PERMISSIONS`) และ [:284](../src/Services/AccessScopeResolver.php#L284) (`orgScopeFilter`)
 
-ขอบเขตนี้กรอง **เฉพาะยอดเงิน `allocated_pba`** ใน `by-expense-category` (`FiscalCodeReportService.php:12-21`) อีกสามรายงาน (`by-activity`, `by-parent-rollup`, `by-agency`) นับจำนวนรหัสจาก `budget_categories` / `plans` และตรวจเพียงการเข้าสู่ระบบ ไม่กรองตามหน่วยงาน ([Controller:55-67](../src/Api/Controllers/FiscalCodeReportController.php#L55))
+ขอบเขตนี้กรอง **เฉพาะยอดเงิน `allocated_pba` / `net_budget`** ใน `by-expense-category` (`FiscalCodeReportService.php:12-21`) อีกสามรายงาน (`by-activity`, `by-parent-rollup`, `by-agency`) นับจำนวนรหัสจาก `budget_categories` / `plans` ไม่กรองตามหน่วยงาน ([Controller:68-96](../src/Api/Controllers/FiscalCodeReportController.php#L68))
+
+ทั้ง 5 endpoint (`years` + 4 รายงาน) ตรวจ `report.view` ผ่าน `AccessScopeResolver::can()` หลัง `AuthMiddleware::require()` ผู้ที่ไม่มีสิทธิ์ได้รับ 403 `ไม่มีสิทธิ์เข้าถึงรายงานรหัสงบประมาณ` ส่วน super admin (`role = admin`) ผ่านได้โดยไม่ต้องมี grant
 
 ## 2. คอลัมน์หน่วยงานที่ใช้ตัดสินขอบเขต
 
 โค้ดเลือกคอลัมน์แรกที่ไม่เป็น NULL ตามลำดับนี้ ([FiscalCodeReportService.php:12](../src/Services/FiscalCodeReportService.php#L12))
 
 ```
-CAST(COALESCE(bli.section_id, bli.division_id, bli.department_id, bli.ministry_id) AS SIGNED)
+CAST(COALESCE(bli.division_id, bli.department_id, bli.ministry_id) AS SIGNED)
 ```
 
 `PersonnelBudgetService` ระบุว่าแกนหน่วยงานของแถวที่คำนวณคือ `department_id` ([PersonnelBudgetService.php:15](../src/Services/PersonnelBudgetService.php#L15)) ส่วนแถวอื่นอาจมีเฉพาะระดับที่ละเอียดกว่า
@@ -65,13 +67,13 @@ CAST(COALESCE(bli.section_id, bli.division_id, bli.department_id, bli.ministry_i
 
 ## 4. สิ่งที่ยังไม่ตรงกันระหว่างข้อกำหนดกับโค้ด
 
-- issue #100 เขียนว่า "กรองยอดใน `budget_line_items` ด้วย `department_id`" แต่โค้ดใช้ `COALESCE(section_id, division_id, department_id, ministry_id)` (ข้อ 2)
+- issue #100 เขียนว่า "กรองยอดใน `budget_line_items` ด้วย `department_id`" แต่โค้ดใช้ `COALESCE(division_id, department_id, ministry_id)` (ข้อ 2)
 - รายงานนับรหัสอีกสามรายงานไม่ได้กรองตามหน่วยงาน (ข้อ 1)
 - หน้า `/fiscal-code-reports` ยังแสดงคำอธิบายขอบเขตเดิมที่ยังไม่ระบุว่ายอดจัดสรรกรองตามหน่วยงาน
 
 ## 5. คำตอบของเจ้าของข้อมูล (ยืนยัน 18 ธันวาคม 2569)
 
-- [x] **Q1 ผู้ใช้ใดเห็นยอดใด — ยืนยันกฎในข้อ 1**: ใช้กฎข้อ 1 (admin/`scope_type = all` ที่มี `budget.view` เห็นทั้งหมด; grant `organization` เห็นเฉพาะหน่วยงานและลูกหลาน; ไม่มี grant เห็น 0) และให้ super admin เปิดปิดได้ว่า role ไหนเห็นอะไร ผ่าน RBAC ที่มีอยู่: role ต้องมี `budget.view` (แก้ที่ `RoleListPage`) และกำหนดขอบเขตด้วย grant `organization`/`all` (แก้ที่ `UserAccessGrantsPage`) — หมายเหตุ: ทั้ง 4 endpoint ยังตรวจเพียงการเข้าสู่ระบบ ยังไม่ตรวจ `report.view`/`budget.view`
+- [x] **Q1 ผู้ใช้ใดเห็นยอดใด — ยืนยันกฎในข้อ 1**: ใช้กฎข้อ 1 (admin/`scope_type = all` ที่มี `budget.view` เห็นทั้งหมด; grant `organization` เห็นเฉพาะหน่วยงานและลูกหลาน; ไม่มี grant เห็น 0) และให้ super admin เปิดปิดได้ว่า role ไหนเห็นอะไร ผ่าน RBAC ที่มีอยู่: role ต้องมี `budget.view` (แก้ที่ `RoleListPage`) และกำหนดขอบเขตด้วย grant `organization`/`all` (แก้ที่ `UserAccessGrantsPage`) — ทั้ง 5 endpoint (`years` + 4 รายงาน) ตรวจ `report.view` แล้ว (PR #203): ผู้ไม่มีสิทธิ์ได้ 403 `ไม่มีสิทธิ์เข้าถึงรายงานรหัสงบประมาณ` และ super admin ผ่านได้เสมอ
 - [x] **Q2 คอลัมน์หน่วยงาน — ใช้ระดับกอง (`division`) เป็นค่าเริ่มต้น**: คอลัมน์ชื่อย่อมีอยู่แล้วคือ `divisions.short_name` (ฟอร์มแก้ที่ `DivisionListPage.vue:270`) แต่ยังว่าง 19/19 แถว; `organizations.abbreviation` มีค่า 2/118 แถว — กรอกชื่อย่อจากตัวย่อในแผน 2570 (ข้อ 3) ได้เลย แถวที่ไม่มี `division_id` มี 79/110 แถว จึงต้องใช้ division ก่อนแล้ว fallback ขึ้นบน (department → ministry) และเติมข้อมูล
 - [x] **Q3 ขอบเขตของอีกสามรายงาน — ไม่กรองตามหน่วยงาน**: `by-activity`, `by-parent-rollup`, `by-agency` เป็นจำนวนรหัสของ master data ไม่มีเงิน; ถ้าต้องจำกัดผู้เข้าดูให้ใช้ permission `report.view`
 - [x] **Q4 คำอธิบายบนหน้ารายงาน — ยืนยันข้อความ**:
@@ -87,7 +89,7 @@ CAST(COALESCE(bli.section_id, bli.division_id, bli.department_id, bli.ministry_i
 
 ## 7. งานที่ต้องทำต่อหลังการยืนยัน
 
-- เพิ่มการตรวจสิทธิ์ (`report.view` หรือ `budget.view`) ที่ `FiscalCodeReportController` ทั้ง 4 endpoint — ปัจจุบันตรวจเพียง `AuthMiddleware::require()`
-- เปลี่ยนนิยามหน่วยงานของยอดเป็นระดับกอง (`division_id`) ก่อน แล้ว fallback ขึ้นบน และเติม `division_id` / `divisions.short_name` ให้ครบ
-- ปรับข้อความบนหน้า `/fiscal-code-reports` ตาม Q4
-- **งบสุทธิ (หมายเหตุเจ้าของข้อมูล)**: รายงาน fiscal-code แสดง `SUM(budget_line_items.allocated_pba)` ติดป้าย "ยอดจัดสรร (บาท)" และยังไม่มีงบสุทธิ ส่วนหน้าผลการเบิกจ่ายแสดงทั้ง "งบตาม พ.ร.บ." (`allocated_pba`) และ "งบสุทธิ" (`net_budget = allocated + transfer`, snapshot = `allocated_received + transfer`) — ต้องตกลงสูตร net ของ `budget_line_items` (`allocated_received + transfer_in − transfer_out` ตาม `BudgetCeilingGuard.php:65`) แล้วเพิ่มคอลัมน์
+- [x] เพิ่มการตรวจสิทธิ์ `report.view` ที่ `FiscalCodeReportController` ทั้ง 5 actions (`years` + 4 รายงาน) — ทำแล้วใน PR #203 (`AccessScopeResolver::can()`, 403 `ไม่มีสิทธิ์เข้าถึงรายงานรหัสงบประมาณ`, super admin ผ่านเสมอ)
+- [x] เปลี่ยนนิยามหน่วยงานของยอดเป็นระดับกอง (`division_id`) ก่อน แล้ว fallback ขึ้นบน (department → ministry) — คอลัมน์ `section_id` ไม่ใช้แล้ว แถวที่สามคอลัมน์เป็น NULL จะไม่ถูกนับในขอบเขตของผู้ใช้ที่ถูกจำกัด (fail-closed) — ยังเหลือการเติม `division_id` / `divisions.short_name` ให้ครบ
+- [x] ปรับข้อความบนหน้า `/fiscal-code-reports` ตาม Q4
+- [x] **งบสุทธิ (หมายเหตุเจ้าของข้อมูล)**: เพิ่มคอลัมน์ `net_budget = SUM(COALESCE(allocated_received,0) + COALESCE(transfer_in,0) - COALESCE(transfer_out,0))` (`BudgetCeilingGuard.php:65`) ใน `by-expense-category` คู่กับ `allocated_pba` โดยใช้ขอบเขตหน่วยงานเดียวกัน เปลี่ยนป้าย `allocated_pba` เป็น "งบตาม พ.ร.บ. (บาท)" และเพิ่ม "งบสุทธิ (บาท)"

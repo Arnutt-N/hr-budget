@@ -68,6 +68,7 @@ final class FiscalCodeReportRbacTest extends TestCase
              CREATE TABLE divisions (id INTEGER PRIMARY KEY, code TEXT, name_th TEXT, is_active INTEGER DEFAULT 1);
              CREATE TABLE budget_line_items (
                 id INTEGER PRIMARY KEY, fiscal_year INTEGER, expense_type_id INTEGER, allocated_pba REAL, deleted_at TEXT,
+                allocated_received REAL, transfer_in REAL, transfer_out REAL,
                 ministry_id INTEGER, department_id INTEGER, division_id INTEGER, section_id INTEGER
              );"
         );
@@ -95,8 +96,9 @@ final class FiscalCodeReportRbacTest extends TestCase
                 (1, 2569, '16002690001800000', 'การพัฒนากฎหมาย', NULL);
              INSERT INTO divisions (id, code, name_th, is_active) VALUES (1, '16002', 'สำนักงานปลัดกระทรวงยุติธรรม', 1);
              INSERT INTO budget_line_items (id, fiscal_year, expense_type_id, allocated_pba, deleted_at,
+                allocated_received, transfer_in, transfer_out,
                 ministry_id, department_id, division_id, section_id) VALUES
-                (1, 2569, 1, 100, NULL, 10, 11, 12, 13);"
+                (1, 2569, 1, 100, NULL, 80, 20, 5, 10, 11, 12, 13);"
         );
     }
 
@@ -150,6 +152,7 @@ final class FiscalCodeReportRbacTest extends TestCase
             $this->runAction($action);
             $this->assertSame(200, ApiResponse::$lastStatus, $name);
             $this->assertTrue(ApiResponse::$lastBody['success'] ?? false, $name);
+            $this->assertExpenseRowVisible($name);
         }
     }
 
@@ -163,6 +166,18 @@ final class FiscalCodeReportRbacTest extends TestCase
             $this->runAction($action);
             $this->assertSame(200, ApiResponse::$lastStatus, $name);
             $this->assertTrue(ApiResponse::$lastBody['success'] ?? false, $name);
+            $this->assertExpenseRowVisible($name);
         }
+    }
+
+    private function assertExpenseRowVisible(string $action): void
+    {
+        if ($action !== 'byExpenseCategory') {
+            return;
+        }
+        $rows = ApiResponse::$lastBody['data'] ?? [];
+        $this->assertCount(1, $rows, $action);
+        $this->assertEquals(100, $rows[0]['allocated_pba'] ?? null, $action);
+        $this->assertEquals(95, $rows[0]['net_budget'] ?? null, $action);
     }
 }
