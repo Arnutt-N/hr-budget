@@ -55,6 +55,7 @@ const { baht: bahtFmt, count: countFmt } = numberFormats
     <p class="mb-6 rounded-xl border border-dark-border bg-dark-card px-4 py-3 text-sm text-dark-muted">
       ตารางที่ระบุว่าไม่กรองตามปีจะแสดงรหัสทั้งหมดในระบบ ปีที่เลือกมีผลเฉพาะตารางที่ระบุว่ากรองตามปี
       จำนวนรหัสและยอดจัดสรรเป็นหน่วยต่างกัน จึงแสดงแยกคอลัมน์
+      ยอดจัดสรรแสดงเฉพาะหน่วยงานตามสิทธิ์ของผู้ใช้ (ผู้ดูแลระบบเห็นทุกหน่วยงาน) · จำนวนรหัสแสดงเป็นข้อมูลกลางทั้งระบบ
     </p>
 
     <QueryErrorState
@@ -101,8 +102,11 @@ const { baht: bahtFmt, count: countFmt } = numberFormats
           <Column header="จำนวนรหัส" class="text-right">
             <template #body="{ data }">{{ countFmt.format(data.count) }}</template>
           </Column>
-          <Column v-if="section.hasAllocation" header="ยอดจัดสรร (บาท)" class="text-right">
+          <Column v-if="section.hasAllocation" header="งบตาม พ.ร.บ. (บาท)" class="text-right">
             <template #body="{ data }">{{ bahtFmt.format(data.allocated_pba) }}</template>
+          </Column>
+          <Column v-if="section.hasAllocation" header="งบสุทธิ (บาท)" class="text-right">
+            <template #body="{ data }">{{ bahtFmt.format(data.net_budget) }}</template>
           </Column>
         </DataTable>
       </section>

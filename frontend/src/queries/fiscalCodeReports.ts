@@ -30,7 +30,7 @@ const REPORTS: readonly ReportMeta[] = [
     id: 'by-expense-category',
     path: '/reports/fiscal-codes/by-expense-category',
     title: 'รหัสตามประเภทรายจ่าย',
-    scope: 'ปีที่เลือกใช้เฉพาะยอดจัดสรร จำนวนรหัสไม่กรองตามปี',
+    scope: 'ปีที่เลือกใช้เฉพาะยอดจัดสรร จำนวนรหัสไม่กรองตามปี · ยอดจัดสรรกรองตามหน่วยงานในขอบเขตสิทธิ์',
     supportsYear: true,
     hasAllocation: true,
     dataKey: 'expense_type_id',

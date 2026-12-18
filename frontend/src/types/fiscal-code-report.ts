@@ -12,6 +12,7 @@ export interface FiscalCodeCountRow {
 
 export interface ExpenseCategoryRow extends FiscalCodeCountRow {
   allocated_pba: number
+  net_budget: number
   expense_type_id: number
 }
 
