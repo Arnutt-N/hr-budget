@@ -1,0 +1,1 @@
+import{u as f}from"./useDeleteConfirm-VAVRoCFT.js";import{u as n}from"./useNotify-XsPzE9Hx.js";function p(t,{success:i,header:o,onDeleted:r}){const s=f(),u=n();return(c,a)=>s({header:o,message:c,accept:async()=>{await u.run(t.mutateAsync(a),{success:i,error:"ลบไม่สำเร็จ"})&&(r==null||r())}})}export{p as u};
