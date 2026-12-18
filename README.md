@@ -17,7 +17,7 @@ hr_budget/
 ├── routes/              # routes/web.php (API ทั้งหมด)
 ├── config/              # config ของแอป (อ่านค่าจาก .env)
 ├── database/
-│   ├── migrations/      # SQL migrations แบบ numbered + manifest (ถึง 113, 111 gated)
+│   ├── migrations/      # SQL migrations แบบ numbered + manifest (ถึง 118, 111 gated)
 │   └── hr_budget_only.sql  # snapshot สำหรับ import บนเครื่องใหม่/CI
 ├── python/              # ETL scripts (stdlib อย่างเดียว) + unittest
 ├── scripts/             # migration runners และ checkers
@@ -51,6 +51,10 @@ hr_budget/
   fiscal-code reports, document vault และ master-data CRUD
 - **Fiscal year** ใช้ปี พ.ศ. (ตุลาคม–กันยายน) แหล่งข้อมูลรายงานสลับระหว่าง
   snapshots แบบสะสม (YTD) กับ trackings ตามปี/scope อัตโนมัติ
+- **ช่องวันที่ใน UI** ใช้ `ThaiDateInput` (`frontend/src/components/ThaiDateInput.vue`)
+  กรอก `dd/mm/พ.ศ.` หรือเลือกจากปฏิทิน popup ค่า v-model เป็น ISO `YYYY-MM-DD` (ค.ศ.)
+  ที่ส่งให้ API ตรง ๆ ห้ามใช้ native `type="date"` หรือ PrimeVue DatePicker
+  (มี guard test ใน `dateDisplay.guard.spec.ts`)
 
 ## 🚀 เริ่มต้นใช้งาน
 
