@@ -98,15 +98,11 @@ jobs:
           exit 1
 
       - name: Create test schema
-        # database/hr_budget_only.sql was dumped with `mysqldump --databases`,
-        # so it embeds `CREATE DATABASE hr_budget` + `USE hr_budget`. Those
-        # statements override the database named on the command line, which
-        # meant the import landed in `hr_budget` and left `hr_budget_test`
-        # empty. Strip them so the dump loads where we point it.
+        # database/hr_budget_only.sql carries no CREATE DATABASE / USE
+        # statements, so the import loads into the database named here.
         run: |
           mysql -h127.0.0.1 -P3306 -uroot -proot -e "CREATE DATABASE IF NOT EXISTS hr_budget_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
-          sed '/^CREATE DATABASE/d; /^USE /d' database/hr_budget_only.sql \
-            | mysql -h127.0.0.1 -P3306 -uroot -proot hr_budget_test
+          mysql -h127.0.0.1 -P3306 -uroot -proot hr_budget_test < database/hr_budget_only.sql
           tables=$(mysql -h127.0.0.1 -P3306 -uroot -proot -N -B \
             -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='hr_budget_test';")
           echo "Tables loaded into hr_budget_test: $tables"
@@ -273,10 +269,8 @@ jobs:
             fi
             sleep 1
           done
-          # No sed-strip needed here only because the target name matches the
-          # `USE hr_budget` embedded in the dump. Rename this target and the
-          # import silently lands in `hr_budget` instead — strip the header the
-          # way the "Create test schema" step does if you ever change it.
+          # The dump carries no CREATE DATABASE / USE, so the import lands in
+          # the target named on the command line.
           mysql -h127.0.0.1 -P3306 -uroot -proot hr_budget < database/hr_budget_only.sql
 
       - name: Apply vault permission seed

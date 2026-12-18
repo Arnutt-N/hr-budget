@@ -257,11 +257,10 @@ remote `main`.
   (DB_HOST/DB_PORT/DB_DATABASE/DB_USERNAME/DB_PASSWORD).
 - **CI loads schema from `database/hr_budget_only.sql`**, not the numbered migrations.
   Migrations are for local/sequential DB evolution; the consolidated SQL is the CI snapshot.
-- **`database/hr_budget_only.sql` embeds `CREATE DATABASE hr_budget` + `USE hr_budget`**
-  (dumped with `--databases`) and also contains INSERT data despite the "only" in its name.
-  Piping it at a database name does **NOT** work, the embedded `USE` wins and the import
-  lands in `hr_budget`, silently leaving the intended target empty. CI strips those lines with
-  `sed` before importing; locally use `scripts/setup_test_db.sh`.
+- **`database/hr_budget_only.sql` carries no `CREATE DATABASE` / `USE` statements** (they
+  were stripped; a guard test fails if one comes back) and contains INSERT data despite the
+  "only" in its name. `mysql <db> < database/hr_budget_only.sql` therefore loads into `<db>`.
+  It still overwrites the named database, so locally use `scripts/setup_test_db.sh`.
 - **CI runs `--testsuite UnitCI` = the `Unit` suite minus `tests/Unit/Models/`** (declared in
   `phpunit.xml`, not as a directory list in `ci.yml`, so a new `tests/Unit/<X>/` is picked up
   automatically). Model tests need seeded reference rows the snapshot doesn't guarantee, so
