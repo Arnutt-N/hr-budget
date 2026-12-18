@@ -70,7 +70,7 @@ CAST(COALESCE(bli.division_id, bli.department_id, bli.ministry_id) AS SIGNED)
 - ~~issue #100 เขียนว่า "กรองยอดใน `budget_line_items` ด้วย `department_id`" แต่โค้ดใช้ `COALESCE(section_id, division_id, department_id, ministry_id)`~~ → แก้เป็น `COALESCE(division_id, department_id, ministry_id)` แล้ว (PR #204)
 - ~~รายงานนับรหัสอีกสามรายงานไม่ได้กรองตามหน่วยงาน~~ → คงไม่กรองตามที่เจ้าของข้อมูลยืนยัน (Q3) และใช้ `report.view` จำกัดผู้เข้าดู (PR #203)
 - ~~หน้า `/fiscal-code-reports` ยังแสดงคำอธิบายขอบเขตเดิมที่ยังไม่ระบุว่ายอดจัดสรรกรองตามหน่วยงาน~~ → แก้ข้อความตาม Q4 แล้ว (PR #204)
-- ยังเปิด: แถว `budget_line_items` ที่ยังไม่มี `division_id` (79/110 แถวใน dev) และ `divisions.short_name` ว่าง 19/19 — งานข้อมูลของเจ้าของ
+- ยังเปิด: แถว `budget_line_items` ที่ยังไม่มี `division_id` (79/110 แถวใน dev) และ `divisions.short_name` ยังว่าง 17/19 หลัง migration 119 — งานข้อมูลของเจ้าของ (ดูข้อ 7)
 
 ## 5. คำตอบของเจ้าของข้อมูล (ยืนยัน 18 ธันวาคม 2569)
 
@@ -91,6 +91,9 @@ CAST(COALESCE(bli.division_id, bli.department_id, bli.ministry_id) AS SIGNED)
 ## 7. งานที่ต้องทำต่อหลังการยืนยัน
 
 - [x] เพิ่มการตรวจสิทธิ์ `report.view` ที่ `FiscalCodeReportController` ทั้ง 5 actions (`years` + 4 รายงาน) — ทำแล้วใน PR #203 (`AccessScopeResolver::can()`, 403 `ไม่มีสิทธิ์เข้าถึงรายงานรหัสงบประมาณ`, super admin ผ่านเสมอ)
-- [x] เปลี่ยนนิยามหน่วยงานของยอดเป็นระดับกอง (`division_id`) ก่อน แล้ว fallback ขึ้นบน (department → ministry) — คอลัมน์ `section_id` ไม่ใช้แล้ว แถวที่สามคอลัมน์เป็น NULL จะไม่ถูกนับในขอบเขตของผู้ใช้ที่ถูกจำกัด (fail-closed) — ยังเหลือการเติม `division_id` / `divisions.short_name` ให้ครบ
+- [x] เปลี่ยนนิยามหน่วยงานของยอดเป็นระดับกอง (`division_id`) ก่อน แล้ว fallback ขึ้นบน (department → ministry) — คอลัมน์ `section_id` ไม่ใช้แล้ว แถวที่สามคอลัมน์เป็น NULL จะไม่ถูกนับในขอบเขตของผู้ใช้ที่ถูกจำกัด (fail-closed)
+- [x] เติม `divisions.short_name` เท่าที่พิสูจน์ได้ (migration 119): `OPS-PROV` = `ปสจ.` และ `OPS-ACT` = `ศปท.` (ยืนยันด้วยยอดรวมตรงกับตารางหน่วยงานในแผน 2570 ข้อ 3) — ไม่ทับค่าที่เจ้าของกรอกไว้
+- [ ] **เหลือของเจ้าของข้อมูล**: เติม `divisions.short_name` ของอีก 17 หน่วยงานผ่าน UI (`DivisionListPage.vue` ช่อง "ชื่อย่อ") — ตัวย่อในแผน 2570 เช่น `สก`, `พธ.`, `พบ`, `กค`, `ศท`, `กก` ยังไม่ยืนยันว่าแมปกับ `divisions` แถวใด
+- [ ] **เหลือของเจ้าของข้อมูล**: แถว `budget_line_items` ที่ไม่มี `division_id` (79/110 แถวใน dev เป็นยอด 0.00 ทั้งหมด) ยังไม่มีหลักฐานว่าจะเป็นกองใด จึงคงไม่กำหนด — แถวเหล่านี้จะไม่แสดงต่อผู้ใช้ที่ถูกจำกัดขอบเขต (fail-closed) และแสดงต่อ admin
 - [x] ปรับข้อความบนหน้า `/fiscal-code-reports` ตาม Q4
 - [x] **งบสุทธิ (หมายเหตุเจ้าของข้อมูล)**: เพิ่มคอลัมน์ `net_budget = SUM(COALESCE(allocated_received,0) + COALESCE(transfer_in,0) - COALESCE(transfer_out,0))` (`BudgetCeilingGuard.php:65`) ใน `by-expense-category` คู่กับ `allocated_pba` โดยใช้ขอบเขตหน่วยงานเดียวกัน เปลี่ยนป้าย `allocated_pba` เป็น "งบตาม พ.ร.บ. (บาท)" และเพิ่ม "งบสุทธิ (บาท)"

@@ -17,7 +17,7 @@ hr_budget/
 ├── routes/              # routes/web.php (API ทั้งหมด)
 ├── config/              # config ของแอป (อ่านค่าจาก .env)
 ├── database/
-│   ├── migrations/      # SQL migrations แบบ numbered + manifest (ถึง 118, 111 gated)
+│   ├── migrations/      # SQL migrations แบบ numbered + manifest (ถึง 119, 111 gated)
 │   └── hr_budget_only.sql  # snapshot สำหรับ import บนเครื่องใหม่/CI
 ├── python/              # ETL scripts (stdlib อย่างเดียว) + unittest
 ├── scripts/             # migration runners และ checkers
