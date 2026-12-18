@@ -15,6 +15,7 @@ interface WireFiscalCodeRow {
   name_th?: unknown
   count?: unknown
   allocated_pba?: unknown
+  net_budget?: unknown
   expense_type_id?: unknown
 }
 
@@ -64,11 +65,19 @@ function toRow(raw: WireFiscalCodeRow, hasAllocation: boolean): FiscalCodeRow {
 
   if (hasAllocation) {
     const amount = finiteNumber(raw.allocated_pba)
+    const netBudget = finiteNumber(raw.net_budget)
     const expenseTypeId = finiteNumber(raw.expense_type_id)
-    if (amount === null || expenseTypeId === null) {
+    if (amount === null || netBudget === null || expenseTypeId === null) {
       throw new Error(INVALID_ROW)
     }
-    return { code, name_th, count, allocated_pba: amount, expense_type_id: expenseTypeId } as ExpenseCategoryRow
+    return {
+      code,
+      name_th,
+      count,
+      allocated_pba: amount,
+      net_budget: netBudget,
+      expense_type_id: expenseTypeId,
+    } as ExpenseCategoryRow
   }
   return { code, name_th, count } satisfies FiscalCodeCountRow
 }

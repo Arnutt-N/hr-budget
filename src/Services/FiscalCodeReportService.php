@@ -28,14 +28,19 @@ final class FiscalCodeReportService
                     COALESCE(NULLIF(e.fiscal_code, ''), '(unmapped)') AS code,
                     COALESCE(NULLIF(e.name_th, ''), '(ไม่ระบุชื่อ)') AS name_th,
                     COUNT(bc.id) AS count,
-                    COALESCE(MAX(a.allocated_pba), 0) AS allocated_pba
+                    COALESCE(MAX(a.allocated_pba), 0) AS allocated_pba,
+                    COALESCE(MAX(a.net_budget), 0) AS net_budget
                FROM expense_types e
                LEFT JOIN budget_categories bc
                  ON bc.expense_cat_code = e.fiscal_code
                 AND LENGTH(bc.fiscal_code) = 20
                 AND bc.is_active = 1
                LEFT JOIN (
-                    SELECT expense_type_id, SUM(COALESCE(allocated_pba, 0)) AS allocated_pba
+                    SELECT expense_type_id,
+                           SUM(COALESCE(allocated_pba, 0)) AS allocated_pba,
+                           SUM(COALESCE(allocated_received, 0)
+                               + COALESCE(transfer_in, 0)
+                               - COALESCE(transfer_out, 0)) AS net_budget
                       FROM budget_line_items bli
                      WHERE bli.fiscal_year = ?
                        AND bli.deleted_at IS NULL

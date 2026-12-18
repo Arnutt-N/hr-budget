@@ -32,6 +32,7 @@ final class FiscalCodeReportServiceTest extends TestCase
              CREATE TABLE divisions (id INTEGER PRIMARY KEY, code TEXT, name_th TEXT, is_active INTEGER DEFAULT 1);
              CREATE TABLE budget_line_items (id INTEGER PRIMARY KEY, fiscal_year INTEGER,
                 expense_type_id INTEGER, allocated_pba REAL, deleted_at TEXT,
+                allocated_received REAL, transfer_in REAL, transfer_out REAL,
                 ministry_id INTEGER, department_id INTEGER, division_id INTEGER, section_id INTEGER);
              CREATE TABLE organizations (id INTEGER PRIMARY KEY, parent_id INTEGER, code TEXT, name_th TEXT);
              CREATE TABLE user_access_grants (id INTEGER PRIMARY KEY, user_id INTEGER,
@@ -113,6 +114,24 @@ final class FiscalCodeReportServiceTest extends TestCase
 
         $admin = $this->service->byExpenseCategory(['role' => 'admin', 'id' => 1], 2569);
         $this->assertEquals(381, $admin[0]['allocated_pba']);
+    }
+
+    public function test_by_expense_category_sums_net_budget_with_transfers_and_null_as_zero(): void
+    {
+        $this->pdo->exec(
+            "UPDATE budget_line_items SET allocated_received = 80, transfer_in = 20, transfer_out = 5 WHERE id = 1;
+             UPDATE budget_line_items SET allocated_received = NULL, transfer_in = 30, transfer_out = NULL WHERE id = 2;
+             UPDATE budget_line_items SET allocated_received = 60, transfer_in = NULL, transfer_out = 10 WHERE id = 6;"
+        );
+
+        $rows = $this->service->byExpenseCategory(['role' => 'admin', 'id' => 1], 2569);
+        $this->assertEquals(125, $rows[0]['net_budget']);
+        $this->assertEquals(0, $rows[1]['net_budget']);
+        $this->assertEquals(50, $rows[2]['net_budget']);
+        $this->assertEquals(150, $rows[0]['allocated_pba']);
+
+        $scoped = $this->service->byExpenseCategory(['id' => 7, 'role' => 'viewer'], 2569);
+        $this->assertEquals(95, $scoped[0]['net_budget']);
     }
 
     public function test_by_expense_category_hides_all_allocations_without_org_scope(): void

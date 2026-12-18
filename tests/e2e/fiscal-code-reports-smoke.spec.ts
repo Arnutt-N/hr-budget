@@ -81,6 +81,7 @@ test('fiscal code report smoke', async ({ page }) => {
   expect(byPath.get('/api/v1/reports/fiscal-codes/by-activity')!.searchParams.get('year')).toBe(String(currentYear))
 
   await expect(page.getByText('ปีที่เลือกใช้เฉพาะยอดจัดสรร จำนวนรหัสไม่กรองตามปี · ยอดจัดสรรกรองตามหน่วยงานในขอบเขตสิทธิ์')).toBeVisible()
+  // The page intro now states both the scope line and the per-user allocation note.
   await expect(
     page.getByText(/ยอดจัดสรรแสดงเฉพาะหน่วยงานตามสิทธิ์ของผู้ใช้ \(ผู้ดูแลระบบเห็นทุกหน่วยงาน\) · จำนวนรหัสแสดงเป็นข้อมูลกลางทั้งระบบ/),
   ).toBeVisible()
@@ -148,8 +149,9 @@ test('fiscal code report smoke', async ({ page }) => {
   await expect(matchedRow).toHaveCount(1)
   await expect(matchedRow.getByRole('cell', { name: expectedAmount, exact: true })).toBeVisible()
 
-  const amountColumn = page.getByRole('columnheader', { name: 'ยอดจัดสรร (บาท)' })
+  const amountColumn = page.getByRole('columnheader', { name: 'งบตาม พ.ร.บ. (บาท)' })
   await expect(amountColumn).toBeVisible()
+  await expect(page.getByRole('columnheader', { name: 'งบสุทธิ (บาท)' })).toBeVisible()
 
   await page.screenshot({ path: 'test-results/fiscal-code-reports-smoke.png', fullPage: true })
   expect(consoleErrors).toEqual([])
