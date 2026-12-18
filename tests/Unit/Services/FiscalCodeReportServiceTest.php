@@ -95,6 +95,26 @@ final class FiscalCodeReportServiceTest extends TestCase
         $this->assertEquals(0, $rows[1]['allocated_pba']);
     }
 
+    public function test_by_expense_category_prefers_division_over_section_and_department(): void
+    {
+        $this->pdo->exec(
+            "INSERT INTO budget_line_items (id, fiscal_year, expense_type_id, allocated_pba, deleted_at,
+                ministry_id, department_id, division_id, section_id) VALUES
+                (20, 2569, 1, 77, NULL, 10, 20, 12, 20),
+                (21, 2569, 1, 88, NULL, 10, 11, 20, NULL),
+                (22, 2569, 1, 66, NULL, NULL, NULL, NULL, NULL);"
+        );
+
+        $scoped = $this->service->byExpenseCategory(['id' => 7, 'role' => 'viewer'], 2569);
+        // Row 20 belongs to division 12 (in scope) despite its out-of-scope section 20.
+        // Row 21 belongs to division 20 (out of scope) despite its in-scope department 11.
+        // Row 22 has no org column at all and stays hidden from scoped users.
+        $this->assertEquals(177, $scoped[0]['allocated_pba']);
+
+        $admin = $this->service->byExpenseCategory(['role' => 'admin', 'id' => 1], 2569);
+        $this->assertEquals(381, $admin[0]['allocated_pba']);
+    }
+
     public function test_by_expense_category_hides_all_allocations_without_org_scope(): void
     {
         $rows = $this->service->byExpenseCategory(['id' => 8, 'role' => 'viewer'], 2569);

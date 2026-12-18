@@ -9,7 +9,10 @@ use App\Services\AccessScopeResolver;
 
 final class FiscalCodeReportService
 {
-    private const ALLOCATION_ORG_EXPR = 'CAST(COALESCE(bli.section_id, bli.division_id, bli.department_id, bli.ministry_id) AS SIGNED)';
+    // Division (กอง) owns the row; rows missing it fall up to department then
+    // ministry. section_id is deliberately not used. When all three are NULL
+    // the expression is NULL, which never matches a scoped IN list (fail-closed).
+    private const ALLOCATION_ORG_EXPR = 'CAST(COALESCE(bli.division_id, bli.department_id, bli.ministry_id) AS SIGNED)';
 
     public function __construct(
         private readonly AccessScopeResolver $scopeResolver = new AccessScopeResolver(),
