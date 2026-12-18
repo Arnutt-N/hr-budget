@@ -51,6 +51,7 @@ HR Budget มีหน้ารายงานรหัสงบประมา�
 
 - API ใช้ปีที่ส่งมา ตามด้วยปีปัจจุบันในฐานข้อมูล แล้วจึงใช้ค่า config ซึ่งเป็น 2570 การดูข้อมูลกิจกรรมที่นำเข้าจากชุดนี้จึงควรระบุปี 2569 หากปีปัจจุบันต่างกัน [การเลือกปีของ API](../src/Api/Controllers/FiscalCodeReportController.php#L53)
 - API ชุดนี้ตรวจเฉพาะการเข้าสู่ระบบผ่าน `AuthMiddleware::require()` (รองรับ Bearer token และ cookie ของ SPA) แต่ไม่ได้ส่งผู้ใช้เข้าบริการหรือจำกัดตามสายหน่วยงาน [Controller](../src/Api/Controllers/FiscalCodeReportController.php#L40) · [Middleware](../src/Api/Middleware/AuthMiddleware.php#L47)
+  (ปรับปรุง 18 ธันวาคม 2569: `by-expense-category` จำกัดยอด `allocated_pba` ตามหน่วยงานผ่าน `AccessScopeResolver` แล้วตั้งแต่ PR #101 ส่วนอีกสามรายงานยังตรวจเพียงการเข้าสู่ระบบ — ดู [บันทึกขอบเขตสิทธิ์รายงานรหัสงบประมาณ](fiscal-report-agency-scope.md))
 - ส่วนรายงานการใช้งบส่งผู้ใช้เข้า `AccessScopeResolver` และตอบ 403 หากขอบเขตหน่วยงานไม่ตรง [สิทธิ์รายงานการใช้งบ](../src/Api/Controllers/BudgetExecutionController.php#L29)
 - หน้า `/fiscal-code-reports` เรียก API ทั้งสี่รายการ และส่งปีเฉพาะสองรายงานที่รองรับ หน้าใช้ปีเริ่มต้นตามปฏิทินของแอป จึงอาจต่างจากผลเรียก API โดยละปี หากข้อมูลหลักตั้งปีปัจจุบันต่างกัน [หน้ารายงาน Vue](../frontend/src/pages/FiscalCodeReportPage.vue) · [คำขอจาก Vue](../frontend/src/queries/fiscalCodeReports.ts)
 
