@@ -70,6 +70,7 @@ describe('AppLayout RBAC sidebar gating', () => {
     expect(hrefs).toContain('/fiscal-years')
     expect(hrefs).toContain('/users')
     expect(hrefs).toContain('/roles')
+    expect(hrefs).toContain('/fiscal-code-reports')
   })
 
   test('shows only delegated user management for org_admin without admin links', () => {
@@ -91,5 +92,25 @@ describe('AppLayout RBAC sidebar gating', () => {
     expect(hrefs).toContain('/users')
     expect(hrefs).not.toContain('/fiscal-years')
     expect(hrefs).not.toContain('/roles')
+    expect(hrefs).not.toContain('/fiscal-code-reports')
+  })
+
+  test('shows the fiscal-code report link to a user holding report.view', () => {
+    mockUser = { id: 3, role: 'viewer', name: 'Reporter' }
+    mockPerms = { is_super_admin: false, has_all: false, permissions: ['report.view'], org_ids: [] }
+
+    const wrapper = mount(AppLayout, {
+      global: {
+        stubs: {
+          Toast: true,
+          ConfirmDialog: true,
+          NotificationBell: true,
+          'router-view': true,
+        },
+      },
+    })
+
+    const hrefs = wrapper.findAll('a').map((a) => a.attributes('href'))
+    expect(hrefs).toContain('/fiscal-code-reports')
   })
 })
