@@ -93,7 +93,10 @@ final class BudgetSnapshotController
             $allowedOrgIds = $this->resolver->orgIdsForPermission($user, 'disbursement.record');
 
             $result = $this->service->import($dto->rows, $dto->dryRun, $allowedOrgIds);
-            if ($result['errors'] !== []) {
+            // A dry run still returns the row-level diff alongside per-row
+            // errors so the dialog can show unmatched rows before confirming;
+            // a real write with errors stays a 422.
+            if ($result['errors'] !== [] && !$dto->dryRun) {
                 ApiResponse::validationFailed($result['errors']);
                 return;
             }
