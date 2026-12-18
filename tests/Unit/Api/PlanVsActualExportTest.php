@@ -31,12 +31,12 @@ final class PlanVsActualExportTest extends TestCase
         foreach (['A', 'B', 'C', 'D', 'E', 'F', 'G', 'T'] as $col) {
             $this->assertSame(
                 \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING,
-                $sheet->getCell($col . '2')->getDataType(),
+                $sheet->getCell($col . '3')->getDataType(),
                 "column {$col} must be an explicit string"
             );
         }
-        $this->assertSame('=HYPERLINK("http://evil")', $sheet->getCell('A2')->getValue());
-        $this->assertSame('@cmd', $sheet->getCell('D2')->getValue());
+        $this->assertSame('=HYPERLINK("http://evil")', $sheet->getCell('A3')->getValue());
+        $this->assertSame('@cmd', $sheet->getCell('D3')->getValue());
     }
 
     public function test_exported_money_cells_stay_numeric(): void
@@ -56,22 +56,53 @@ final class PlanVsActualExportTest extends TestCase
             'net_execution_pct' => 31.0,
         ])]);
 
-        $this->assertSame(1200.0, $sheet->getCell('H2')->getValue());
-        $this->assertSame(250.0, $sheet->getCell('M2')->getValue());
-        $this->assertSame(310.0, $sheet->getCell('P2')->getValue());
-        $this->assertSame(-300.0, $sheet->getCell('Q2')->getValue());
+        $this->assertSame(1200.0, $sheet->getCell('H3')->getValue());
+        $this->assertSame(250.0, $sheet->getCell('M3')->getValue());
+        $this->assertSame(310.0, $sheet->getCell('P3')->getValue());
+        $this->assertSame(-300.0, $sheet->getCell('Q3')->getValue());
         // Percent cells are stored as fractions so the 0.0% format applies.
-        $this->assertEqualsWithDelta(0.208, $sheet->getCell('R2')->getValue(), 1e-9);
-        $this->assertEqualsWithDelta(0.31, $sheet->getCell('S2')->getValue(), 1e-9);
+        $this->assertEqualsWithDelta(0.208, $sheet->getCell('R3')->getValue(), 1e-9);
+        $this->assertEqualsWithDelta(0.31, $sheet->getCell('S3')->getValue(), 1e-9);
     }
 
     public function test_export_headers_are_thai(): void
     {
         $sheet = $this->buildSheet([]);
 
-        $this->assertSame('หน่วยงาน', $sheet->getCell('A1')->getValue());
-        $this->assertSame('งบตาม พ.ร.บ.', $sheet->getCell('H1')->getValue());
-        $this->assertSame('ณ วันที่', $sheet->getCell('T1')->getValue());
+        $this->assertSame('หน่วยงาน', $sheet->getCell('A2')->getValue());
+        $this->assertSame('งบตาม พ.ร.บ.', $sheet->getCell('H2')->getValue());
+        $this->assertSame('ณ วันที่', $sheet->getCell('T2')->getValue());
+    }
+
+    public function test_snapshot_export_names_the_source_and_as_of_date(): void
+    {
+        $sheet = $this->buildSheet([], 'snapshot', '2027-03-31');
+
+        $this->assertSame(
+            'แหล่งข้อมูล: ข้อมูลสะสมจาก snapshot ณ วันที่ 31 มี.ค. 2570',
+            $sheet->getCell('A1')->getValue()
+        );
+        $this->assertSame(
+            \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING,
+            $sheet->getCell('A1')->getDataType()
+        );
+    }
+
+    public function test_tracking_export_names_the_source(): void
+    {
+        $sheet = $this->buildSheet([], 'tracking', null);
+
+        $this->assertSame(
+            'แหล่งข้อมูล: ข้อมูลจากบันทึกการเบิกจ่ายรายเดือน',
+            $sheet->getCell('A1')->getValue()
+        );
+    }
+
+    public function test_export_without_snapshots_names_the_missing_source(): void
+    {
+        $sheet = $this->buildSheet([], 'none', null);
+
+        $this->assertSame('แหล่งข้อมูล: ยังไม่มีผลเบิกจ่ายสะสม', $sheet->getCell('A1')->getValue());
     }
 
     /** @param array<string,mixed> $overrides @return array<string,mixed> */
@@ -102,10 +133,10 @@ final class PlanVsActualExportTest extends TestCase
     }
 
     /** @param array<int,array<string,mixed>> $rows */
-    private function buildSheet(array $rows): \PhpOffice\PhpSpreadsheet\Worksheet\Worksheet
+    private function buildSheet(array $rows, string $dataSource = 'snapshot', ?string $asOfDate = null): \PhpOffice\PhpSpreadsheet\Worksheet\Worksheet
     {
         $method = new \ReflectionMethod(PlanVsActualController::class, 'buildSpreadsheet');
-        $spreadsheet = $method->invoke(new PlanVsActualController(), $rows, 2570);
+        $spreadsheet = $method->invoke(new PlanVsActualController(), $rows, 2570, $dataSource, $asOfDate);
 
         return $spreadsheet->getActiveSheet();
     }
