@@ -188,7 +188,7 @@ function onLogout(): void {
           <span class="ml-3">ผลการเบิกจ่าย</span>
         </RouterLink>
 
-        <RouterLink to="/fiscal-code-reports" class="nav-link" :aria-current="isCurrent('/fiscal-code-reports') ? 'page' : undefined" @click="sidebarOpen = false">
+        <RouterLink v-if="canViewReports" to="/fiscal-code-reports" class="nav-link" :aria-current="isCurrent('/fiscal-code-reports') ? 'page' : undefined" @click="sidebarOpen = false">
           <FileText aria-hidden="true" class="h-5 w-5" />
           <span class="ml-3">รหัสงบประมาณ</span>
         </RouterLink>

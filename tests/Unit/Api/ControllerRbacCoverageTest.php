@@ -46,7 +46,6 @@ final class ControllerRbacCoverageTest extends TestCase
         'FileController' => ['upload', 'list', 'download', 'delete'],
 
         // Pending U9 RBAC sweep (blocked on Issue #103 owner sign-off)
-        'FiscalCodeReportController' => ['years', 'byExpenseCategory', 'byActivity', 'byParentRollup', 'byAgency'],
         'AllowanceTypeController' => ['list', 'show', 'update', 'create', 'delete', 'listRates', 'createRate', 'updateRate', 'deleteRate'],
         'BudgetCategoryController' => ['list', 'tree', 'create', 'show', 'update', 'delete', 'listItems', 'createItem', 'updateItem', 'deleteItem', 'restoreItem'],
         'BudgetTargetController' => ['list', 'create', 'show', 'update', 'delete'],

@@ -2,6 +2,9 @@
 import { describe, expect, test, vi } from 'vitest'
 import { ref } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import FiscalCodeReportPage from '../FiscalCodeReportPage.vue'
 
 const mockSections = ref<unknown[]>([])
@@ -98,5 +101,17 @@ describe('FiscalCodeReportPage year selector', () => {
       .filter(Boolean)
     expect(headers).toContain('งบตาม พ.ร.บ. (บาท)')
     expect(headers).toContain('งบสุทธิ (บาท)')
+  })
+})
+
+describe('Fiscal-code report access gate', () => {
+  const srcDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+  const routesFile = fs.readFileSync(path.join(srcDir, 'router/index.ts'), 'utf8')
+  const layout = fs.readFileSync(path.join(srcDir, 'layouts/AppLayout.vue'), 'utf8')
+
+  test('route and menu link are gated by report.view', () => {
+    expect(routesFile).toMatch(/path:\s*'fiscal-code-reports'[\s\S]*?permission:\s*'report\.view'/)
+    const link = layout.match(/<RouterLink[^>]*to="\/fiscal-code-reports"[^>]*>/)?.[0] ?? ''
+    expect(link).toContain('v-if="canViewReports"')
   })
 })

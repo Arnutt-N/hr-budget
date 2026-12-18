@@ -7,18 +7,26 @@ namespace App\Api\Controllers;
 use App\Api\Middleware\AuthMiddleware;
 use App\Api\Responses\ApiResponse;
 use App\Models\FiscalYear;
+use App\Services\AccessScopeResolver;
 use App\Services\FiscalCodeReportService;
 
 final class FiscalCodeReportController
 {
+    private const VIEW_DENIED = 'ไม่มีสิทธิ์เข้าถึงรายงานรหัสงบประมาณ';
+
     public function __construct(
         private readonly FiscalCodeReportService $service = new FiscalCodeReportService(),
+        private readonly AccessScopeResolver $resolver = new AccessScopeResolver(),
     ) {}
 
-    /** Read-only year options for the report page, available to any authenticated user. */
+    /** Read-only year options for the report page; requires report.view. */
     public function years(bool $exit = true): void
     {
-        AuthMiddleware::require();
+        $user = AuthMiddleware::require();
+        if (!$this->resolver->can($user, 'report.view')) {
+            ApiResponse::forbidden(self::VIEW_DENIED, $exit);
+            return;
+        }
 
         try {
             ApiResponse::ok($this->buildYearOptions(), [], $exit);
@@ -47,41 +55,62 @@ final class FiscalCodeReportController
         return $options;
     }
 
-    public function byExpenseCategory(): void
-    {
-        $this->report(fn (array $user): array => $this->service->byExpenseCategory($user, $this->resolveFiscalYear()));
-    }
-
-    public function byActivity(): void
-    {
-        $this->report(fn (): array => $this->service->byActivity($this->resolveFiscalYear()));
-    }
-
-    public function byParentRollup(): void
-    {
-        $this->report(fn (): array => $this->service->byParentRollup());
-    }
-
-    public function byAgency(): void
-    {
-        $this->report(fn (): array => $this->service->byAgency());
-    }
-
-    /** @param callable(array): list<array<string,mixed>> $rows */
-    private function report(callable $rows): void
+    public function byExpenseCategory(bool $exit = true): void
     {
         $user = AuthMiddleware::require();
+        if (!$this->resolver->can($user, 'report.view')) {
+            ApiResponse::forbidden(self::VIEW_DENIED, $exit);
+            return;
+        }
+        $this->report($user, fn (array $user): array => $this->service->byExpenseCategory($user, $this->resolveFiscalYear()), $exit);
+    }
 
+    public function byActivity(bool $exit = true): void
+    {
+        $user = AuthMiddleware::require();
+        if (!$this->resolver->can($user, 'report.view')) {
+            ApiResponse::forbidden(self::VIEW_DENIED, $exit);
+            return;
+        }
+        $this->report($user, fn (): array => $this->service->byActivity($this->resolveFiscalYear()), $exit);
+    }
+
+    public function byParentRollup(bool $exit = true): void
+    {
+        $user = AuthMiddleware::require();
+        if (!$this->resolver->can($user, 'report.view')) {
+            ApiResponse::forbidden(self::VIEW_DENIED, $exit);
+            return;
+        }
+        $this->report($user, fn (): array => $this->service->byParentRollup(), $exit);
+    }
+
+    public function byAgency(bool $exit = true): void
+    {
+        $user = AuthMiddleware::require();
+        if (!$this->resolver->can($user, 'report.view')) {
+            ApiResponse::forbidden(self::VIEW_DENIED, $exit);
+            return;
+        }
+        $this->report($user, fn (): array => $this->service->byAgency(), $exit);
+    }
+
+    /**
+     * @param array<string,mixed> $user
+     * @param callable(array): list<array<string,mixed>> $rows
+     */
+    private function report(array $user, callable $rows, bool $exit = true): void
+    {
         if (!$this->isRequestedYearValid()) {
-            ApiResponse::validationFailed(['year' => 'ปีงบประมาณไม่ถูกต้อง']);
+            ApiResponse::validationFailed(['year' => 'ปีงบประมาณไม่ถูกต้อง'], 'Validation failed', $exit);
             return;
         }
 
         try {
-            ApiResponse::ok($rows($user));
+            ApiResponse::ok($rows($user), [], $exit);
         } catch (\Throwable $e) {
             error_log("[FiscalCodeReportController] {$e->getMessage()}");
-            ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);
+            ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500, null, $exit);
         }
     }
 
