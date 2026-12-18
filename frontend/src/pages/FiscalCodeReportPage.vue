@@ -55,6 +55,7 @@ const { baht: bahtFmt, count: countFmt } = numberFormats
     <p class="mb-6 rounded-xl border border-dark-border bg-dark-card px-4 py-3 text-sm text-dark-muted">
       ตารางที่ระบุว่าไม่กรองตามปีจะแสดงรหัสทั้งหมดในระบบ ปีที่เลือกมีผลเฉพาะตารางที่ระบุว่ากรองตามปี
       จำนวนรหัสและยอดจัดสรรเป็นหน่วยต่างกัน จึงแสดงแยกคอลัมน์
+      ยอดจัดสรรแสดงเฉพาะหน่วยงานตามสิทธิ์ของผู้ใช้ (ผู้ดูแลระบบเห็นทุกหน่วยงาน) · จำนวนรหัสแสดงเป็นข้อมูลกลางทั้งระบบ
     </p>
 
     <QueryErrorState

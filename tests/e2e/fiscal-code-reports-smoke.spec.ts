@@ -80,7 +80,10 @@ test('fiscal code report smoke', async ({ page }) => {
   expect(byPath.get('/api/v1/reports/fiscal-codes/by-expense-category')!.searchParams.get('year')).toBe(String(currentYear))
   expect(byPath.get('/api/v1/reports/fiscal-codes/by-activity')!.searchParams.get('year')).toBe(String(currentYear))
 
-  await expect(page.getByText('ปีที่เลือกใช้เฉพาะยอดจัดสรร จำนวนรหัสไม่กรองตามปี')).toBeVisible()
+  await expect(page.getByText('ปีที่เลือกใช้เฉพาะยอดจัดสรร จำนวนรหัสไม่กรองตามปี · ยอดจัดสรรกรองตามหน่วยงานในขอบเขตสิทธิ์')).toBeVisible()
+  await expect(
+    page.getByText(/ยอดจัดสรรแสดงเฉพาะหน่วยงานตามสิทธิ์ของผู้ใช้ \(ผู้ดูแลระบบเห็นทุกหน่วยงาน\) · จำนวนรหัสแสดงเป็นข้อมูลกลางทั้งระบบ/),
+  ).toBeVisible()
   await expect(page.getByText('จำนวนแถวแผนในปีที่เลือก')).toBeVisible()
   expect(await page.getByText('ไม่กรองตามปี', { exact: true }).count()).toBe(2)
 

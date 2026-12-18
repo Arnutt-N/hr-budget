@@ -42,4 +42,23 @@ describe('FiscalCodeReportPage year selector', () => {
     expect(select.props('modelValue')).toBe(2569)
     expect((select.props('options') as { value: number }[]).map((option) => option.value)).toEqual([2569, 2568])
   })
+
+  test('states the owner-confirmed scope line on the page', async () => {
+    const wrapper = mount(FiscalCodeReportPage, {
+      global: {
+        stubs: {
+          PageHeader: false,
+          Select: { name: 'Select', props: ['modelValue', 'options'], template: '<div />' },
+          DataTable: true,
+          Column: true,
+          QueryErrorState: true,
+        },
+      },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain(
+      'ยอดจัดสรรแสดงเฉพาะหน่วยงานตามสิทธิ์ของผู้ใช้ (ผู้ดูแลระบบเห็นทุกหน่วยงาน) · จำนวนรหัสแสดงเป็นข้อมูลกลางทั้งระบบ',
+    )
+  })
 })
