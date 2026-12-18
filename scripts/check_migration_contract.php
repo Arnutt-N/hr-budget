@@ -78,11 +78,12 @@ register_shutdown_function(static function () use ($mysql, $connect, $schema, $p
 if ($code !== 0) {
     fail('cannot create the disposable schema');
 }
-// The dump embeds CREATE DATABASE/USE; strip them so the import lands in the
-// disposable schema instead of hr_budget.
+// The dump must not embed CREATE DATABASE/USE: either statement would override
+// the disposable schema and import into hr_budget instead. Fail before import.
 $snapshot = (string) file_get_contents($root . '/database/hr_budget_only.sql');
-$snapshot = (string) preg_replace('/^CREATE DATABASE.*$\n?/mi', '', $snapshot);
-$snapshot = (string) preg_replace('/^USE .*$\n?/mi', '', $snapshot);
+if (preg_match('/^(CREATE DATABASE|USE )/mi', $snapshot) === 1) {
+    fail('snapshot embeds CREATE DATABASE/USE; remove them from database/hr_budget_only.sql');
+}
 [$code, , $err] = mysqlRun($mysql, $db, $pass, $snapshot);
 if ($code !== 0) {
     fail('snapshot import failed: ' . trim($err));

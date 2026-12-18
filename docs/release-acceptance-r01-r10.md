@@ -305,10 +305,10 @@ the failed release ran migrations.
 Database warnings.
 
 - The production database may hold real MoJ budget figures. Never pipe
-  `database/hr_budget_only.sql` at a named database to reset it. The
-  file embeds `CREATE DATABASE` and `USE`, so the import lands in
-  `hr_budget` and leaves the intended target empty. Use
-  `scripts/setup_test_db.sh` for the local test database only.
+  `database/hr_budget_only.sql` at a named database to reset it: the
+  import loads into whatever database is named on the command line and
+  replaces its tables. Use `scripts/setup_test_db.sh` for the local test
+  database only.
 - A target with no ledger is baselined only when it proves snapshot
   lineage. The shipped lineage is `hr_budget_only.sql@fiscal-p2`. A
   stale dump fails the baseline by design.

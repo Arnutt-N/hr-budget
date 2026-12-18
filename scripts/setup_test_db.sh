@@ -3,12 +3,10 @@
 # Rebuild the PHPUnit test database from the development database schema.
 #
 # Why this exists:
-#   database/hr_budget_only.sql was dumped with `mysqldump --databases`, so it
-#   carries `CREATE DATABASE hr_budget` + `USE hr_budget` inside the file. Those
-#   statements override whatever database you name on the command line, meaning
-#   `mysql hr_budget_test < database/hr_budget_only.sql` silently rewrites the
-#   REAL development database instead. This script dumps without --databases so
-#   the target stays whatever we point it at.
+#   Copies the schema + data of the development database into a `_test`
+#   database. The dump is taken without --databases so the output carries no
+#   CREATE DATABASE / USE statements and the target stays whatever we point it
+#   at. (database/hr_budget_only.sql no longer embeds them either.)
 #
 # Usage:
 #   ./scripts/setup_test_db.sh                 # hr_budget -> hr_budget_test

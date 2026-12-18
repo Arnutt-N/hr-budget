@@ -19,9 +19,7 @@
 -- Current Database: `hr_budget`
 --
 
-CREATE DATABASE /*!32312 IF NOT EXISTS*/ `hr_budget` /*!40100 DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci */ /*!80016 DEFAULT ENCRYPTION='N' */;
 
-USE `hr_budget`;
 
 -- Snapshot lineage. scripts/apply_migrations.php refuses to baseline a target
 -- whose declared lineage differs from the constant it ships with, so a stale
@@ -2551,7 +2549,6 @@ UNLOCK TABLES;
 -- Current Database: `hr_budget`
 --
 
-USE `hr_budget`;
 
 --
 -- Final view structure for view `v_kpi_dashboard`
