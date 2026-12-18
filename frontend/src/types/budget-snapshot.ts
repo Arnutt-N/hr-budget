@@ -53,9 +53,38 @@ export type SnapshotDates = string[]
  */
 export type ImportRow = Record<string, string | number | null | undefined>
 
+/** One row in the dry-run diff (position in the uploaded file is `index`). */
+export interface ImportDiffRow {
+  index: number
+  organization_id: number | null
+  snapshot_scope: string
+  snapshot_date: string
+  grain_key: string
+}
+
+export interface ImportChangedRow extends ImportDiffRow {
+  changes: Record<string, { from: string; to: string }>
+}
+
+/** Row that failed validation in the dry run (cannot be matched/written). */
+export interface ImportUnmatchedRow {
+  index: number
+  organization_id: number | null
+  snapshot_date: string
+  errors: Record<string, string>
+}
+
+export interface ImportDiff {
+  new: ImportDiffRow[]
+  changed: ImportChangedRow[]
+  unchanged: ImportDiffRow[]
+  unmatched: ImportUnmatchedRow[]
+}
+
 export interface ImportResult {
   valid_count: number
   errors: ImportError[]
+  /** On a dry run: projected new / changed row counts (equal to the real write). */
   inserted: number
   updated: number
   dry_run: boolean
@@ -64,6 +93,8 @@ export interface ImportResult {
   batch_id: string | null
   /** PR-03: every row already holds these exact values; re-import is a no-op. */
   unchanged: boolean
+  /** Row-level diff computed by the dry run before the user confirms. */
+  diff: ImportDiff
 }
 
 export interface RollbackResult {

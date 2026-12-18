@@ -227,24 +227,73 @@ final class BudgetSnapshotService
     }
 
     /**
-     * Dry-run preview of a batch: content hash, row count, and whether every
-     * grain already holds identical values (unchanged). The dialog binds the
-     * confirm step to this preview: a changed file hashes differently and the
-     * preview is re-run before any real write.
+     * Dry-run preview of a batch: content hash, row count, whether every grain
+     * already holds identical values (unchanged), projected insert/update
+     * counts, and the row-level diff (new, changed, unchanged). The dialog
+     * binds the confirm step to this preview: a changed file hashes
+     * differently and the preview is re-run before any real write.
      *
      * @param array<int,array<string,mixed>> $rows
-     * @return array{content_hash:string, valid_count:int, unchanged:bool, row_count:int}
+     * @param list<int>|null $rowIndexes original client row indexes (defaults to 0..n-1)
+     * @return array{
+     *   content_hash:string, valid_count:int, unchanged:bool, row_count:int,
+     *   inserted:int, updated:int,
+     *   diff:array{
+     *     new:list<array{index:int,organization_id:?int,snapshot_scope:string,snapshot_date:string,grain_key:string}>,
+     *     changed:list<array{index:int,organization_id:?int,snapshot_scope:string,snapshot_date:string,grain_key:string,changes:array<string,array{from:string,to:string}>}>,
+     *     unchanged:list<array{index:int,organization_id:?int,snapshot_scope:string,snapshot_date:string,grain_key:string}>
+     *   }
+     * }
      */
-    public function previewBatch(array $rows): array
+    public function previewBatch(array $rows, ?array $rowIndexes = null): array
     {
+        $rows = array_values($rows);
         $hash = self::contentHash($rows);
-        $unchanged = $rows !== [] && $this->repo->batchUnchanged($rows, $hash);
+        $statuses = $this->repo->classifyBatch($rows);
+
+        $new = [];
+        $changed = [];
+        $unchangedRows = [];
+        foreach ($rows as $position => $row) {
+            $status = $statuses[$position] ?? ['status' => 'new', 'changes' => []];
+            $summary = $this->rowSummary($row, $rowIndexes[$position] ?? $position);
+            if ($status['status'] === 'new') {
+                $new[] = $summary;
+            } elseif ($status['status'] === 'changed') {
+                $summary['changes'] = $status['changes'];
+                $changed[] = $summary;
+            } else {
+                $unchangedRows[] = $summary;
+            }
+        }
 
         return [
             'content_hash' => $hash,
             'valid_count' => count($rows),
-            'unchanged' => $unchanged,
+            'unchanged' => $rows !== [] && count($unchangedRows) === count($rows),
             'row_count' => count($rows),
+            'inserted' => count($new),
+            'updated' => count($changed),
+            'diff' => [
+                'new' => $new,
+                'changed' => $changed,
+                'unchanged' => $unchangedRows,
+            ],
+        ];
+    }
+
+    /**
+     * @param array<string,mixed> $row
+     * @return array{index:int,organization_id:?int,snapshot_scope:string,snapshot_date:string,grain_key:string}
+     */
+    private function rowSummary(array $row, int $index): array
+    {
+        return [
+            'index' => $index,
+            'organization_id' => isset($row['organization_id']) ? (int) $row['organization_id'] : null,
+            'snapshot_scope' => (string) ($row['snapshot_scope'] ?? 'org_total'),
+            'snapshot_date' => (string) ($row['snapshot_date'] ?? ''),
+            'grain_key' => (string) ($row['grain_key'] ?? ''),
         ];
     }
 
@@ -288,18 +337,30 @@ final class BudgetSnapshotService
      * The upsert runs in Repository::upsertBatch's single transaction; any
      * failure mid-batch rolls every row back (verified by test).
      *
+     * Dry run goes through previewBatch() (the single dry-run path) and
+     * reports projected inserted/updated counts plus the row-level diff.
+     * A real write only touches new/changed rows, so its inserted/updated
+     * counts equal the dry-run projection.
+     *
      * @param array<int,array<string,mixed>> $rows
      * @param list<int>|null $allowedOrgIds
      * @return array{
      *   valid_count:int, errors:list<array{index:int,field:string,message:string}>,
      *   inserted:int, updated:int, dry_run:bool, content_hash:string,
-     *   batch_id:?string, unchanged:bool
+     *   batch_id:?string, unchanged:bool,
+     *   diff:array{
+     *     new:list<array<string,mixed>>, changed:list<array<string,mixed>>,
+     *     unchanged:list<array<string,mixed>>,
+     *     unmatched:list<array{index:int,organization_id:?int,snapshot_date:string,errors:array<string,string>}>
+     *   }
      * }
      */
     public function import(array $rows, bool $dryRun = true, ?array $allowedOrgIds = null): array
     {
         $errors = [];
         $valid = [];
+        $validIndexes = [];
+        $unmatched = [];
 
         // One existence query per table for the whole batch, not one per row.
         $orgIds = array_map(static fn (array $r): int => (int) ($r['organization_id'] ?? 0), $rows);
@@ -327,9 +388,16 @@ final class BudgetSnapshotService
                 foreach ($rowErrors as $field => $message) {
                     $errors[] = ['index' => $index, 'field' => $field, 'message' => $message];
                 }
+                $unmatched[] = [
+                    'index' => $index,
+                    'organization_id' => isset($row['organization_id']) ? (int) $row['organization_id'] : null,
+                    'snapshot_date' => (string) ($row['snapshot_date'] ?? ''),
+                    'errors' => $rowErrors,
+                ];
                 continue;
             }
             $valid[] = $row;
+            $validIndexes[] = $index;
         }
 
         $contentHash = self::contentHash($valid);
@@ -342,18 +410,46 @@ final class BudgetSnapshotService
             'content_hash' => $contentHash,
             'batch_id' => null,
             'unchanged' => false,
+            'diff' => [
+                'new' => [],
+                'changed' => [],
+                'unchanged' => [],
+                'unmatched' => $unmatched,
+            ],
         ];
 
-        if ($dryRun || $errors !== []) {
-            if (!$dryRun && $valid !== []) {
-                $result['unchanged'] = $this->repo->batchUnchanged($valid, $contentHash);
-            }
+        if ($dryRun) {
+            $preview = $this->previewBatch($valid, $validIndexes);
+            $result['inserted'] = $preview['inserted'];
+            $result['updated'] = $preview['updated'];
+            $result['unchanged'] = $preview['unchanged'];
+            $result['content_hash'] = $preview['content_hash'];
+            $result['diff'] = [
+                'new' => $preview['diff']['new'],
+                'changed' => $preview['diff']['changed'],
+                'unchanged' => $preview['diff']['unchanged'],
+                'unmatched' => $unmatched,
+            ];
+
+            return $result;
+        }
+
+        if ($errors !== []) {
             return $result;
         }
 
         // Same file, same canonical rows: the batch already wrote these exact
         // values. Re-importing must not move totals (idempotent no-op).
-        if ($this->repo->batchUnchanged($valid, $contentHash)) {
+        // Only new/changed grains are written, so the update count matches
+        // the dry-run projection.
+        $statuses = $this->repo->classifyBatch($valid);
+        $toWrite = [];
+        foreach ($valid as $position => $row) {
+            if (($statuses[$position]['status'] ?? 'new') !== 'unchanged') {
+                $toWrite[] = $row;
+            }
+        }
+        if ($valid !== [] && $toWrite === []) {
             $result['unchanged'] = true;
             $result['batch_id'] = $contentHash;
             return $result;
@@ -364,14 +460,14 @@ final class BudgetSnapshotService
         // partial rows and no orphan manifest.
         $grains = array_map(
             static fn (array $r): string => (string) ($r['grain_key'] ?? ''),
-            $valid
+            $toWrite
         );
         $priors = $this->repo->rowsByGrain($grains);
 
         \App\Core\Database::beginTransaction();
         try {
-            $counts = $this->repo->upsertBatch($valid, $contentHash);
-            $this->repo->recordBatchManifest($contentHash, $valid, $priors);
+            $counts = $this->repo->upsertBatch($toWrite, $contentHash);
+            $this->repo->recordBatchManifest($contentHash, $toWrite, $priors);
             \App\Core\Database::commit();
         } catch (\Throwable $e) {
             \App\Core\Database::rollback();

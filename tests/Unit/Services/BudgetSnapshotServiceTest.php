@@ -288,7 +288,9 @@ final class BudgetSnapshotServiceTest extends TestCase
         ];
 
         $dry = $this->service()->import([$row], true);
-        $this->assertSame(0, $dry['inserted']);
+        $this->assertSame(1, $dry['inserted']);
+        $this->assertSame(0, $dry['updated']);
+        $this->assertFalse($dry['unchanged']);
         $this->assertTrue($dry['dry_run']);
         $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM budget_monthly_snapshots')->fetchColumn());
 
@@ -390,6 +392,83 @@ final class BudgetSnapshotServiceTest extends TestCase
         $this->assertSame($first['content_hash'], $again['content_hash']);
         $this->assertSame($first['content_hash'], $again['batch_id']);
         $this->assertSame(2, (int) $this->pdo->query('SELECT COUNT(*) FROM budget_monthly_snapshots')->fetchColumn());
+    }
+
+    public function test_dry_run_of_imported_file_is_unchanged_and_writes_nothing(): void
+    {
+        $rows = [$this->importRow()];
+        $real = $this->service()->import($rows, false);
+        $this->assertSame(1, $real['inserted']);
+
+        $dry = $this->service()->import($rows, true);
+
+        $this->assertTrue($dry['unchanged']);
+        $this->assertSame(0, $dry['inserted']);
+        $this->assertSame(0, $dry['updated']);
+        $this->assertSame([], $dry['diff']['new']);
+        $this->assertSame([], $dry['diff']['changed']);
+        $this->assertCount(1, $dry['diff']['unchanged']);
+        $this->assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM budget_monthly_snapshots')->fetchColumn());
+        $this->assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM budget_snapshot_batches')->fetchColumn());
+    }
+
+    public function test_dry_run_diff_counts_match_the_real_write(): void
+    {
+        $base = [
+            $this->importRow(),
+            $this->importRow(['snapshot_date' => '2024-10-31', 'fiscal_month' => 10]),
+        ];
+        $this->assertSame(2, $this->service()->import($base, false)['inserted']);
+
+        $candidate = [
+            $this->importRow(), // unchanged existing row
+            $this->importRow([
+                'snapshot_date' => '2024-10-31', 'fiscal_month' => 10,
+                'disbursed' => '101.00', 'remaining' => '899.00',
+            ]),
+            $this->importRow(['organization_id' => 2]), // new row
+        ];
+
+        $dry = $this->service()->import($candidate, true);
+        $this->assertFalse($dry['unchanged']);
+        $this->assertSame(1, $dry['inserted']);
+        $this->assertSame(1, $dry['updated']);
+        $this->assertCount(1, $dry['diff']['new']);
+        $this->assertCount(1, $dry['diff']['changed']);
+        $this->assertCount(1, $dry['diff']['unchanged']);
+        $this->assertSame(
+            ['from' => '100.00', 'to' => '101.00'],
+            $dry['diff']['changed'][0]['changes']['disbursed']
+        );
+        // Dry run must not write anything.
+        $this->assertSame(2, (int) $this->pdo->query('SELECT COUNT(*) FROM budget_monthly_snapshots')->fetchColumn());
+        $this->assertEquals(100.0, (float) $this->pdo->query(
+            "SELECT disbursed FROM budget_monthly_snapshots WHERE organization_id = 1 AND snapshot_date = '2024-10-31'"
+        )->fetchColumn());
+
+        $real = $this->service()->import($candidate, false);
+        $this->assertSame($dry['inserted'], $real['inserted']);
+        $this->assertSame($dry['updated'], $real['updated']);
+        $this->assertSame(3, (int) $this->pdo->query('SELECT COUNT(*) FROM budget_monthly_snapshots')->fetchColumn());
+        $this->assertEquals(101.0, (float) $this->pdo->query(
+            "SELECT disbursed FROM budget_monthly_snapshots WHERE organization_id = 1 AND snapshot_date = '2024-10-31'"
+        )->fetchColumn());
+    }
+
+    public function test_dry_run_diff_lists_unmatched_rows(): void
+    {
+        $unknownOrg = $this->importRow(['organization_id' => 999]);
+        $unknownOrg['grain_key'] = \App\Repositories\BudgetSnapshotRepository::grainKey(2568, 'org_total', 999, '2025-09-30');
+
+        $dry = $this->service()->import([$this->importRow(), $unknownOrg], true);
+
+        $this->assertSame(1, $dry['valid_count']);
+        $this->assertNotEmpty($dry['errors']);
+        $this->assertCount(1, $dry['diff']['new']);
+        $this->assertCount(1, $dry['diff']['unmatched']);
+        $this->assertSame(1, $dry['diff']['unmatched'][0]['index']);
+        $this->assertArrayHasKey('organization_id', $dry['diff']['unmatched'][0]['errors']);
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM budget_monthly_snapshots')->fetchColumn());
     }
 
     public function test_changed_file_hashes_differently_and_forces_preview(): void

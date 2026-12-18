@@ -504,7 +504,11 @@ class BudgetSnapshotRepository
     }
 
     /**
-     * PR-03: true when every candidate row already holds identical values.
+     * Row-level diff of a candidate batch against persisted rows, one entry
+     * per input row in order. Status is:
+     *  - new: no persisted row for the grain
+     *  - changed: persisted row exists and at least one amount differs
+     *  - unchanged: persisted row exists and every amount matches
      *
      * One read per batch: fetch the persisted row for each candidate grain and
      * compare the amount columns with bc-scaled equality. The batch hash only
@@ -512,11 +516,13 @@ class BudgetSnapshotRepository
      * when the row was last written by another batch with the same values.
      *
      * @param array<int,array<string,mixed>> $rows canonical candidate rows
+     * @return list<array{status:string, changes:array<string,array{from:string,to:string}>}>
      */
-    public function batchUnchanged(array $rows, string $batchId): bool
+    public function classifyBatch(array $rows): array
     {
-        if ($rows === [] || $batchId === '') {
-            return false;
+        $rows = array_values($rows);
+        if ($rows === []) {
+            return [];
         }
         $keys = array_map(
             static fn (array $r): string => (string) ($r['grain_key'] ?? ''),
@@ -534,20 +540,27 @@ class BudgetSnapshotRepository
         foreach ($existing as $row) {
             $byGrain[(string) $row['grain_key']] = $row;
         }
+
+        $out = [];
         foreach ($rows as $row) {
             $grain = (string) ($row['grain_key'] ?? '');
             if (!isset($byGrain[$grain])) {
-                return false;
+                $out[] = ['status' => 'new', 'changes' => []];
+                continue;
             }
             $persisted = $byGrain[$grain];
+            $changes = [];
             foreach (['allocated_pba', 'allocated_received', 'transfer', 'disbursed', 'pending', 'po_commitment', 'remaining'] as $column) {
-                if (self::scale2($persisted[$column] ?? '0') !== self::scale2($row[$column] ?? '0')) {
-                    return false;
+                $from = self::scale2($persisted[$column] ?? '0');
+                $to = self::scale2($row[$column] ?? '0');
+                if ($from !== $to) {
+                    $changes[$column] = ['from' => $from, 'to' => $to];
                 }
             }
+            $out[] = ['status' => $changes === [] ? 'unchanged' : 'changed', 'changes' => $changes];
         }
 
-        return true;
+        return $out;
     }
 
     /**

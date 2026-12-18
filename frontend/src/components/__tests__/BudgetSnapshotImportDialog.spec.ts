@@ -73,10 +73,25 @@ function confirmButton(wrapper: ReturnType<typeof mountDialog>) {
 
 const HASH = 'a'.repeat(64)
 
+function diffData(overrides: Record<string, unknown> = {}) {
+  return { new: [], changed: [], unchanged: [], unmatched: [], ...overrides }
+}
+
+function rowDiff(index: number, overrides: Record<string, unknown> = {}) {
+  return {
+    index,
+    organization_id: 7 + index,
+    snapshot_scope: 'org_total',
+    snapshot_date: '2025-09-30',
+    grain_key: `2568|org_total|${7 + index}|2025-09-30`,
+    ...overrides,
+  }
+}
+
 function okData(overrides: Record<string, unknown> = {}) {
   return {
     valid_count: 2, errors: [], inserted: 0, updated: 0, dry_run: true,
-    content_hash: HASH, batch_id: null, unchanged: false,
+    content_hash: HASH, batch_id: null, unchanged: false, diff: diffData(),
     ...overrides,
   }
 }
@@ -175,6 +190,66 @@ describe('BudgetSnapshotImportDialog', () => {
     expect(wrapper.text()).toContain('ปีงบประมาณไม่ถูกต้อง')
     expect(wrapper.text()).toContain('แถวที่ 1')
     expect(wrapper.text()).toContain('ถูกต้อง 1')
+    expect(confirmButton(wrapper)?.attributes('disabled')).toBeDefined()
+  })
+
+  test('shows the row-level dry-run diff before confirming', async () => {
+    importMock.mockResolvedValueOnce({
+      success: true,
+      data: okData({
+        inserted: 1,
+        updated: 1,
+        diff: diffData({
+          new: [rowDiff(0)],
+          changed: [
+            rowDiff(1, {
+              changes: { disbursed: { from: '100.00', to: '101.00' } },
+            }),
+          ],
+          unchanged: [rowDiff(2)],
+        }),
+      }),
+    })
+    const wrapper = mountDialog()
+
+    await pickFile(wrapper, 'rows.csv', CSV)
+
+    const text = wrapper.text()
+    expect(text).toContain('ผลต่างก่อนยืนยัน')
+    expect(text).toContain('แถวใหม่ 1')
+    expect(text).toContain('แถวที่ค่าเปลี่ยน 1')
+    expect(text).toContain('แถวที่เหมือนเดิม 1')
+    expect(text).toContain('แถวที่จับคู่ไม่ได้ 0')
+    expect(text).toContain('disbursed: 100.00 → 101.00')
+    expect(confirmButton(wrapper)?.attributes('disabled')).toBeUndefined()
+  })
+
+  test('shows unmatched rows in the diff and blocks confirmation', async () => {
+    importMock.mockResolvedValueOnce({
+      success: true,
+      data: okData({
+        valid_count: 1,
+        errors: [{ index: 1, field: 'organization_id', message: 'ไม่พบหน่วยงานนี้ในระบบ' }],
+        diff: diffData({
+          new: [rowDiff(0)],
+          unmatched: [
+            {
+              index: 1,
+              organization_id: 999,
+              snapshot_date: '2025-09-30',
+              errors: { organization_id: 'ไม่พบหน่วยงานนี้ในระบบ' },
+            },
+          ],
+        }),
+      }),
+    })
+    const wrapper = mountDialog()
+
+    await pickFile(wrapper, 'rows.csv', CSV)
+
+    const text = wrapper.text()
+    expect(text).toContain('แถวที่จับคู่ไม่ได้ 1')
+    expect(text).toContain('หน่วยงาน 999')
     expect(confirmButton(wrapper)?.attributes('disabled')).toBeDefined()
   })
 

@@ -240,6 +240,7 @@ async function runDryRun(): Promise<void> {
             content_hash: '',
             batch_id: null,
             unchanged: false,
+            diff: { new: [], changed: [], unchanged: [], unmatched: [] },
           }
         : null
       requestError.value = res.error ?? 'ตรวจสอบข้อมูลไม่สำเร็จ'
@@ -332,6 +333,59 @@ async function rollbackSaved(): Promise<void> {
         <p v-if="dryRun?.unchanged && !saved" class="mt-1 text-sky-400">
           ค่าทั้งหมดในไฟล์ตรงกับข้อมูลปัจจุบัน การยืนยันจะไม่เปลี่ยนยอดเดิม
         </p>
+
+        <div v-if="dryRun && !saved && dryRun.diff" class="mt-3 space-y-2">
+          <p class="font-medium text-white">ผลต่างก่อนยืนยัน</p>
+          <p class="text-dark-muted">
+            แถวใหม่ {{ dryRun.diff.new.length }} · แถวที่ค่าเปลี่ยน {{ dryRun.diff.changed.length }} ·
+            แถวที่เหมือนเดิม {{ dryRun.diff.unchanged.length }} · แถวที่จับคู่ไม่ได้ {{ dryRun.diff.unmatched.length }}
+          </p>
+
+          <div v-if="dryRun.diff.new.length > 0">
+            <p class="text-xs font-medium text-emerald-300">แถวใหม่</p>
+            <ul class="max-h-40 space-y-1 overflow-y-auto text-xs text-dark-muted">
+              <li v-for="row in dryRun.diff.new" :key="`new-${row.index}`">
+                แถวที่ {{ row.index + 1 }} · หน่วยงาน {{ row.organization_id ?? '-' }} ·
+                {{ row.snapshot_date }} ({{ row.snapshot_scope }})
+              </li>
+            </ul>
+          </div>
+
+          <div v-if="dryRun.diff.changed.length > 0">
+            <p class="text-xs font-medium text-amber-300">แถวที่ค่าเปลี่ยน</p>
+            <ul class="max-h-40 space-y-1 overflow-y-auto text-xs text-dark-muted">
+              <li v-for="row in dryRun.diff.changed" :key="`changed-${row.index}`">
+                แถวที่ {{ row.index + 1 }} · หน่วยงาน {{ row.organization_id ?? '-' }} ·
+                {{ row.snapshot_date }} ({{ row.snapshot_scope }})
+                <span v-for="(change, field) in row.changes" :key="field" class="block text-amber-200">
+                  {{ field }}: {{ change.from }} → {{ change.to }}
+                </span>
+              </li>
+            </ul>
+          </div>
+
+          <div v-if="dryRun.diff.unchanged.length > 0">
+            <p class="text-xs font-medium text-sky-300">แถวที่เหมือนเดิม</p>
+            <ul class="max-h-40 space-y-1 overflow-y-auto text-xs text-dark-muted">
+              <li v-for="row in dryRun.diff.unchanged" :key="`unchanged-${row.index}`">
+                แถวที่ {{ row.index + 1 }} · หน่วยงาน {{ row.organization_id ?? '-' }} ·
+                {{ row.snapshot_date }} ({{ row.snapshot_scope }})
+              </li>
+            </ul>
+          </div>
+
+          <div v-if="dryRun.diff.unmatched.length > 0">
+            <p class="text-xs font-medium text-red-300">แถวที่จับคู่ไม่ได้</p>
+            <ul class="max-h-40 space-y-1 overflow-y-auto text-xs text-red-200">
+              <li v-for="row in dryRun.diff.unmatched" :key="`unmatched-${row.index}`">
+                แถวที่ {{ row.index + 1 }} · หน่วยงาน {{ row.organization_id ?? '-' }} · {{ row.snapshot_date }}
+                <span v-for="(message, field) in row.errors" :key="field" class="block">
+                  {{ field }} — {{ message }}
+                </span>
+              </li>
+            </ul>
+          </div>
+        </div>
         <div v-if="saved?.batch_id" class="mt-3 flex items-center gap-3">
           <Button
             label="ย้อนชุดนี้"
