@@ -55,6 +55,16 @@ hr_budget/
   กรอก `dd/mm/พ.ศ.` หรือเลือกจากปฏิทิน popup ค่า v-model เป็น ISO `YYYY-MM-DD` (ค.ศ.)
   ที่ส่งให้ API ตรง ๆ ห้ามใช้ native `type="date"` หรือ PrimeVue DatePicker
   (มี guard test ใน `dateDisplay.guard.spec.ts`)
+- **รายงานรหัสงบประมาณ** (`/fiscal-code-reports`): 5 endpoint ใต้ `/api/v1/reports/fiscal-codes/*`
+  ต้องมีสิทธิ์ `report.view` (admin ผ่านเสมอ; ไม่มีสิทธิ์ได้ 403) และยอด `allocated_pba` / `net_budget`
+  ของ `by-expense-category` กรองตามหน่วยงานของผู้ใช้ผ่าน `AccessScopeResolver` โดยยึด
+  `COALESCE(division_id, department_id, ministry_id)` (ระดับกองก่อน) — รายละเอียดและการยืนยันของ
+  เจ้าของข้อมูลอยู่ใน `docs/fiscal-report-agency-scope.md`
+- **การนำเข้า snapshot** (`POST /api/v1/budget-snapshots/import`): dry run คืน `inserted`/`updated`
+  ที่คาดการณ์และ `diff` (new/changed/unchanged/unmatched) ผ่าน `previewBatch()` เป็นทางเดียว
+  ก่อนยืนยัน; การยืนยันเขียนเฉพาะแถวที่ใหม่หรือเปลี่ยน
+- **Excel export** ของ Budget Execution และ Plan vs Actual เริ่มด้วยบรรทัด `แหล่งข้อมูล: ...`
+  (snapshot/tracking + วันที่) ที่ A1 เป็น explicit string (`src/Helpers/ExportProvenance.php`)
 
 ## 🚀 เริ่มต้นใช้งาน
 
@@ -69,6 +79,7 @@ cd frontend; npm ci; cd ..
 Copy-Item .env.example .env   # แล้วใส่ DB_* และ JWT_SECRET (>= 32 bytes)
 
 # 3. สร้าง database แล้ว import snapshot (สำหรับเครื่องใหม่)
+#    snapshot ไม่มี CREATE DATABASE / USE ในไฟล์ — import ลงฐานที่ระบุชื่อเท่านั้น
 mysql -e "CREATE DATABASE hr_budget CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
 mysql hr_budget < database/hr_budget_only.sql
 
@@ -99,6 +110,23 @@ node scripts/check-deploy-artifact.mjs --git <full-sha>
 
 pre-push hook ที่ track ใน `.githooks/pre-push` จะรันชุดเดียวกันนี้
 (เปิดใช้ด้วย `git config core.hooksPath .githooks`) และบล็อก push ตรงเข้า `main`
+
+- **PHP ที่ต้องใช้**: Laragon PHP 8.3.37 (`C:\laragon\bin\php\php-8.3.37-Win32-vs16-x64\php.exe`)
+  — `php` บน PATH (WinGet) ไม่มี `mbstring`; เครื่องมือ/รุ่นที่วัดไว้ใน `docs/laragon-environment.md`
+- **รันทีละชุด (worker = 1)**: `vitest run --maxWorkers=1`, Playwright `--workers=1` —
+  เครื่อง RAM จำกัด การรันพร้อมกันทำให้ worker timeout
+- **MySQL แยกสำหรับทดสอบ**: `powershell -NoProfile -File scripts\mysql-iso.ps1 -Action start|create-db|migrate|contract|stop`
+  (127.0.0.1:3307, `--no-defaults`, datadir ใน `%TEMP%`) — ไม่แตะ 3306 และไม่แตะ `.env`
+
+## 📚 เอกสารสำคัญ
+
+- `AGENTS.md` — guidance รวมสำหรับ coding agent ทุกตัว
+- `DEPLOY.md` — ลำดับ deploy บน Plesk
+- `docs/release-acceptance-r01-r10.md` — acceptance pack R01–R10, rollback, sign-off
+- `docs/fiscal-report-agency-scope.md` — ขอบเขตสิทธิ์รายงานรหัสงบประมาณ + คำยืนยันของเจ้าของ
+- `docs/laragon-environment.md` — เครื่องมือ/รุ่น, MySQL แยก, ผลรัน `worker=1`
+- `docs/route-role-inventory-20261219.md` — route/role inventory สำหรับ PR 08
+- `PRPs/2026-12-19-prp-status.md` — สถานะแผน PRP ล่าสุด
 
 ## 📦 Deploy
 
