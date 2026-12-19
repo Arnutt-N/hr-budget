@@ -34,8 +34,8 @@ for the pages below that list a permission.
 | | `/vault` | requiresAuth + `vaultCapabilities.read` | `/api/v1/vault/*` (`vault.view` / `vault.manage`) |
 | อื่น ๆ | `/:pathMatch(.*)*` | requiresAuth | catch-all → 404 SPA |
 
-Counts at `36b3e57`: 41 `path` entries in `router/index.ts` (including the empty redirect and the
-catch-all), 18 `requiresAdmin` pages, 10 `permission` metas; 43 controllers, 205 route
+Counts at `36b3e57` (unchanged at `2d264e6`): 41 `path` entries in `router/index.ts` (including the empty redirect and the
+catch-all), 16 `requiresAdmin` pages, 10 `permission` metas; 43 controllers, 205 route
 statements in `routes/web.php` (many paths appear as GET+PUT+DELETE on the same URL).
 
 ## 2. Sidebar links and their gates (`AppLayout.vue`)
@@ -63,5 +63,4 @@ role with `report.view` but a narrow org grant, a role without `report.view`, a 
    fiscal-code actions and the `report.view` pages.
 6. Keyboard and small viewport (375) reach the same actions as mouse.
 
-No browser run has been recorded for this sweep yet. Result should be recorded in the
-acceptance record (`docs/release-acceptance-r01-r10.md` section 1 / evidence matrix).
+A role sweep ran on 2026-12-20 at `2d264e60af9dfc9b9396ad0b6855cc37820bbfb1` against a separate Vite and PHP stack, not Apache: 398 checks, 379 pass, 13 fail, 2 skip, 4 note. The run records results at `.audit/sweep/out/summary-all.json` and in `docs/release-acceptance-r01-r10.md`. The 13 failures cover the fiscal-year race on 8 pages, the API `report.view` check on 4 report controllers, `RequestEditPage` with a request outside the caller's reach, and a closed mobile drawer that keeps focus. The sweep does not replace a matrix walk through the Laragon Apache build.

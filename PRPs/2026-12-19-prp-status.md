@@ -1,5 +1,7 @@
 # สถานะแผน PRP สามชุด ณ main `36b3e57` (2026-12-19)
 
+> อัปเดต 2026-12-20 ที่ `2d264e6`: เพิ่มผล sweep PR 08 และ PR 09 ข้างล่าง (stack แยก, ยังไม่ผ่าน Apache) และแก้จำนวน admin pages เป็น 16. สถานะของ PR 09 ยังเป็น PARTIAL.
+
 อัปเดตจาก [สถานะ 2026-12-17](2026-12-17-prp-status.md) (ณ `68e0f5f`) หลัง PR #189–#207 merge แล้ว
 วิธีตรวจเดียวกัน: `git grep`/`git cat-file` บน `HEAD=36b3e57` (= origin/main) เทียบกับ `gh pr list --state merged` ไม่เชื่อ checkbox ในแผน
 
@@ -37,11 +39,11 @@
 | R03 / PR-03 นำเข้ารายชุด | PARTIAL (โค้ดครบขึ้น) | #148 `f9b6f3a` · #201 `e8e4afd` · dry-run diff + rollback | live/perf · operator review `review/r03/` |
 | R04 / PR-04 เชื่อมรหัสงบ | PARTIAL | #149 `d03ac1c` · #203/#204/#206 (`report.view`, division-first scope, net budget, short_name 2 กอง) | ไม่ตรวจหน่วยงาน 16002 ในทั้งสองไฟล์, ไม่ตรวจชื่อเดิมก่อนข้ามรหัสซ้ำ, ไม่มีช่องทางอนุมัติแยก, ไม่มีหลักฐานชุด 2569 บนฐานว่าง 15/75/15, live/perf/review · **รอเจ้าของ: 17 short_name + 79 แถวไม่มี division_id** |
 | R05 / PR-05 กระทบยอดรายงาน | PARTIAL (โค้ดครบขึ้น) | #150 `4e14a0f` · #202 `807c775` (ป้ายแหล่งข้อมูล Excel) · #204 `22a85ed` (`net_budget` ใน fiscal-code) | ไม่มีหลักฐานเทียบจอกับ Excel ด้วยตัวกรองเดียวกัน, หน้า requests/disbursements/fiscal-code-reports, live/perf/review |
-| R06 / PR-06 เมนู MTEF | PARTIAL | #146 `32d593b` | ไม่มี trace จาก session ที่พบอาการ, ไม่มีผลรัน e2e บันทึกไว้ |
+| R06 / PR-06 เมนู MTEF | PARTIAL | #146 `32d593b` · sweep 2026-12-20 บน stack แยก: เมนูระหว่างโหลด, หลังโหลด, เมื่อ API ล้มเหลว และ retry ผ่าน; หน้า MTEF ขอปีก่อนปีงบประมาณพร้อม 3 roles | ไม่มี trace จาก session ที่พบอาการ, e2e `mtef-navigation.spec.ts` lane 6 และ 10 ยัง fail |
 | R07 / PR-07 เชื่อมแผนและผล | PARTIAL | #151 `d7b7fa2` | ไม่มีทะเบียนผู้รับรองผลต่าง, ไม่มีการเทียบ MD กับ PDF/DOCX, ไม่มีหลักฐาน 7 แผนต่อปี |
 | R08 / PR-08 ง.001 | PARTIAL | #152 `6286fee` | `SHEET_SPECS` เป็นค่าสมมติ (`python/import_ngor001.py:40-42`), ไม่มีผังเซลล์/สูตร 4,472 จุด, ไม่มีไฟล์อ้างอิงจริง |
 | R09 / PR-09 ควบคุมธุรกรรม | PARTIAL (โค้ดครบขึ้น) | #153 `d74d52a` + #155 `b5a8481` + #189 `f1db3f8` + #192 `9575fed` (`BudgetCeilingGuard`, stale revision 409, exception-only error channel) | โอนสองฝั่งไม่มีบน main, P2 ทั้งหมดยังไม่เริ่ม, live/perf/review |
-| R10 / PR-10 ตรวจรับก่อนเผยแพร่ | PARTIAL | #154 `71c601b` · `docs/release-acceptance-r01-r10.md` | ทุกตาราง record/rollback drill/sign-off ว่าง · เอกสารยังระบุ manifest tail = 115 (จริง 119) · ไม่มีผล Integration หรือ browser ที่ SHA ตรึง |
+| R10 / PR-10 ตรวจรับก่อนเผยแพร่ | PARTIAL | #154 `71c601b` · `docs/release-acceptance-r01-r10.md` (มีตาราง local evidence 2026-12-20) | ตาราง record/rollback drill/sign-off ว่าง · PR 09 matrix walk ยังไม่รันผ่าน Apache · ไม่มี sign-off 3 ฝ่าย |
 | Verdict and merge | NOT STARTED | — | ทั้งหมด |
 | Close the program | NOT STARTED | — | รายการ R01-R10 พร้อมผู้รับรอง |
 
@@ -56,8 +58,8 @@
 | PR 05 · A03 นำเข้าและย้อนชุด | **DONE ฝั่งโค้ด** | #201 `cd2c37e` (dry-run diff), #148 rollback | live/perf/review; ยังไม่รัน 24 งวด PDF/MD | 
 | PR 06 · A04, A05 ตรวจยอดและส่งออก | PARTIAL | #202 `36b4bac` (ป้ายแหล่งข้อมูล Excel), #204 `22a85ed` (net budget) | เทียบ API จอ Excel ปี 2569/2570, fixture `tests/e2e/fixtures/fiscal-code-reports.sql`, ยกยอดหน่วยส่งช้า |
 | PR 07 · A07, A08 แผนและ ง.001 | NOT STARTED | — | ตารางชีตจริง, สูตร, หน้าพิมพ์ 19 ชีต, ไฟล์อ้างอิงจริง |
-| PR 08 · A06, A09, A10 ตรวจทุกหน้า | **PARTIAL** | `docs/route-role-inventory-20261219.md` (static inventory จาก router/AppLayout/routes: 205 routes, 18 admin pages, 10 permission metas) | live sweep ตามบทบาท, MTEF load/error, login/redirect/refresh/404 |
-| PR 09 · ตรวจรวมบน Laragon | NOT STARTED | — | รันชุดเต็มที่ SHA เดียว + `worker=1` |
+| PR 08 · A06, A09, A10 ตรวจทุกหน้า | **PARTIAL** | `docs/route-role-inventory-20261219.md` (static inventory จาก router/AppLayout/routes: 205 routes, 16 admin pages, 10 permission metas) · sweep 2026-12-20 บน stack แยก: 398 checks, 379 pass, 13 fail, 2 skip, 4 note (`docs/release-acceptance-r01-r10.md`) | matrix walk ผ่าน Laragon Apache, ปิดผล fail 13 รายการ, MTEF load/error, login/redirect/refresh/404 |
+| PR 09 · ตรวจรวมบน Laragon | **PARTIAL** | `2d264e6` · `docs/release-acceptance-r01-r10.md`: Unit 1,218, Integration 24 tests บน schema แยก, pytest 94, frontend 298 tests, deploy artifact `--git` และ Laragon build worktree ผ่าน; e2e Chromium แยก 58 passed, 17 failed, 2 did not run | matrix walk ผ่าน Apache, e2e fail 17 รายการ, Integration บน `hr_budget_test` เดิม fail 3 errors (ledger 99 แถว) |
 | PR 10 · เสนอเปิดใช้ | NOT STARTED | — | sign-off 3 ฝ่าย |
 
 ## 3. แผน frontend reuse — รายการที่ปิดเพิ่ม
@@ -73,6 +75,8 @@
 
 ## 4. Issue ที่เปิดอยู่ ณ 36b3e57
 
-ไม่มี issue เปิดค้าง — #103, #157–#162, #186, #187 ปิดครบแล้ว (ดูตารางสรุปด้านบน)
+ณ 36b3e57: ไม่มี issue เปิดค้าง — #103, #157–#162, #186, #187 ปิดครบแล้ว (ดูตารางสรุปด้านบน)
 
-ข้อที่ยัง PARTIAL แต่ยังไม่มี issue: R01 (ซ่อมไทย), R02 (แยกข้อมูลทดสอบ), R04 (ตรวจ 16002 + ชื่อเดิม + อนุมัติแยก), R06 (MTEF trace), R07 (ทะเบียนผู้รับรองผลต่าง), R08 (ง.001 ผังจริง), R10 (ตรวจรับ/sign-off), PR 02, PR 07, PR 09, PR 10 — เปิดเป็น issue แล้วตามรายการใน PR ที่อัปเดตไฟล์นี้
+ณ 2026-12-20: ยังเปิด 7 issue `needs-info` — #208–#214 (รอเจ้าของข้อมูลหรือผู้รับรอง)
+
+ข้อที่ยัง PARTIAL และมี issue แล้ว: R01 (#208), R02 (#209), R04 (#210), R06 (#211), R07 (#212), R08 (#213), R10 (#214). PR 02, PR 07, PR 09, PR 10 ยังไม่มี issue แยก (PR 09 ใช้ #214 และตารางใน acceptance pack).

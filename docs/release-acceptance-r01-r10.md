@@ -35,7 +35,7 @@ Each row names the artifact a reviewer must see before the row can pass.
 | R03 | P0 | Import sample, dry-run diff, duplicate and unmatched rows, batch rollback history, file and operator record per batch | Snapshot import dialog dry run, then confirm. PDF 24 files plus paired Markdown give 24 points in time | Re-import of the same file adds no amount. Changed file forces a new dry run. Failed batch leaves no half batch. Rollback does not overwrite later edits. |
 | R04 | P0 | Mapping table for fiscal year, organization, activity, expense type, and allocation rows. Orphan check output | `config/import_fiscal_codes.php`, `tests/e2e/fiscal-code-reports-smoke.spec.ts` | Codes stay text. Year 2569 empty database has 15 parents at 13 digits, 75 children at 20 digits, 15 activities at 17 digits, and no orphans. Year 2570 needs its own evidence. Broken names go to the repair queue even when the code is valid. |
 | R05 | P0 | Screen versus Excel comparison with identical filters, per fiscal year and source label, edge cases listed in PRD R05 | Dashboard, Analytics, Budget Execution, Plan vs Actual with `?source=tracking` forced path | Amounts match when scope matches. Response carries `data_source` and `as_of_date`. Negative transfer shows a warning. Missing or zero divisor shows cannot calculate. Positive value under 0.01 percent shows `< 0.01%`. |
-| R06 | P1 | Event log before and after, result for every menu the role can see, destination heading and URL per menu | `npx playwright test tests/e2e/mtef-navigation.spec.ts --project=chromium` when the file exists. Admin with full rights sees 22 items under `#app-sidebar nav` | Menu works during load, after load, and on API failure. Mouse, keyboard, and small viewport all reach the same URL. |
+| R06 | P1 | Event log before and after, result for every menu the role can see, destination heading and URL per menu | `npx playwright test tests/e2e/mtef-navigation.spec.ts --project=chromium` when the file exists. Admin with full rights sees 32 items under `#app-sidebar nav` | Menu works during load, after load, and on API failure. Mouse, keyboard, and small viewport all reach the same URL. |
 | R07 | P1 | Variance list per document, approver per variance, plan linkage chain, quarterly sum check | `src/Services/QuarterlyPlanService.php`, `src/Repositories/MtefRepository.php`. Seven plans per year. Quarterly q1 to q4 equals total within 0.05 baht | Totals stay separate from detail rows. Every target row names organization and period. KPI ownership uses `kpi_target_organizations`. Block publish while a variance lacks approval. |
 | R08 | P1 | Cell map for 19 sheets, recalculated values, formula count against the 4,472 cell baseline, print check | Prototype file with 19 sheets. Keep P4 template formulas. Anonymous personnel sample only | Every sheet matches after recalculation. Formula loss is zero apart from added rows. Personal data visibility follows role rights. |
 | R09 | P1, P2 | Concurrent request test, two-sided transfer proof, approval history, document versions for P2 | `tests/e2e/budget-request-workflow.spec.ts`, `tests/e2e/disbursement-tracking-workflow.spec.ts`, separate database connections for concurrency case | Duplicate submit returns the same ID. Conflicting edit returns 409. Transfer net is zero. Negative retroactive rows remain auditable. P2 items do not block P0 sign-off. |
@@ -157,6 +157,26 @@ Fill one record per requirement. Keep the record with the release notes.
 | Evidence path | Screenshot, log, or export path with personal data removed |
 | Reviewer | Name |
 | Exception owner | Required when status is Fail or Not run |
+
+### Local evidence at `2d264e60af9dfc9b9396ad0b6855cc37820bbfb1` (2026-12-20)
+
+Counts and exit codes only. This is progress evidence for PR 09 and PR 08, not the PR 10 sign-off.
+Rows stay `Not run` until they pass on the named surface.
+
+| Check | Surface | Actual | Status |
+|-------|---------|--------|--------|
+| `composer verify` | Local PHP with PHPStan | 1,218 Tests, 4,012 assertions, 266 files analysed, exit 0 | Pass |
+| `phpunit --testsuite Integration` | Disposable schema `hr_budget_pr09_test`, snapshot plus manifest through 119 | 24 tests, 44 assertions, exit 0 | Pass |
+| `phpunit --testsuite Integration` | Laragon `hr_budget_test` at port 3306 | 3 errors, exit 2. Ledger has 99 rows and no entry for migrations 114 to 119 | Fail |
+| `python -m pytest -q python` | Local Python | 94 passed, exit 0 | Pass |
+| `npm run verify` | Frontend with `VITE_BASE=/`, output to `frontend/dist` | 58 test files, 298 tests passed, build exit 0 | Pass |
+| `node scripts/check-deploy-artifact.mjs --git 2d264e60af9dfc9b9396ad0b6855cc37820bbfb1` | Tracked `public/app` production bases | Pass, exit 0 | Pass |
+| Laragon build in a separate worktree, then `check-deploy-artifact.mjs --local` | Detached worktree at `2d264e6` with `VITE_BASE=/hr_budget/public/app/` and `VITE_API_BASE_URL=/hr_budget/public` | 125 files, build exit 0, check exit 0. Main checkout and its `public/app` unchanged | Pass |
+| `npx playwright test --project=chromium --workers=1 --retries=0` | Separate PHP `127.0.0.1:18080` on disposable schema `hr_budget_pr09_fy_test`, Vite `127.0.0.1:5174` | 77 tests: 58 passed, 17 failed, 2 did not run. Failure causes are not yet triaged into issues | Fail |
+| Browser open of the Laragon build | Apache on port 80 | `Not run`. Apache currently serves the tracked production build from `public/app`. The asset URL in that `index.html` returns 404 | Not run |
+| PR 08 role sweep | Separate Vite and PHP stack at `2d264e6` | 398 checks: 379 pass, 13 fail, 2 skip, 4 note. Inventory: 16 `requiresAdmin` pages, 32 sidebar links | Fail |
+
+The role sweep and the Playwright run above did not use Apache. The matrix walk record stays blank until the walk runs on the test database through the served build.
 
 ## 2. Role access matrix
 
