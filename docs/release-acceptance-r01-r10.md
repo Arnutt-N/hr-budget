@@ -81,6 +81,19 @@ composer verify
 npm run verify
 ```
 
+The tracked `public/app` holds the production build, so `--local` fails on a clean
+checkout. Build the Laragon artifact in a separate worktree and check that directory.
+The build must not write into the main checkout.
+
+```powershell
+git worktree add --detach <PATH> <FULL40_SHA>
+# Link vendor and frontend/node_modules into <PATH>, then build from <PATH>/frontend:
+$env:VITE_BASE = '/hr_budget/public/app/'
+$env:VITE_API_BASE_URL = '/hr_budget/public'
+npm run build
+node scripts/check-deploy-artifact.mjs --local <PATH>/public/app
+```
+
 Migration contract on a disposable schema. The script creates and drops
 its own schema named `hr_budget_migration_contract_*`. It imports the
 snapshot, runs the runner forward, proves a repeat run is a no-op, rolls
@@ -160,23 +173,22 @@ Fill one record per requirement. Keep the record with the release notes.
 
 ### Local evidence at `2d264e60af9dfc9b9396ad0b6855cc37820bbfb1` (2026-12-20)
 
-Counts and exit codes only. This is progress evidence for PR 09 and PR 08, not the PR 10 sign-off.
-Rows stay `Not run` until they pass on the named surface.
+Counts and exit codes only. This table records local runs for PR 09 and PR 08. It is not the PR 10 sign-off, and it does not set the status of the R01 to R10 rows in the evidence matrix above.
 
 | Check | Surface | Actual | Status |
 |-------|---------|--------|--------|
 | `composer verify` | Local PHP with PHPStan | 1,218 Tests, 4,012 assertions, 266 files analysed, exit 0 | Pass |
 | `phpunit --testsuite Integration` | Disposable schema `hr_budget_pr09_test`, snapshot plus manifest through 119 | 24 tests, 44 assertions, exit 0 | Pass |
-| `phpunit --testsuite Integration` | Laragon `hr_budget_test` at port 3306 | 3 errors, exit 2. Ledger has 99 rows and no entry for migrations 114 to 119 | Fail |
+| `phpunit --testsuite Integration` | Laragon `hr_budget_test` at port 3306 | 3 errors, exit 2. Ledger has 99 rows and no entry for migrations 114 to 119. Tracked in #227 | Fail |
 | `python -m pytest -q python` | Local Python | 94 passed, exit 0 | Pass |
 | `npm run verify` | Frontend with `VITE_BASE=/`, output to `frontend/dist` | 58 test files, 298 tests passed, build exit 0 | Pass |
 | `node scripts/check-deploy-artifact.mjs --git 2d264e60af9dfc9b9396ad0b6855cc37820bbfb1` | Tracked `public/app` production bases | Pass, exit 0 | Pass |
 | Laragon build in a separate worktree, then `check-deploy-artifact.mjs --local` | Detached worktree at `2d264e6` with `VITE_BASE=/hr_budget/public/app/` and `VITE_API_BASE_URL=/hr_budget/public` | 125 files, build exit 0, check exit 0. Main checkout and its `public/app` unchanged | Pass |
-| `npx playwright test --project=chromium --workers=1 --retries=0` | Separate PHP `127.0.0.1:18080` on disposable schema `hr_budget_pr09_fy_test`, Vite `127.0.0.1:5174` | 77 tests: 58 passed, 17 failed, 2 did not run. Failure causes are not yet triaged into issues | Fail |
+| `npx playwright test --project=chromium --workers=1 --retries=0` | Separate PHP `127.0.0.1:18080` on disposable schema `hr_budget_pr09_fy_test`, Vite `127.0.0.1:5174` | 77 tests: 58 passed, 17 failed, 2 did not run. Tracked in #221 and #223 to #225 | Fail |
 | Browser open of the Laragon build | Apache on port 80 | `Not run`. Apache currently serves the tracked production build from `public/app`. The asset URL in that `index.html` returns 404 | Not run |
-| PR 08 role sweep | Separate Vite and PHP stack at `2d264e6` | 398 checks: 379 pass, 13 fail, 2 skip, 4 note. Inventory: 16 `requiresAdmin` pages, 32 sidebar links | Fail |
+| PR 08 role sweep | Separate Vite and PHP stack at `2d264e6` | 398 checks: 379 pass, 13 fail, 2 skip, 4 note. Inventory: 16 `requiresAdmin` pages, 32 sidebar links. Failures tracked in #218 to #220 and #222 | Fail |
 
-The role sweep and the Playwright run above did not use Apache. The matrix walk record stays blank until the walk runs on the test database through the served build.
+The role sweep and the Playwright run above did not use Apache. The matrix walk record stays blank because the walk has not run on the test database.
 
 ## 2. Role access matrix
 
