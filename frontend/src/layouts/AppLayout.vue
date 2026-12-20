@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter, useRoute, RouterLink } from 'vue-router'
 import {
   Landmark,
@@ -90,6 +90,25 @@ const canViewAdmin = computed(() => auth.user?.role === 'admin')
 const sidebarOpen = ref(false) // mobile drawer
 useEscapeClose(sidebarOpen, () => (sidebarOpen.value = false))
 
+// The closed drawer is only translated out of view, so its links stay in the
+// tab order. Below Tailwind's `lg` (1024px) mark it inert while closed; from
+// `lg` up the sidebar is always visible and must stay interactive.
+const desktopQuery =
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(min-width: 1024px)')
+    : null
+// Without matchMedia assume desktop, so a missing API can never lock the
+// whole sidebar; the closed mobile drawer then only keeps its old behaviour.
+const isDesktop = ref(desktopQuery ? desktopQuery.matches : true)
+function syncIsDesktop(): void {
+  isDesktop.value = desktopQuery ? desktopQuery.matches : true
+}
+onMounted(() => {
+  syncIsDesktop()
+  desktopQuery?.addEventListener('change', syncIsDesktop)
+})
+onBeforeUnmount(() => desktopQuery?.removeEventListener('change', syncIsDesktop))
+
 // Drawer keyboard support: move focus in on open, trap Tab while open,
 // return focus to the Menu button on close (Escape handled by useEscapeClose).
 function focusMain(): void {
@@ -159,6 +178,7 @@ function onLogout(): void {
       ref="sidebarEl"
       class="fixed inset-y-0 left-0 z-30 flex w-64 flex-col overflow-hidden border-r border-dark-border bg-dark-card transition-transform duration-300 lg:translate-x-0"
       :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full'"
+      :inert="!sidebarOpen && !isDesktop"
     >
       <!-- Logo -->
       <div class="flex h-16 items-center border-b border-dark-border px-6">

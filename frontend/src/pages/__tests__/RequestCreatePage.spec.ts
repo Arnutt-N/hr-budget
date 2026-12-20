@@ -17,13 +17,27 @@ vi.mock('@/queries/useBudgetRequests', () => ({
   useCreateBudgetRequest: () => ({ mutateAsync: createMock, isPending: ref(false) }),
   useSubmitBudgetRequest: () => ({ mutateAsync: submitMock, isPending: ref(false) }),
 }))
+const CURRENT_YEAR = { id: 1, year: 2569, is_current: true }
+const yearState = {
+  data: ref<typeof CURRENT_YEAR[] | undefined>([CURRENT_YEAR]),
+  isError: ref(false),
+  error: ref<unknown>(null),
+  refetch: vi.fn(),
+}
+
 vi.mock('@/queries/useFiscalYears', () => ({
-  useFiscalYearList: () => ({ data: ref([{ id: 1, year: 2569, is_current: true }]) }),
+  useFiscalYearList: () => yearState,
   useFiscalYearOptions: () => ref([{ label: 'ปีงบ 2569', value: 2569 }]),
 }))
 vi.mock('@/queries/useOrganizations', () => ({
   useOrganizationList: () => ({ data: ref([]) }),
 }))
+
+beforeEach(() => {
+  yearState.data.value = [CURRENT_YEAR]
+  yearState.isError.value = false
+  yearState.error.value = null
+})
 
 describe('RequestCreatePage submit-once (double-submit regression)', () => {
   beforeEach(() => {
@@ -147,5 +161,89 @@ describe('RequestCreatePage idempotency key', () => {
     expect(createMock).toHaveBeenCalledTimes(2)
     const [first, second] = sentKeys()
     expect(second).not.toBe(first)
+  })
+})
+
+describe('RequestCreatePage fiscal-year readiness', () => {
+  function mountForm() {
+    return mount(RequestCreatePage, {
+      global: {
+        stubs: {
+          'router-link': true,
+          Select: true,
+          QueryErrorState: {
+            props: ['error', 'retry'],
+            template:
+              '<div data-testid="query-error">{{ error?.message ?? error }}<button type="button" @click="retry">retry</button></div>',
+          },
+        },
+      },
+    })
+  }
+
+  function saveDraftButton(wrapper: ReturnType<typeof mountForm>) {
+    return wrapper.findAll('button').find((b) => b.text() === 'บันทึกร่าง')!
+  }
+
+  async function fillForm(wrapper: ReturnType<typeof mountForm>) {
+    await wrapper.find('#req-title').setValue('คำขอทดสอบ')
+    await wrapper.find('input[aria-label="แถว 1 ชื่อรายการ"]').setValue('ครุภัณฑ์')
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    createMock.mockResolvedValue({ id: 7 })
+  })
+
+  test('keeps both buttons disabled and sends nothing while the year list is pending', async () => {
+    yearState.data.value = undefined
+    const wrapper = mountForm()
+    await fillForm(wrapper)
+
+    expect(saveDraftButton(wrapper).attributes('disabled')).toBeDefined()
+    expect(wrapper.find('button[type="submit"]').attributes('disabled')).toBeDefined()
+
+    await saveDraftButton(wrapper).trigger('click')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(createMock).not.toHaveBeenCalled()
+  })
+
+  test('enables the buttons and sends the current year once the list arrives', async () => {
+    yearState.data.value = undefined
+    const wrapper = mountForm()
+    await fillForm(wrapper)
+
+    yearState.data.value = [CURRENT_YEAR]
+    await flushPromises()
+
+    expect(saveDraftButton(wrapper).attributes('disabled')).toBeUndefined()
+    await saveDraftButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(createMock).toHaveBeenCalledTimes(1)
+    expect(createMock.mock.calls[0][0]).toMatchObject({ fiscal_year: 2569 })
+  })
+
+  test('shows a retryable error state when the year list fails to load', async () => {
+    yearState.data.value = undefined
+    yearState.isError.value = true
+    yearState.error.value = new Error('โหลดปีงบประมาณไม่สำเร็จ')
+    const wrapper = mountForm()
+
+    expect(wrapper.get('[data-testid="query-error"]').text()).toContain('โหลดปีงบประมาณไม่สำเร็จ')
+    expect(wrapper.find('button[type="submit"]').attributes('disabled')).toBeDefined()
+
+    await wrapper.get('[data-testid="query-error"] button').trigger('click')
+    expect(yearState.refetch).toHaveBeenCalledTimes(1)
+  })
+
+  test('shows a retryable message when the year list loads empty', async () => {
+    yearState.data.value = []
+    const wrapper = mountForm()
+
+    expect(wrapper.get('[data-testid="query-error"]').text()).toContain('ยังไม่มีปีงบประมาณในระบบ')
+    expect(wrapper.find('button[type="submit"]').attributes('disabled')).toBeDefined()
   })
 })

@@ -6,6 +6,7 @@ import {
   useSubmitBudgetRequest,
 } from '@/queries/useBudgetRequests'
 import { useAuthStore } from '@/stores/auth'
+import { canEditRequest } from '@/lib/requestAccess'
 import StatusBadge from '@/components/StatusBadge.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
@@ -30,12 +31,9 @@ function reloadPage(): void {
 
 const req = computed(() => requestQuery.data.value ?? null)
 const isOwner = computed(() => !!req.value && !!auth.user && req.value.created_by === auth.user.id)
-const isAdmin = computed(() => auth.user?.role === 'admin')
-const canEdit = computed(() => isOwner.value && (req.value?.request_status === 'draft' || req.value?.request_status === 'saved'))
+const canEdit = computed(() => canEditRequest(req.value, auth.user))
 const canSubmit = computed(() => isOwner.value && (req.value?.request_status === 'draft' || req.value?.request_status === 'saved'))
-const canEditFiles = computed(
-  () => (isOwner.value || isAdmin.value) && (req.value?.request_status === 'draft' || req.value?.request_status === 'saved'),
-)
+const canEditFiles = computed(() => canEditRequest(req.value, auth.user))
 
 
 const actionLabels: Record<string, string> = {

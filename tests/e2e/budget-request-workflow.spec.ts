@@ -61,8 +61,9 @@ test.describe('Budget request workflow (SPA)', () => {
         await page.getByPlaceholder('ระบุเหตุผล...').fill(reason);
         await page.getByRole('button', { name: 'ยืนยันปฏิเสธ' }).click();
 
-        // Rejection reason surfaces on the detail page.
+        // Rejection reason surfaces on the detail page. It also renders in the
+        // approval chain and its log, so match the first occurrence.
         await expect(page.getByText('เหตุผลการปฏิเสธ:')).toBeVisible();
-        await expect(page.getByText(reason)).toBeVisible();
+        await expect(page.getByText(reason).first()).toBeVisible();
     });
 });
