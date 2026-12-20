@@ -239,7 +239,7 @@ describe('Dashboard report.view gate', () => {
     expect(api.fetchQuarterlyVsActual).not.toHaveBeenCalled()
   })
 
-  test('keeps the plan and shows no note when a refetch fails with cached permissions', async () => {
+  test('shows no permissions note when a refetch fails with cached permissions', async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     api.fetchMyPermissions.mockResolvedValue({
       success: true,
