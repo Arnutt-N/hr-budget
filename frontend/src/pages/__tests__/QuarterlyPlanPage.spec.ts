@@ -6,7 +6,12 @@ import { mount } from '@vue/test-utils'
 const permissionsRef = { value: null as unknown }
 
 vi.mock('@/queries/useFiscalYears', () => ({
-  useSelectedFiscalYear: () => ({ current: ref(2569), selected: ref(2569) }),
+  useSelectedFiscalYearReady: () => ({
+    current: ref(2569),
+    selected: ref(2569),
+    ready: ref(true),
+    year: ref(2569),
+  }),
   useFiscalYearOptions: () => ref([{ label: '2569', value: 2569 }]),
 }))
 vi.mock('@/queries/useOrganizations', () => ({

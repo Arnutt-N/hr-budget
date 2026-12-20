@@ -11,7 +11,12 @@ vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
 vi.mock('@/composables/useDeleteConfirm', () => ({ useDeleteConfirm: () => vi.fn() }))
 vi.mock('@/queries/useFiscalYears', () => ({
-  useSelectedFiscalYear: () => ({ current: ref(2569), selected: ref(2569) }),
+  useSelectedFiscalYearReady: () => ({
+    current: ref(2569),
+    selected: ref(2569),
+    ready: ref(true),
+    year: ref(2569),
+  }),
 }))
 vi.mock('@/queries/useVault', () => ({
   useVaultCapabilities: () => ({

@@ -14,7 +14,7 @@ vi.mock('@/queries/usePermissions', () => ({
 }))
 
 vi.mock('@/queries/useFiscalYears', () => ({
-  useSelectedFiscalYear: () => ({ selected: ref(2569) }),
+  useSelectedFiscalYearReady: () => ({ selected: ref(2569), ready: ref(true), year: ref(2569) }),
   useFiscalYearOptions: () => ref([{ label: '2569', value: 2569 }]),
 }))
 

@@ -32,8 +32,8 @@ const orgOptions = computed(() => [
   ...(organizations.value ?? []).map((o) => ({ label: o.name_th, value: o.id })),
 ])
 
-const natureQuery = useExpenditureNature(selectedYear, selectedOrg)
-const vsQuery = useQuarterlyVsActual(selectedYear, selectedOrg)
+const natureQuery = useExpenditureNature(readyYear, selectedOrg)
+const vsQuery = useQuarterlyVsActual(readyYear, selectedOrg)
 
 const pageSubtitle = computed(() =>
   summaryQuery.data.value

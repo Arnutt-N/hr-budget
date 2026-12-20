@@ -19,7 +19,7 @@ import { numberFormats } from '@/lib/format'
 import { formatThaiDate } from '@/lib/date'
 import { useDeleteAction } from '@/composables/useDeleteAction'
 import { useNotify } from '@/composables/useNotify'
-import { useSelectedFiscalYear, useFiscalYearOptions } from '@/queries/useFiscalYears'
+import { useSelectedFiscalYearReady, useFiscalYearOptions } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
 import { usePlanList } from '@/queries/usePlans'
 import { useMyPermissions } from '@/queries/usePermissions'
@@ -38,7 +38,7 @@ import type {
 
 const notify = useNotify()
 
-const { selected: selectedYear } = useSelectedFiscalYear()
+const { selected: selectedYear, year: readyYear } = useSelectedFiscalYearReady()
 const yearOptions = useFiscalYearOptions()
 const selectedOrg = ref<number | null>(null)
 const { data: organizations } = useOrganizationList()
@@ -56,8 +56,8 @@ const orgOptions = computed(() => [
   ...(organizations.value ?? []).map((o) => ({ label: o.name_th, value: o.id })),
 ])
 
-const plansQuery = useQuarterlyPlans(selectedYear, selectedOrg)
-const vsQuery = useQuarterlyVsActual(selectedYear, selectedOrg)
+const plansQuery = useQuarterlyPlans(readyYear, selectedOrg)
+const vsQuery = useQuarterlyVsActual(readyYear, selectedOrg)
 
 const { baht, bahtPlain: num } = numberFormats
 

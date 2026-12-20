@@ -16,7 +16,7 @@ import { useDeleteAction } from '@/composables/useDeleteAction'
 import { useNotify } from '@/composables/useNotify'
 import Tag from 'primevue/tag'
 import { vaultFileDownloadUrl } from '@/api/vault'
-import { useSelectedFiscalYear } from '@/queries/useFiscalYears'
+import { useSelectedFiscalYearReady } from '@/queries/useFiscalYears'
 import {
   useVaultYears,
   useVaultCapabilities,
@@ -39,7 +39,7 @@ const canRead = computed(() => !capabilitiesError.value && capabilities.value?.r
 const canMutate = computed(() => canRead.value && capabilities.value?.write === true)
 
 // Default to the DB's current fiscal year (is_current), not the local clock.
-const { current: currentFiscalYear, selected: year } = useSelectedFiscalYear()
+const { current: currentFiscalYear, selected: year, year: readyYear } = useSelectedFiscalYearReady()
 const currentFolderId = ref<number | null>(null)
 
 const { data: years, isError: yearsError, error: yearsErr, refetch: refetchYears } = useVaultYears(canRead)
@@ -54,7 +54,7 @@ const {
   isLoading: foldersLoading,
   isError: foldersError,
   error: foldersErr,
-} = useVaultFolders(year, currentFolderId, canRead)
+} = useVaultFolders(readyYear, currentFolderId, canRead)
 
 const {
   data: files,

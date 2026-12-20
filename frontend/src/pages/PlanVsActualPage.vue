@@ -10,7 +10,7 @@ import Tag from 'primevue/tag'
 import StatCard from '@/components/StatCard.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
-import { useSelectedFiscalYear, useFiscalYearOptions } from '@/queries/useFiscalYears'
+import { useSelectedFiscalYearReady, useFiscalYearOptions } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
 import { useSnapshotDates } from '@/queries/useBudgetSnapshots'
 import { usePlanVsActualHierarchy, usePlanVsActualSummary } from '@/queries/usePlanVsActual'
@@ -25,15 +25,15 @@ import type {
   PlanVsActualRow,
 } from '@/types/plan-vs-actual'
 
-const { selected: selectedYear } = useSelectedFiscalYear()
+const { selected: selectedYear, year: readyYear } = useSelectedFiscalYearReady()
 const selectedOrg = ref<number | null>(null)
 const selectedAsOfDate = ref<string | null>(null)
 
 const yearOptions = useFiscalYearOptions()
 const orgQuery = useOrganizationList()
-const snapshotDatesQuery = useSnapshotDates(selectedYear)
-const summaryQuery = usePlanVsActualSummary(selectedYear, selectedOrg, selectedAsOfDate)
-const hierarchyQuery = usePlanVsActualHierarchy(selectedYear, selectedOrg, selectedAsOfDate)
+const snapshotDatesQuery = useSnapshotDates(readyYear)
+const summaryQuery = usePlanVsActualSummary(readyYear, selectedOrg, selectedAsOfDate)
+const hierarchyQuery = usePlanVsActualHierarchy(readyYear, selectedOrg, selectedAsOfDate)
 
 // The close-of-period list belongs to one fiscal year; reset with the year.
 watch(selectedYear, () => {

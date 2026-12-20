@@ -21,7 +21,7 @@ import { numberFormats } from '@/lib/format'
 import { queryClient } from '@/lib/queryClient'
 import { useDeleteAction } from '@/composables/useDeleteAction'
 import { useNotify } from '@/composables/useNotify'
-import { useSelectedFiscalYear, useFiscalYearOptions } from '@/queries/useFiscalYears'
+import { useSelectedFiscalYearReady, useFiscalYearOptions } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
 import { usePlanList } from '@/queries/usePlans'
 import { useMyPermissions } from '@/queries/usePermissions'
@@ -45,7 +45,7 @@ import type {
 
 const notify = useNotify()
 
-const { selected: selectedYear } = useSelectedFiscalYear()
+const { selected: selectedYear, year: readyYear } = useSelectedFiscalYearReady()
 const yearOptions = useFiscalYearOptions()
 const selectedOrg = ref<number | null>(null)
 const commitmentStatus = ref<CommitmentStatus | null>(null)
@@ -79,14 +79,14 @@ const budgetSourceOptions: { label: string; value: BudgetSource | null }[] = [
 ]
 
 const filters = computed<CommitmentFilters>(() => ({
-  fiscal_year: selectedYear.value,
+  fiscal_year: readyYear.value ?? 0,
   org_id: selectedOrg.value,
   status: commitmentStatus.value,
   budget_source: budgetSource.value,
 }))
 
 const commitmentsQuery = useCommitments(filters)
-const summaryQuery = useCommitmentSummary(selectedYear, selectedOrg)
+const summaryQuery = useCommitmentSummary(readyYear, selectedOrg)
 
 const { bahtPlain: num, count } = numberFormats
 

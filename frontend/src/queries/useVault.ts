@@ -40,14 +40,14 @@ export function useVaultYears(canRead: MaybeRef<boolean>) {
 }
 
 /** Folders (roots when parentId is null, children otherwise) + breadcrumb. */
-export function useVaultFolders(year: MaybeRef<number>, parentId: MaybeRef<number | null>, canRead: MaybeRef<boolean>) {
+export function useVaultFolders(year: MaybeRef<number | undefined>, parentId: MaybeRef<number | null>, canRead: MaybeRef<boolean>) {
   return useQuery({
     queryKey: computed(() => ['vault', 'folders', toValue(year), toValue(parentId)]),
     queryFn: async () => {
-      const res = await fetchFolders(toValue(year), toValue(parentId))
+      const res = await fetchFolders(toValue(year) as number, toValue(parentId))
       return requireData(res, 'โหลดโฟลเดอร์ไม่สำเร็จ')
     },
-    enabled: () => toValue(canRead) && toValue(year) > 0,
+    enabled: () => toValue(canRead) && (toValue(year) ?? 0) > 0,
   })
 }
 

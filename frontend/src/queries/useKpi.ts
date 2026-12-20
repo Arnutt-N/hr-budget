@@ -44,7 +44,7 @@ export function useKpiSources() {
 }
 
 export function useKpiDefinitions(
-  fiscalYear: Ref<number>,
+  fiscalYear: Ref<number | undefined>,
   kpiLevel?: Ref<KpiLevel | null>,
   kpiSourceId?: Ref<number | null>,
 ) {
@@ -57,13 +57,13 @@ export function useKpiDefinitions(
     ]),
     queryFn: async () => {
       const res = await fetchKpiDefinitions({
-        fiscalYear: fiscalYear.value,
+        fiscalYear: fiscalYear.value as number,
         kpiLevel: kpiLevel?.value,
         kpiSourceId: kpiSourceId?.value,
       })
       return requireData(res, 'โหลดนิยาม KPI ไม่สำเร็จ')
     },
-    enabled: computed(() => fiscalYear.value > 0),
+    enabled: computed(() => (fiscalYear.value ?? 0) > 0),
   })
 }
 
@@ -97,7 +97,7 @@ export function useKpiTargetDetail(id: Ref<number | null>) {
 }
 
 export function useKpiDashboard(
-  fiscalYear: Ref<number>,
+  fiscalYear: Ref<number | undefined>,
   kpiLevel: Ref<KpiLevel>,
   quarter: Ref<number | null>,
 ) {
@@ -110,13 +110,13 @@ export function useKpiDashboard(
     ]),
     queryFn: async () => {
       const res = await fetchKpiDashboard({
-        fiscalYear: fiscalYear.value,
+        fiscalYear: fiscalYear.value as number,
         kpiLevel: kpiLevel.value,
         quarter: quarter.value,
       })
       return requireData(res, 'โหลดข้อมูล KPI ไม่สำเร็จ')
     },
-    enabled: computed(() => fiscalYear.value > 0),
+    enabled: computed(() => (fiscalYear.value ?? 0) > 0),
   })
 }
 
