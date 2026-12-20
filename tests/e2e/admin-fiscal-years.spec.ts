@@ -64,8 +64,10 @@ test.describe.serial('Admin fiscal years CRUD', () => {
         await expect(dialog).toBeVisible();
 
         await dialog.locator('#fy-year input, input#fy-year').first().fill(String(TEST_YEAR));
-        await dialog.locator('#fy-start').fill(`${TEST_YEAR - 544}-10-01`);
-        await dialog.locator('#fy-end').fill(`${TEST_YEAR - 543}-09-30`);
+        // ThaiDateInput takes dd/mm/BBBB (Buddhist era) and commits on blur.
+        // The fiscal year runs 1 Oct of the year before to 30 Sep of TEST_YEAR.
+        await dialog.locator('#fy-start').fill(`01/10/${TEST_YEAR - 1}`);
+        await dialog.locator('#fy-end').fill(`30/09/${TEST_YEAR}`);
         await dialog.getByRole('button', { name: 'บันทึก' }).click();
 
         await expect(page.getByText('เพิ่มปีงบประมาณสำเร็จ')).toBeVisible();
@@ -81,7 +83,7 @@ test.describe.serial('Admin fiscal years CRUD', () => {
 
         const dialog = page.getByRole('dialog');
         await expect(dialog).toBeVisible();
-        await dialog.locator('#fy-end').fill(`${TEST_YEAR - 543}-09-29`);
+        await dialog.locator('#fy-end').fill(`29/09/${TEST_YEAR}`);
         await dialog.getByRole('button', { name: 'บันทึก' }).click();
 
         await expect(page.getByText('แก้ไขปีงบประมาณสำเร็จ')).toBeVisible();

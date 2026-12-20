@@ -43,9 +43,23 @@ test.describe('Budget request workflow (SPA)', () => {
         await expect(page.getByRole('heading', { name: 'รายละเอียดคำขอ' })).toBeVisible();
         await expect(page.getByText('รออนุมัติ', { exact: true })).toBeVisible();
 
-        // Admin approves → status becomes "อนุมัติแล้ว".
-        await page.getByRole('button', { name: 'อนุมัติ', exact: true }).click();
-        await expect(page.getByText('อนุมัติแล้ว', { exact: true })).toBeVisible();
+        // Admin approves → status becomes "อนุมัติแล้ว". A chain with several
+        // levels needs one approval per level, each followed by a status reload.
+        const approved = page.getByText('อนุมัติแล้ว', { exact: true });
+        const approve = page.getByRole('button', { name: 'อนุมัติขั้นนี้', exact: true });
+        for (let level = 0; level < 10; level++) {
+            // The status badge refreshes a beat after the chain, so wait for either.
+            await expect(approve.or(approved).first()).toBeVisible();
+            if (await approved.isVisible()) break;
+            const statusReloaded = page.waitForResponse(
+                (res) => res.url().endsWith('/approval') && res.request().method() === 'GET',
+            );
+            const approveAnswered = page.waitForResponse((res) => res.url().includes('/approval/approve'));
+            await approve.click();
+            expect((await approveAnswered).ok()).toBe(true);
+            await statusReloaded;
+        }
+        await expect(approved).toBeVisible();
     });
 
     test('create → submit → reject with note', async ({ page }) => {
