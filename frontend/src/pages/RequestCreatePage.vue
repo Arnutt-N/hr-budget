@@ -18,7 +18,8 @@ const router = useRouter()
 const notify = useNotify()
 const createMut = useCreateBudgetRequest()
 const submitMut = useSubmitBudgetRequest()
-const { data: fiscalYears } = useFiscalYearList()
+const fiscalYearsQuery = useFiscalYearList()
+const { data: fiscalYears } = fiscalYearsQuery
 const fiscalYearOptions = useFiscalYearOptions()
 const { data: organizations } = useOrganizationList()
 
@@ -49,8 +50,11 @@ watch(
   { immediate: true },
 )
 
-const canSave = computed(() =>
-  requestTitle.value.trim() !== '' && items.value.some((i) => i.item_name.trim() !== ''),
+const canSave = computed(
+  () =>
+    fiscalYear.value !== 0 &&
+    requestTitle.value.trim() !== '' &&
+    items.value.some((i) => i.item_name.trim() !== ''),
 )
 
 async function saveDraft() {
@@ -73,6 +77,12 @@ async function saveAndSubmit() {
 
 async function doCreate(): Promise<number | null> {
   errorMsg.value = ''
+
+  // The payload must never carry the 0 placeholder: the API rejects it with 422.
+  if (fiscalYear.value === 0) {
+    errorMsg.value = 'ยังไม่มีปีงบประมาณให้เลือก กรุณาลองอีกครั้ง'
+    return null
+  }
 
   const validItems = items.value.filter((i) => i.item_name.trim() !== '')
   if (validItems.length === 0) {
@@ -107,6 +117,12 @@ async function doCreate(): Promise<number | null> {
         &larr; กลับ
       </router-link>
     </PageHeader>
+
+    <QueryErrorState
+      v-if="fiscalYear === 0 && fiscalYearsQuery.isError.value"
+      :error="fiscalYearsQuery.error.value"
+      :retry="() => fiscalYearsQuery.refetch()"
+    />
 
     <QueryErrorState v-if="errorMsg" :error="errorMsg" :retry="reloadPage" />
 
