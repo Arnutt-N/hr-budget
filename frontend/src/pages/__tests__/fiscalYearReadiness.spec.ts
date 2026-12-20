@@ -79,9 +79,13 @@ function mountPage() {
   })
 }
 
-describe('fiscal-year readiness', () => {
-  beforeEach(() => {
+beforeEach(() => {
     vi.clearAllMocks()
+    api.fetchFiscalYears.mockResolvedValue({
+      success: true,
+      data: [{ id: 1, year: DB_YEAR, is_current: true }],
+      meta: { total_pages: 1, total: 1 },
+    })
     api.fetchMyPermissions.mockResolvedValue({
       success: true,
       data: { is_super_admin: false, has_all_orgs: false, permissions: ['report.view'] },
@@ -131,8 +135,9 @@ describe('fiscal-year readiness', () => {
       success: true,
       data: { fiscal_year: DB_YEAR, organization_id: null, nodes: [], links: [] },
     })
-  })
+})
 
+describe('fiscal-year readiness', () => {
   test('the MTEF page sends no year request until the fiscal-year list has settled', async () => {
     let settleYears: (value: unknown) => void = () => {}
     api.fetchFiscalYears.mockReturnValue(
@@ -180,13 +185,9 @@ describe('pages that must wait for the fiscal-year list', () => {
   })
 })
 
-describe('Dashboard without report.view', () => {
-  test('does not read the quarterly plan and says why the plan line is hidden', async () => {
-    api.fetchMyPermissions.mockResolvedValue({
-      success: true,
-      data: { is_super_admin: false, has_all_orgs: false, permissions: [] },
-    })
-    const wrapper = mount(DashboardPage, {
+describe('Dashboard report.view gate', () => {
+  function mountDashboard() {
+    return mount(DashboardPage, {
       global: {
         stubs: {
           PageHeader: { template: '<div><slot /></div>' },
@@ -198,8 +199,41 @@ describe('Dashboard without report.view', () => {
         plugins: [[VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }]],
       },
     })
-    await flushPromises()
+  }
+
+  test('does not read the quarterly plan and says why the plan line is hidden without report.view', async () => {
+    api.fetchMyPermissions.mockResolvedValue({
+      success: true,
+      data: { is_super_admin: false, has_all_orgs: false, permissions: [] },
+    })
+    const wrapper = mountDashboard()
+    await vi.waitFor(() => expect(wrapper.text()).toContain('report.view'))
     expect(api.fetchQuarterlyVsActual).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('report.view')
+  })
+
+  test('reads the quarterly plan when the user holds report.view', async () => {
+    api.fetchMyPermissions.mockResolvedValue({
+      success: true,
+      data: { is_super_admin: false, has_all_orgs: false, permissions: ['report.view'] },
+    })
+    const wrapper = mountDashboard()
+    await vi.waitFor(() => expect(api.fetchQuarterlyVsActual).toHaveBeenCalled())
+    expect(wrapper.text()).not.toContain('เส้นแผนรายไตรมาสไม่แสดง')
+  })
+
+  test('reads the quarterly plan for a super admin', async () => {
+    api.fetchMyPermissions.mockResolvedValue({
+      success: true,
+      data: { is_super_admin: true, has_all_orgs: true, permissions: [] },
+    })
+    mountDashboard()
+    await vi.waitFor(() => expect(api.fetchQuarterlyVsActual).toHaveBeenCalled())
+  })
+
+  test('explains the missing plan line when permissions cannot be loaded', async () => {
+    api.fetchMyPermissions.mockRejectedValue(new Error('network'))
+    const wrapper = mountDashboard()
+    await vi.waitFor(() => expect(wrapper.text()).toContain('ไม่สามารถตรวจสอบสิทธิ์'))
+    expect(api.fetchQuarterlyVsActual).not.toHaveBeenCalled()
   })
 })

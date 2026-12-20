@@ -21,7 +21,7 @@ const { selected: selectedYear, year: readyYear } = useSelectedFiscalYearReady()
 const selectedOrg = ref<number | null>(null)
 const summaryQuery = useDashboardSummary(readyYear, undefined, selectedOrg)
 const chartQuery = useMonthlyChart(readyYear, undefined, selectedOrg)
-const { data: permissions } = useMyPermissions()
+const { data: permissions, isError: permissionsError } = useMyPermissions()
 const canPickOrg = computed(
   () =>
     permissions.value?.is_super_admin === true || permissions.value?.has_all_orgs === true,
@@ -256,7 +256,10 @@ const chartCaption = computed(() =>
         มี {{ chartQuery.data.value!.unclassified_count }} รายการที่ไม่ระบุเดือนหรือระบุเดือนไม่ถูกต้อง
         รวม {{ baht.format(chartQuery.data.value!.unclassified_amount) }} จึงไม่แสดงในกราฟ
       </p>
-      <p v-if="permissionsLoaded && !canViewReports" class="mt-4 text-sm text-dark-muted" role="note">
+      <p v-if="permissionsError" class="mt-4 text-sm text-dark-muted" role="note">
+        ไม่สามารถตรวจสอบสิทธิ์การเข้าถึงรายงานได้ จึงไม่แสดงเส้นแผนรายไตรมาส
+      </p>
+      <p v-else-if="permissionsLoaded && !canViewReports" class="mt-4 text-sm text-dark-muted" role="note">
         เส้นแผนรายไตรมาสไม่แสดงเพราะบัญชีนี้ไม่มีสิทธิ์ report.view
       </p>
     </section>

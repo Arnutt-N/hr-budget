@@ -48,6 +48,40 @@ final class SeedE2EFixtureTest extends TestCase
         seedFixture($this->pdo, 'viewer@test.local', 'pw', 'hr_budget');
     }
 
+    public function test_connection_check_uses_the_database_selected_by_the_server(): void
+    {
+        $selected = 'hr_budget';
+        $this->pdo->sqliteCreateFunction('DATABASE', function () use (&$selected): string {
+            return $selected;
+        }, 0);
+
+        try {
+            seedFromConnection($this->pdo, 'viewer@test.local', 'pw');
+            $this->fail('Expected seedFromConnection to refuse a non-test connected database.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('must end in _test', $e->getMessage());
+            $this->assertStringContainsString('hr_budget', $e->getMessage());
+        }
+        $this->assertSame(0, $this->rowCount('SELECT COUNT(*) FROM budget_trackings'));
+
+        $selected = 'hr_budget_e2e_test';
+        seedFromConnection($this->pdo, 'viewer@test.local', 'pw');
+        $this->assertSame(12, $this->rowCount('SELECT COUNT(*) FROM budget_trackings'));
+    }
+
+    public function test_rerun_reactivates_the_seeders_own_organization(): void
+    {
+        $this->pdo->exec("INSERT INTO organizations (code, name_th, is_active) VALUES ('OTHER-OFF', 'หน่วยงานอื่นที่ปิดอยู่', 0)");
+        seedFixture($this->pdo, 'viewer@test.local', 'pw', 'hr_budget_e2e_test');
+        $this->pdo->exec("UPDATE organizations SET is_active = 0 WHERE code = '" . SEEDER_ORG_CODE . "'");
+
+        seedFixture($this->pdo, 'viewer@test.local', 'pw', 'hr_budget_e2e_test');
+
+        $this->assertSame(1, $this->rowCount("SELECT COUNT(*) FROM organizations WHERE code = '" . SEEDER_ORG_CODE . "' AND is_active = 1"));
+        $this->assertSame(0, $this->rowCount("SELECT COUNT(*) FROM organizations WHERE code = 'OTHER-OFF' AND is_active = 1"));
+        $this->assertSame(12, $this->rowCount('SELECT COUNT(*) FROM budget_trackings'));
+    }
+
     public function test_seeds_the_three_fixture_groups(): void
     {
         $result = seedFixture($this->pdo, 'viewer@test.local', 'pw', 'hr_budget_e2e_test');

@@ -102,15 +102,18 @@ function seedFixture(PDO $pdo, string $email, string $password, string $connecte
             throw new RuntimeException('The schema has no current fiscal year.');
         }
 
-        $org = seedOne($pdo, 'SELECT id, name_th FROM organizations WHERE code = ?', [SEEDER_ORG_CODE]);
+        $org = seedOne($pdo, 'SELECT id, name_th, is_active FROM organizations WHERE code = ?', [SEEDER_ORG_CODE]);
         if ($org === null) {
             seedExec($pdo, 'INSERT INTO organizations (code, name_th, is_active) VALUES (?, ?, 1)', [SEEDER_ORG_CODE, SEEDER_ORG_NAME]);
-            $org = seedOne($pdo, 'SELECT id, name_th FROM organizations WHERE code = ?', [SEEDER_ORG_CODE]);
+            $org = seedOne($pdo, 'SELECT id, name_th, is_active FROM organizations WHERE code = ?', [SEEDER_ORG_CODE]);
         }
         if (!is_array($org) || $org['name_th'] !== SEEDER_ORG_NAME) {
             throw new RuntimeException('Refusing to touch an organization this seeder does not own.');
         }
         $orgId = (int) $org['id'];
+        if ((int) $org['is_active'] !== 1) {
+            seedExec($pdo, 'UPDATE organizations SET is_active = 1 WHERE id = ?', [$orgId]);
+        }
 
         seedExec($pdo, 'DELETE FROM budget_trackings WHERE fiscal_year = ? AND organization_id = ?', [$year, $orgId]);
         foreach ([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as $month) {
@@ -130,6 +133,19 @@ function seedFixture(PDO $pdo, string $email, string $password, string $connecte
     }
 
     return ['admins' => count($admins), 'year' => $year];
+}
+
+/**
+ * Seed using the database the connection actually selected, not the name the
+ * caller asked for.
+ *
+ * @return array{admins:int,year:int}
+ */
+function seedFromConnection(PDO $pdo, string $email, string $password): array
+{
+    $connected = (string) $pdo->query('SELECT DATABASE()')->fetchColumn();
+
+    return seedFixture($pdo, $email, $password, $connected);
 }
 
 if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
@@ -158,8 +174,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
             envValue('DB_PASSWORD', ''),
             [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC],
         );
-        $connected = (string) $pdo->query('SELECT DATABASE()')->fetchColumn();
-        $result = seedFixture($pdo, $email, $password, $connected);
+        $result = seedFromConnection($pdo, $email, $password);
     } catch (Throwable $e) {
         fwrite(STDERR, "Seed failed: {$e->getMessage()}\n");
         exit(1);
