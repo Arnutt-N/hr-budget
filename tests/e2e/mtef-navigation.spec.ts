@@ -109,6 +109,11 @@ test.describe('MTEF navigation (PR-06)', () => {
     await expect(sidebar(page)).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('button', { name: 'เปิดเมนู' })).toHaveAttribute('aria-expanded', 'false');
+
+    // The closed drawer keeps its links out of the tab order (#222).
+    for (let i = 0; i < 10; i++) await page.keyboard.press('Shift+Tab');
+    const focusInDrawer = await page.evaluate(() => !!document.activeElement?.closest('#app-sidebar'));
+    expect(focusInDrawer).toBe(false);
   });
 
   test('lane 10: every admin sidebar link resolves to a real route', async ({ page }) => {

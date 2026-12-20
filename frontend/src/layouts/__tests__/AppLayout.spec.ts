@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, test, vi, beforeEach } from 'vitest'
+import { describe, expect, test, vi, beforeEach, afterEach } from 'vitest'
 import { ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import AppLayout from '../AppLayout.vue'
@@ -112,5 +112,65 @@ describe('AppLayout RBAC sidebar gating', () => {
 
     const hrefs = wrapper.findAll('a').map((a) => a.attributes('href'))
     expect(hrefs).toContain('/fiscal-code-reports')
+  })
+})
+
+describe('AppLayout mobile drawer focus', () => {
+  function stubMatchMedia(matches: boolean): void {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }))
+  }
+
+  function mountLayout() {
+    return mount(AppLayout, {
+      global: {
+        stubs: {
+          Toast: true,
+          ConfirmDialog: true,
+          NotificationBell: true,
+          'router-view': true,
+        },
+      },
+    })
+  }
+
+  beforeEach(() => {
+    mockUser = { id: 1, role: 'admin', name: 'Super Admin' }
+    mockPerms = { is_super_admin: true, has_all: true, permissions: ['*'], org_ids: [] }
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  test('marks the closed drawer inert below the lg breakpoint', () => {
+    stubMatchMedia(false)
+    const wrapper = mountLayout()
+
+    expect(wrapper.get('#app-sidebar').attributes('inert')).toBeDefined()
+  })
+
+  test('drops inert while the drawer is open', async () => {
+    stubMatchMedia(false)
+    const wrapper = mountLayout()
+
+    await wrapper.get('button[aria-label="เปิดเมนู"]').trigger('click')
+
+    expect(wrapper.get('#app-sidebar').attributes('inert')).toBeUndefined()
+  })
+
+  test('keeps the sidebar interactive on lg and up', () => {
+    stubMatchMedia(true)
+    const wrapper = mountLayout()
+
+    expect(wrapper.get('#app-sidebar').attributes('inert')).toBeUndefined()
   })
 })
