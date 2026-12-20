@@ -174,7 +174,7 @@ describe('RequestCreatePage fiscal-year readiness', () => {
           QueryErrorState: {
             props: ['error', 'retry'],
             template:
-              '<div data-testid="query-error">{{ error?.message }}<button type="button" @click="retry">retry</button></div>',
+              '<div data-testid="query-error">{{ error?.message ?? error }}<button type="button" @click="retry">retry</button></div>',
           },
         },
       },
@@ -237,5 +237,13 @@ describe('RequestCreatePage fiscal-year readiness', () => {
 
     await wrapper.get('[data-testid="query-error"] button').trigger('click')
     expect(yearState.refetch).toHaveBeenCalledTimes(1)
+  })
+
+  test('shows a retryable message when the year list loads empty', async () => {
+    yearState.data.value = []
+    const wrapper = mountForm()
+
+    expect(wrapper.get('[data-testid="query-error"]').text()).toContain('ยังไม่มีปีงบประมาณในระบบ')
+    expect(wrapper.find('button[type="submit"]').attributes('disabled')).toBeDefined()
   })
 })

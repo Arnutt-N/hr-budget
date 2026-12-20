@@ -3,6 +3,11 @@ import type { BudgetRequest } from '@/types/budget-request'
 
 const EDITABLE_STATUSES: BudgetRequest['request_status'][] = ['draft', 'saved']
 
+/** Statuses `BudgetRequestService::update` accepts. */
+export function isEditableStatus(status: BudgetRequest['request_status']): boolean {
+  return EDITABLE_STATUSES.includes(status)
+}
+
 /**
  * Whether this user may open the edit form for this request.
  *
@@ -14,8 +19,5 @@ export function canEditRequest(
   user: Pick<User, 'id' | 'role'> | null | undefined,
 ): boolean {
   if (!req || !user) return false
-  return (
-    EDITABLE_STATUSES.includes(req.request_status) &&
-    (req.created_by === user.id || user.role === 'admin')
-  )
+  return isEditableStatus(req.request_status) && (req.created_by === user.id || user.role === 'admin')
 }

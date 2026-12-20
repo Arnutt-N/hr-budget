@@ -6,10 +6,11 @@ import { HttpError } from '@/composables/useApi'
 import type { BudgetRequest } from '@/types/budget-request'
 import RequestEditPage from '../RequestEditPage.vue'
 
-const { pushMock, replaceMock, updateMock } = vi.hoisted(() => ({
+const { pushMock, replaceMock, updateMock, toastAddMock } = vi.hoisted(() => ({
   pushMock: vi.fn(),
   replaceMock: vi.fn(),
   updateMock: vi.fn(),
+  toastAddMock: vi.fn(),
 }))
 
 const loadedRequest: BudgetRequest = {
@@ -51,7 +52,7 @@ vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { id: '5' } }),
   useRouter: () => ({ push: pushMock, replace: replaceMock }),
 }))
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
+vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAddMock }) }))
 vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: vi.fn() }) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: currentUser }) }))
 vi.mock('@/queries/useBudgetRequests', () => ({
@@ -179,6 +180,9 @@ describe('RequestEditPage access and load failure', () => {
     await flushPromises()
 
     expect(replaceMock).toHaveBeenCalledWith('/requests/5')
+    expect(toastAddMock).toHaveBeenCalledWith(
+      expect.objectContaining({ summary: 'คุณไม่มีสิทธิ์แก้ไขคำขอนี้' }),
+    )
     expect(updateMock).not.toHaveBeenCalled()
     expect(wrapper.text()).not.toContain('กำลังโหลด')
     expect(wrapper.findAll('button').some((b) => b.text() === 'บันทึก')).toBe(false)
@@ -190,7 +194,22 @@ describe('RequestEditPage access and load failure', () => {
     await flushPromises()
 
     expect(replaceMock).toHaveBeenCalledWith('/requests/5')
+    expect(toastAddMock).toHaveBeenCalledWith(
+      expect.objectContaining({ summary: 'คำขอนี้ไม่อยู่ในสถานะที่แก้ไขได้' }),
+    )
     expect(wrapper.findAll('button').some((b) => b.text() === 'บันทึก')).toBe(false)
+  })
+
+  test('tells an admin that the status, not the permission, blocks the edit', async () => {
+    currentUser = { id: 2, role: 'admin' }
+    queryState.data.value = { ...loadedRequest, request_status: 'pending' }
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(replaceMock).toHaveBeenCalledWith('/requests/5')
+    expect(toastAddMock).toHaveBeenCalledWith(
+      expect.objectContaining({ summary: 'คำขอนี้ไม่อยู่ในสถานะที่แก้ไขได้' }),
+    )
   })
 
   test('lets an admin open a draft created by someone else', async () => {

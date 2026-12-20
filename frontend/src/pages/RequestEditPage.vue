@@ -10,7 +10,7 @@ import { useBudgetRequest, useUpdateBudgetRequest } from '@/queries/useBudgetReq
 import { useFiscalYearList, useFiscalYearOptions } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
 import { useAuthStore } from '@/stores/auth'
-import { canEditRequest } from '@/lib/requestAccess'
+import { canEditRequest, isEditableStatus } from '@/lib/requestAccess'
 import PageHeader from '@/components/PageHeader.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import FormField from '@/components/FormField.vue'
@@ -70,7 +70,7 @@ watch(
     if (!canEditRequest(req, auth.user)) {
       blocked.value = true
       notify.warn(
-        req.created_by === auth.user?.id ? 'คำขอนี้ไม่อยู่ในสถานะที่แก้ไขได้' : 'คุณไม่มีสิทธิ์แก้ไขคำขอนี้',
+        isEditableStatus(req.request_status) ? 'คุณไม่มีสิทธิ์แก้ไขคำขอนี้' : 'คำขอนี้ไม่อยู่ในสถานะที่แก้ไขได้',
       )
       router.replace(`/requests/${requestId.value}`)
       return

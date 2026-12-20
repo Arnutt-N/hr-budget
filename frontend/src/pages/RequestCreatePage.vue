@@ -119,8 +119,12 @@ async function doCreate(): Promise<number | null> {
     </PageHeader>
 
     <QueryErrorState
-      v-if="fiscalYear === 0 && fiscalYearsQuery.isError.value"
-      :error="fiscalYearsQuery.error.value"
+      v-if="fiscalYear === 0 && (fiscalYearsQuery.isError.value || fiscalYears?.length === 0)"
+      :error="
+        fiscalYearsQuery.isError.value
+          ? fiscalYearsQuery.error.value
+          : 'ยังไม่มีปีงบประมาณในระบบ กรุณาเพิ่มปีงบประมาณก่อนสร้างคำขอ'
+      "
       :retry="() => fiscalYearsQuery.refetch()"
     />
 

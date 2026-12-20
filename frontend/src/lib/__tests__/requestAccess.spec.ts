@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { canEditRequest } from '../requestAccess'
+import { canEditRequest, isEditableStatus } from '../requestAccess'
 
 const draft = { created_by: 7, request_status: 'draft' as const }
 const creator = { id: 7, role: 'viewer' }
@@ -24,5 +24,17 @@ describe('canEditRequest', () => {
 
   test('is false without a user', () => {
     expect(canEditRequest(draft, null)).toBe(false)
+  })
+})
+
+describe('isEditableStatus', () => {
+  test.each([
+    ['draft', true],
+    ['saved', true],
+    ['pending', false],
+    ['approved', false],
+    ['rejected', false],
+  ] as const)('returns %s -> %s', (status, expected) => {
+    expect(isEditableStatus(status)).toBe(expected)
   })
 })

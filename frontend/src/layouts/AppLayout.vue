@@ -97,9 +97,11 @@ const desktopQuery =
   typeof window !== 'undefined' && typeof window.matchMedia === 'function'
     ? window.matchMedia('(min-width: 1024px)')
     : null
-const isDesktop = ref(desktopQuery?.matches ?? false)
+// Without matchMedia assume desktop, so a missing API can never lock the
+// whole sidebar; the closed mobile drawer then only keeps its old behaviour.
+const isDesktop = ref(desktopQuery ? desktopQuery.matches : true)
 function syncIsDesktop(): void {
-  isDesktop.value = desktopQuery?.matches ?? false
+  isDesktop.value = desktopQuery ? desktopQuery.matches : true
 }
 onMounted(() => {
   syncIsDesktop()

@@ -173,4 +173,11 @@ describe('AppLayout mobile drawer focus', () => {
 
     expect(wrapper.get('#app-sidebar').attributes('inert')).toBeUndefined()
   })
+
+  test('keeps the sidebar interactive when matchMedia is unavailable', () => {
+    vi.stubGlobal('matchMedia', undefined)
+    const wrapper = mountLayout()
+
+    expect(wrapper.get('#app-sidebar').attributes('inert')).toBeUndefined()
+  })
 })
