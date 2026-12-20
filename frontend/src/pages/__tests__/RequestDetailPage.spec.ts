@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, test, vi } from 'vitest'
+import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import RequestDetailPage from '../RequestDetailPage.vue'
@@ -8,31 +8,42 @@ vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { id: '42' } }),
 }))
 
+let currentUser = { id: 1, role: 'approver_division', name: 'Approver' }
+
 vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({ user: { id: 1, role: 'approver_division', name: 'Approver' } }),
+  useAuthStore: () => ({ user: currentUser }),
 }))
+
+const loadedRequest = {
+  id: 42,
+  request_title: 'คำขอทดสอบสายอนุมัติ',
+  fiscal_year: 2570,
+  org_name: 'กองบริหารทรัพยากรบุคคล',
+  request_status: 'pending',
+  total_amount: '10000.00',
+  created_by: 99,
+  created_by_name: 'ผู้ยื่นคำขอ',
+  created_at: '2026-12-01T09:00:00Z',
+  submitted_at: '2026-12-01T10:00:00Z',
+  rejected_reason: null,
+  items: [],
+  approvals: [],
+}
 
 const mockQueryState = {
   isLoading: ref(false),
   isError: ref(false),
   error: ref<unknown>(null),
   refetch: vi.fn(),
-  data: ref<Record<string, unknown> | null>({
-    id: 42,
-    request_title: 'คำขอทดสอบสายอนุมัติ',
-    fiscal_year: 2570,
-    org_name: 'กองบริหารทรัพยากรบุคคล',
-    request_status: 'pending',
-    total_amount: '10000.00',
-    created_by: 99,
-    created_by_name: 'ผู้ยื่นคำขอ',
-    created_at: '2026-12-01T09:00:00Z',
-    submitted_at: '2026-12-01T10:00:00Z',
-    rejected_reason: null,
-    items: [],
-    approvals: [],
-  }),
+  data: ref<Record<string, unknown> | null>({ ...loadedRequest }),
 }
+
+beforeEach(() => {
+  currentUser = { id: 1, role: 'approver_division', name: 'Approver' }
+  mockQueryState.isError.value = false
+  mockQueryState.error.value = null
+  mockQueryState.data.value = { ...loadedRequest }
+})
 
 vi.mock('@/queries/useBudgetRequests', () => ({
   useBudgetRequest: () => mockQueryState,
@@ -87,4 +98,34 @@ describe('RequestDetailPage', () => {
     expect(wrapper.find('[data-testid="query-error"]').text()).toBe('โหลดล้มเหลว')
     expect(wrapper.text()).not.toContain('ไม่พบคำของบประมาณ')
   })
+
+  test('hides the edit link from a user who is neither the creator nor an admin', () => {
+    mockQueryState.data.value = { ...loadedRequest, request_status: 'draft' }
+    const wrapper = mountDetail()
+
+    expect(wrapper.find('[to="/requests/42/edit"]').exists()).toBe(false)
+  })
+
+  test('shows the edit link to an admin on another user draft', () => {
+    currentUser = { id: 1, role: 'admin', name: 'Admin' }
+    mockQueryState.data.value = { ...loadedRequest, request_status: 'draft' }
+    const wrapper = mountDetail()
+
+    expect(wrapper.find('[to="/requests/42/edit"]').exists()).toBe(true)
+  })
 })
+
+function mountDetail() {
+  return mount(RequestDetailPage, {
+    global: {
+      stubs: {
+        'router-link': true,
+        PageHeader: { template: '<div><slot /></div>' },
+        StatusBadge: true,
+        QueryErrorState: true,
+        FileUploader: true,
+        ApprovalChainPanel: true,
+      },
+    },
+  })
+}

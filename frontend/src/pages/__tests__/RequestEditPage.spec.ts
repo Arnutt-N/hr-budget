@@ -39,14 +39,23 @@ const loadedRequest: BudgetRequest = {
   ],
 }
 
+let currentUser = { id: 1, role: 'viewer' }
+const queryState = {
+  data: ref<BudgetRequest | null>(loadedRequest),
+  isError: ref(false),
+  error: ref<unknown>(null),
+  refetch: vi.fn(),
+}
+
 vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { id: '5' } }),
   useRouter: () => ({ push: pushMock, replace: replaceMock }),
 }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
 vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: vi.fn() }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: currentUser }) }))
 vi.mock('@/queries/useBudgetRequests', () => ({
-  useBudgetRequest: () => ({ data: ref(loadedRequest) }),
+  useBudgetRequest: () => queryState,
   useUpdateBudgetRequest: () => ({ mutateAsync: updateMock, isPending: ref(false) }),
 }))
 vi.mock('@/queries/useFiscalYears', () => ({
@@ -57,6 +66,13 @@ vi.mock('@/queries/useOrganizations', () => ({
   useOrganizationList: () => ({ data: ref([]) }),
 }))
 
+beforeEach(() => {
+  currentUser = { id: 1, role: 'viewer' }
+  queryState.data.value = loadedRequest
+  queryState.isError.value = false
+  queryState.error.value = null
+})
+
 function mountPage() {
   return mount(RequestEditPage, {
     global: {
@@ -66,7 +82,11 @@ function mountPage() {
         ItemEditor: true,
         FileUploader: true,
         PageHeader: { template: '<div><slot /></div>' },
-        QueryErrorState: { props: ['error'], template: '<p role="alert">{{ error }}</p>' },
+        QueryErrorState: {
+          props: ['error', 'retry'],
+          template:
+            '<div><p role="alert">{{ error?.message ?? error }}</p><button type="button" @click="retry">ลองอีกครั้ง</button></div>',
+        },
       },
     },
   })
@@ -129,5 +149,57 @@ describe('RequestEditPage optimistic lock', () => {
 
     expect(wrapper.get('[role="alert"]').text()).toBe(message)
     expect(pushMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('RequestEditPage access and load failure', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    updateMock.mockResolvedValue({ id: 5 })
+  })
+
+  test('shows a retryable error state instead of the loading text when the request query fails', async () => {
+    queryState.data.value = null
+    queryState.isError.value = true
+    queryState.error.value = new Error('ไม่พบคำขอ')
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.get('[role="alert"]').text()).toBe('ไม่พบคำขอ')
+    expect(wrapper.text()).not.toContain('กำลังโหลด')
+    expect(replaceMock).not.toHaveBeenCalled()
+
+    await wrapper.findAll('button').find((b) => b.text() === 'ลองอีกครั้ง')!.trigger('click')
+    expect(queryState.refetch).toHaveBeenCalledTimes(1)
+  })
+
+  test('turns a user who is neither the creator nor an admin back to the detail page', async () => {
+    currentUser = { id: 2, role: 'viewer' }
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(replaceMock).toHaveBeenCalledWith('/requests/5')
+    expect(updateMock).not.toHaveBeenCalled()
+    expect(wrapper.text()).not.toContain('กำลังโหลด')
+    expect(wrapper.findAll('button').some((b) => b.text() === 'บันทึก')).toBe(false)
+  })
+
+  test('turns the creator back when the request is no longer editable', async () => {
+    queryState.data.value = { ...loadedRequest, request_status: 'pending' }
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(replaceMock).toHaveBeenCalledWith('/requests/5')
+    expect(wrapper.findAll('button').some((b) => b.text() === 'บันทึก')).toBe(false)
+  })
+
+  test('lets an admin open a draft created by someone else', async () => {
+    currentUser = { id: 2, role: 'admin' }
+    const wrapper = mountPage()
+
+    await clickSave(wrapper)
+
+    expect(updateMock).toHaveBeenCalledTimes(1)
+    expect(replaceMock).not.toHaveBeenCalled()
   })
 })

@@ -9,6 +9,8 @@ import { errorMessage } from '@/lib/errorMessage'
 import { useBudgetRequest, useUpdateBudgetRequest } from '@/queries/useBudgetRequests'
 import { useFiscalYearList, useFiscalYearOptions } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
+import { useAuthStore } from '@/stores/auth'
+import { canEditRequest } from '@/lib/requestAccess'
 import PageHeader from '@/components/PageHeader.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import FormField from '@/components/FormField.vue'
@@ -19,6 +21,7 @@ import type { UpdateBudgetRequest } from '@/types/budget-request'
 
 const route = useRoute()
 const router = useRouter()
+const auth = useAuthStore()
 const requestId = computed(() => Number(route.params.id))
 const requestQuery = useBudgetRequest(requestId)
 const updateMut = useUpdateBudgetRequest()
@@ -39,6 +42,7 @@ function reloadPage(): void {
   window.location.reload()
 }
 const loaded = ref(false)
+const blocked = ref(false)
 const confirmAction = useAppConfirm()
 const snapshot = ref('')
 const saving = computed(() => updateMut.isPending.value)
@@ -61,8 +65,13 @@ watch(
   (req) => {
     if (!req || loaded.value) return
 
-    if (req.request_status !== 'draft' && req.request_status !== 'saved') {
-      notify.warn('คำขอนี้ไม่อยู่ในสถานะที่แก้ไขได้')
+    // Same rule the API enforces on update, so the form never opens for a
+    // caller whose save would be refused.
+    if (!canEditRequest(req, auth.user)) {
+      blocked.value = true
+      notify.warn(
+        req.created_by === auth.user?.id ? 'คำขอนี้ไม่อยู่ในสถานะที่แก้ไขได้' : 'คุณไม่มีสิทธิ์แก้ไขคำขอนี้',
+      )
       router.replace(`/requests/${requestId.value}`)
       return
     }
@@ -146,7 +155,20 @@ async function handleSave() {
       </router-link>
     </PageHeader>
 
-    <div v-if="!loaded" class="py-16 text-center text-dark-muted">กำลังโหลด...</div>
+    <QueryErrorState
+      v-if="!loaded && requestQuery.isError.value"
+      :error="requestQuery.error.value"
+      :retry="() => requestQuery.refetch()"
+    />
+
+    <div v-else-if="!loaded && blocked" class="py-16 text-center text-dark-muted">
+      <p>ไม่สามารถแก้ไขคำขอนี้ได้</p>
+      <router-link :to="`/requests/${route.params.id}`" class="text-sm hover:underline">
+        กลับไปรายละเอียดคำขอ
+      </router-link>
+    </div>
+
+    <div v-else-if="!loaded" class="py-16 text-center text-dark-muted">กำลังโหลด...</div>
 
     <template v-else>
       <QueryErrorState v-if="errorMsg" :error="errorMsg" :retry="reloadPage" />
