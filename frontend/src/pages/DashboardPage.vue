@@ -256,7 +256,7 @@ const chartCaption = computed(() =>
         มี {{ chartQuery.data.value!.unclassified_count }} รายการที่ไม่ระบุเดือนหรือระบุเดือนไม่ถูกต้อง
         รวม {{ baht.format(chartQuery.data.value!.unclassified_amount) }} จึงไม่แสดงในกราฟ
       </p>
-      <p v-if="permissionsError" class="mt-4 text-sm text-dark-muted" role="note">
+      <p v-if="permissionsError && !permissionsLoaded" class="mt-4 text-sm text-dark-muted" role="note">
         ไม่สามารถตรวจสอบสิทธิ์การเข้าถึงรายงานได้ จึงไม่แสดงเส้นแผนรายไตรมาส
       </p>
       <p v-else-if="permissionsLoaded && !canViewReports" class="mt-4 text-sm text-dark-muted" role="note">

@@ -186,7 +186,9 @@ describe('pages that must wait for the fiscal-year list', () => {
 })
 
 describe('Dashboard report.view gate', () => {
-  function mountDashboard() {
+  function mountDashboard(
+    queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  ) {
     return mount(DashboardPage, {
       global: {
         stubs: {
@@ -196,7 +198,7 @@ describe('Dashboard report.view gate', () => {
           SelectButton: true,
           Select: true,
         },
-        plugins: [[VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }]],
+        plugins: [[VueQueryPlugin, { queryClient }]],
       },
     })
   }
@@ -235,5 +237,22 @@ describe('Dashboard report.view gate', () => {
     const wrapper = mountDashboard()
     await vi.waitFor(() => expect(wrapper.text()).toContain('ไม่สามารถตรวจสอบสิทธิ์'))
     expect(api.fetchQuarterlyVsActual).not.toHaveBeenCalled()
+  })
+
+  test('keeps the plan and shows no note when a refetch fails with cached permissions', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    api.fetchMyPermissions.mockResolvedValue({
+      success: true,
+      data: { is_super_admin: false, has_all_orgs: false, permissions: ['report.view'] },
+    })
+    const wrapper = mountDashboard(queryClient)
+    await vi.waitFor(() => expect(api.fetchQuarterlyVsActual).toHaveBeenCalled())
+
+    api.fetchMyPermissions.mockRejectedValue(new Error('network'))
+    await queryClient.refetchQueries({ queryKey: ['me', 'permissions'] })
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('ไม่สามารถตรวจสอบสิทธิ์')
+    expect(wrapper.text()).not.toContain('เส้นแผนรายไตรมาสไม่แสดง')
   })
 })
