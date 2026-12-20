@@ -6,6 +6,7 @@ import DocumentVaultPage from '../DocumentVaultPage.vue'
 
 const filesError = ref<Error | null>(null)
 const refetchFiles = vi.fn()
+const fiscalYearReady = ref(true)
 
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
@@ -14,7 +15,7 @@ vi.mock('@/queries/useFiscalYears', () => ({
   useSelectedFiscalYearReady: () => ({
     current: ref(2569),
     selected: ref(2569),
-    ready: ref(true),
+    ready: fiscalYearReady,
     year: ref(2569),
   }),
 }))
@@ -54,7 +55,17 @@ vi.mock('@/components/QueryErrorState.vue', () => ({
 }))
 
 describe('DocumentVaultPage file list failure (M7)', () => {
+  test('shows a loading state instead of empty folders before the fiscal-year list settles', () => {
+    fiscalYearReady.value = false
+    const wrapper = mount(DocumentVaultPage, {
+      global: { stubs: { Select: true, DataTable: true, Dialog: true, Tag: true } },
+    })
+    expect(wrapper.text()).toContain('กำลังโหลดข้อมูลปีงบประมาณ')
+    expect(wrapper.text()).not.toContain('ยังไม่มีโฟลเดอร์')
+  })
+
   test('a failed file read shows an error with retry instead of an empty folder', async () => {
+    fiscalYearReady.value = true
     filesError.value = new Error('โหลดไฟล์ไม่สำเร็จ')
 
     const wrapper = mount(DocumentVaultPage, {

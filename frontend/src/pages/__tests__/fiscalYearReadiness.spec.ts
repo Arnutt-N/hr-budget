@@ -13,6 +13,11 @@ const api = vi.hoisted(() => ({
   fetchMtefByAgency: vi.fn(),
   fetchNonBudgetaryFunds: vi.fn(),
   fetchStrategicLinks: vi.fn(),
+  fetchQuarterlyVsActual: vi.fn(),
+  fetchDashboardSummary: vi.fn(),
+  fetchMonthlyChart: vi.fn(),
+  fetchExpenditureNature: vi.fn(),
+  fetchMyPermissions: vi.fn(),
 }))
 
 vi.mock('@/api/fiscalYears', async (importOriginal) => ({
@@ -29,9 +34,21 @@ vi.mock('@/api/budgetDocuments', async (importOriginal) => ({
   fetchMtefByAgency: api.fetchMtefByAgency,
   fetchNonBudgetaryFunds: api.fetchNonBudgetaryFunds,
   fetchStrategicLinks: api.fetchStrategicLinks,
+  fetchQuarterlyVsActual: api.fetchQuarterlyVsActual,
+  fetchExpenditureNature: api.fetchExpenditureNature,
+}))
+vi.mock('@/api/dashboard', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/dashboard')>()),
+  fetchDashboardSummary: api.fetchDashboardSummary,
+  fetchMonthlyChart: api.fetchMonthlyChart,
+}))
+vi.mock('@/api/rbac', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/rbac')>()),
+  fetchMyPermissions: api.fetchMyPermissions,
 }))
 
 import MtefOverviewPage from '../MtefOverviewPage.vue'
+import DashboardPage from '../DashboardPage.vue'
 
 // The fallback year the page would send if it read the viewer's clock.
 const now = new Date()
@@ -65,6 +82,41 @@ function mountPage() {
 describe('fiscal-year readiness', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    api.fetchMyPermissions.mockResolvedValue({
+      success: true,
+      data: { is_super_admin: false, has_all_orgs: false, permissions: ['report.view'] },
+    })
+    api.fetchDashboardSummary.mockResolvedValue({
+      success: true,
+      data: {
+        fiscal_year: DB_YEAR,
+        allocated: 0,
+        allocated_pba: 0,
+        allocated_received: 0,
+        transfer: 0,
+        total_budget: 0,
+        disbursed: 0,
+        pending: 0,
+        po: 0,
+        total_used: 0,
+        remaining: 0,
+        used_percent: 0,
+        as_of_date: null,
+        data_source: 'tracking',
+      },
+    })
+    api.fetchMonthlyChart.mockResolvedValue({
+      success: true,
+      data: { labels: [], data: [], cumulative_data: [], unclassified_count: 0, unclassified_amount: 0, data_source: 'tracking', as_of_date: null },
+    })
+    api.fetchExpenditureNature.mockResolvedValue({
+      success: true,
+      data: { fiscal_year: DB_YEAR, organization_id: null, rows: [], totals: { total_allocated: 0, manual_allocated: 0, computed_allocated: 0, line_count: 0 } },
+    })
+    api.fetchQuarterlyVsActual.mockResolvedValue({
+      success: true,
+      data: { fiscal_year: DB_YEAR, organization_id: null, data_source: 'tracking', as_of_date: null, quarters: [], totals: { plan_amount: 0, actual_disbursed: 0, execution_pct: 0, status: 'on_track' } },
+    })
     api.fetchOrganizations.mockResolvedValue({ success: true, data: [], meta: { total_pages: 0, total: 0 } })
     api.fetchMtefSummary.mockResolvedValue({
       success: true,
@@ -125,5 +177,29 @@ describe('pages that must wait for the fiscal-year list', () => {
     const source = fs.readFileSync(path.join(pagesDir, `${name}.vue`), 'utf8')
     expect(source).toContain('useSelectedFiscalYearReady()')
     expect(source).not.toMatch(/useSelectedFiscalYear\(\)/)
+  })
+})
+
+describe('Dashboard without report.view', () => {
+  test('does not read the quarterly plan and says why the plan line is hidden', async () => {
+    api.fetchMyPermissions.mockResolvedValue({
+      success: true,
+      data: { is_super_admin: false, has_all_orgs: false, permissions: [] },
+    })
+    const wrapper = mount(DashboardPage, {
+      global: {
+        stubs: {
+          PageHeader: { template: '<div><slot /></div>' },
+          MonthlyExpenditureChart: true,
+          QueryErrorState: true,
+          SelectButton: true,
+          Select: true,
+        },
+        plugins: [[VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }]],
+      },
+    })
+    await flushPromises()
+    expect(api.fetchQuarterlyVsActual).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('report.view')
   })
 })

@@ -5,7 +5,8 @@ import { test, expect, type Browser, type Cookie, type Page } from '@playwright/
  *
  * Every test creates the data it needs. Credentials come from the environment:
  * E2E_ADMIN_EMAIL / E2E_ADMIN_PASSWORD, and E2E_VIEWER_EMAIL /
- * E2E_VIEWER_PASSWORD for the two viewer tests.
+ * E2E_VIEWER_PASSWORD. TC08 and TC09 fail, not skip, without the viewer
+ * account.
  *
  * The file logs in once per role and reuses the session cookie, because the
  * API allows ten login attempts per minute and email.
@@ -47,6 +48,16 @@ test.beforeAll(async ({ browser }) => {
     }
 });
 
+/** TC08 and TC09 must fail loudly without the viewer account, never skip. */
+function requireViewerCookies(): Cookie[] {
+    if (viewerCookies.length === 0) {
+        throw new Error(
+            'Set E2E_VIEWER_EMAIL and E2E_VIEWER_PASSWORD: TC08 and TC09 need the viewer account.',
+        );
+    }
+    return viewerCookies;
+}
+
 test.beforeEach(async ({ context }) => {
     await context.addCookies(adminCookies);
 });
@@ -68,13 +79,13 @@ async function submitRequest(page: Page): Promise<number> {
 
 test.describe('Budget Requests Security', () => {
     test('TC08: a viewer cannot open another user\'s pending request', async ({ page, browser }) => {
-        test.skip(viewerCookies.length === 0, 'Set E2E_VIEWER_EMAIL and E2E_VIEWER_PASSWORD.');
         await fillCreateForm(page, `คำขอสำหรับผู้ดู ${Date.now()}`);
+        const viewer = requireViewerCookies();
         const id = await submitRequest(page);
 
         const viewerContext = await browser.newContext({
             baseURL: BASE_URL,
-            storageState: { cookies: viewerCookies, origins: [] },
+            storageState: { cookies: viewer, origins: [] },
         });
         const viewerPage = await viewerContext.newPage();
         await viewerPage.goto(`/requests/${id}`);
@@ -86,13 +97,13 @@ test.describe('Budget Requests Security', () => {
     });
 
     test('TC09: the API refuses a viewer\'s approve call and the request stays pending', async ({ page, browser }) => {
-        test.skip(viewerCookies.length === 0, 'Set E2E_VIEWER_EMAIL and E2E_VIEWER_PASSWORD.');
         await fillCreateForm(page, `คำขอทดสอบสิทธิ์ ${Date.now()}`);
+        const viewer = requireViewerCookies();
         const id = await submitRequest(page);
 
         const viewerContext = await browser.newContext({
             baseURL: BASE_URL,
-            storageState: { cookies: viewerCookies, origins: [] },
+            storageState: { cookies: viewer, origins: [] },
         });
         const viewerPage = await viewerContext.newPage();
         const response = await viewerPage.request.post(`/api/v1/requests/${id}/approval/approve`, {

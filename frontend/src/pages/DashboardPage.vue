@@ -32,8 +32,14 @@ const orgOptions = computed(() => [
   ...(organizations.value ?? []).map((o) => ({ label: o.name_th, value: o.id })),
 ])
 
+const canViewReports = computed(
+  () =>
+    permissions.value?.is_super_admin === true ||
+    (permissions.value?.permissions.includes('report.view') ?? false),
+)
+const permissionsLoaded = computed(() => permissions.value !== undefined)
 const natureQuery = useExpenditureNature(readyYear, selectedOrg)
-const vsQuery = useQuarterlyVsActual(readyYear, selectedOrg)
+const vsQuery = useQuarterlyVsActual(readyYear, selectedOrg, canViewReports)
 
 const pageSubtitle = computed(() =>
   summaryQuery.data.value
@@ -249,6 +255,9 @@ const chartCaption = computed(() =>
       <p v-if="(chartQuery.data.value?.unclassified_count ?? 0) > 0 && (chartQuery.data.value?.unclassified_amount ?? 0) > 0" class="mt-4 text-sm text-amber-300" role="status">
         มี {{ chartQuery.data.value!.unclassified_count }} รายการที่ไม่ระบุเดือนหรือระบุเดือนไม่ถูกต้อง
         รวม {{ baht.format(chartQuery.data.value!.unclassified_amount) }} จึงไม่แสดงในกราฟ
+      </p>
+      <p v-if="permissionsLoaded && !canViewReports" class="mt-4 text-sm text-dark-muted" role="note">
+        เส้นแผนรายไตรมาสไม่แสดงเพราะบัญชีนี้ไม่มีสิทธิ์ report.view
       </p>
     </section>
   </div>
