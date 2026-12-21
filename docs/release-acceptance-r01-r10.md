@@ -190,6 +190,18 @@ Counts and exit codes only. This table records local runs for PR 09 and PR 08. I
 
 The role sweep and the Playwright run above did not use Apache. The matrix walk record stays blank because the walk has not run on the test database.
 
+### Laragon Apache lane at `e14f0c4e397954b6ead695b2c910da8311693bc5` (2026-12-21)
+
+The Apache row above was measured at `2d264e6`. At `e14f0c4` the same lane was
+run again and passed.
+
+| Check | Surface | Actual | Status |
+|-------|---------|--------|--------|
+| Laragon build in a separate worktree, then `check-deploy-artifact.mjs --local` | Detached worktree at `e14f0c4` with `VITE_BASE=/hr_budget/public/app/` and `VITE_API_BASE_URL=/hr_budget/public` | 125 files, index has 5 Laragon-base refs and 0 production-base refs, build exit 0, check exit 0. Main `public/app` unchanged | Pass |
+| Browser open of the Laragon build | Laragon Apache 2.4.66 with PHP 8.3.36 on port 80; Laragon MySQL 8.4.3 on port 3306 | Laragon build swapped in after backup and restored, `git status --porcelain -- public/app` clean. HTTP 200 for shell `/hr_budget/public/`, all 5 asset and favicon URLs, `/hr_budget/public/api/v1/auth/thaid/status`, and Host `hr_budget.test /`. Chromium at `/hr_budget/public/app/` and `/hr_budget/public/app/fiscal-code-reports` shows the login h1 "ระบบงบประมาณบุคลากร"; only the expected 401 `/api/v1/auth/me` fires when logged out | Pass |
+
+The Laragon build uses the `/hr_budget/public/app/` router base; `/hr_budget/public/fiscal-code-reports` returns the shell but resolves to `/dashboard`. Evidence: `.audit/pr09/apache-lane-20261221.out.txt`.
+
 ## 2. Role access matrix
 
 Walk this matrix with one authorized account per role on the test
