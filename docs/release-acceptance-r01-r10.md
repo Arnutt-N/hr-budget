@@ -188,7 +188,7 @@ Counts and exit codes only. This table records local runs for PR 09 and PR 08. I
 | Browser open of the Laragon build | Apache on port 80 | `Not run`. Apache currently serves the tracked production build from `public/app`. The asset URL in that `index.html` returns 404 | Not run |
 | PR 08 role sweep | Separate Vite and PHP stack at `2d264e6` | 398 checks: 379 pass, 13 fail, 2 skip, 4 note. Inventory: 16 `requiresAdmin` pages, 32 sidebar links. Failures tracked in #218 to #220 and #222 | Fail |
 
-The role sweep and the Playwright run above did not use Apache. The matrix walk record stays blank because the walk has not run on the test database.
+The role sweep and the Playwright run above did not use Apache. The matrix walk record in section 2 states `Not run` because the walk has not run on the test database.
 
 ### Laragon Apache lane at `e14f0c4e397954b6ead695b2c910da8311693bc5` (2026-12-21)
 
@@ -198,7 +198,7 @@ run again and passed.
 | Check | Surface | Actual | Status |
 |-------|---------|--------|--------|
 | Laragon build in a separate worktree, then `check-deploy-artifact.mjs --local` | Detached worktree at `e14f0c4` with `VITE_BASE=/hr_budget/public/app/` and `VITE_API_BASE_URL=/hr_budget/public` | 125 files, index has 5 Laragon-base refs and 0 production-base refs, build exit 0, check exit 0. Main `public/app` unchanged | Pass |
-| Browser open of the Laragon build | Laragon Apache 2.4.66 with PHP 8.3.36 on port 80; Laragon MySQL 8.4.3 on port 3306 | Laragon build swapped in after backup and restored, `git status --porcelain -- public/app` clean. HTTP 200 for shell `/hr_budget/public/`, all 5 asset and favicon URLs, `/hr_budget/public/api/v1/auth/thaid/status`, and Host `hr_budget.test /`. Chromium at `/hr_budget/public/app/` and `/hr_budget/public/app/fiscal-code-reports` shows the login h1 "ระบบงบประมาณบุคลากร"; only the expected 401 `/api/v1/auth/me` fires when logged out | Pass |
+| Browser open of the Laragon build | Laragon Apache 2.4.66 with PHP 8.3.36 on port 80; Laragon MySQL 8.4.3 on port 3306 | Laragon build swapped in after backup and restored, `git status --porcelain -- public/app` clean. HTTP 200 for shell `/hr_budget/public/`, the 4 asset URLs and the favicon URL (5 Laragon-base refs), `/hr_budget/public/api/v1/auth/thaid/status`, and Host `hr_budget.test /`. Chromium at `/hr_budget/public/app/` shows the login h1 "ระบบงบประมาณบุคลากร"; `/hr_budget/public/app/fiscal-code-reports` redirects to the same login page (login form visible in the evidence log); only the expected 401 `/api/v1/auth/me` fires when logged out | Pass |
 | Migration ledger check | Laragon `hr_budget` and `hr_budget_test` at port 3306 | Both ledgers have 105 rows through `119_fill_division_short_names.sql`; migrations 114–119 were applied on 2026-12-21. `hr_budget` pre-change backup: `.audit/backups/hr_budget-pre-114-119-20261221.sql` | Pass |
 | `phpunit --testsuite Integration` | Laragon `hr_budget_test` at port 3306, ledger 105 | 24 tests, 44 assertions, exit 0. Evidence: `.audit/pr09/integration-laragon-e14f0c4.out.txt`; migration logs `migration-hr_budget_test-20261221.out.txt` and `migration-hr_budget-20261221.out.txt` | Pass |
 | `node scripts/check-deploy-artifact.mjs --git e14f0c4e397954b6ead695b2c910da8311693bc5` | Tracked `public/app` production bases | Pass, exit 0 | Pass |
@@ -207,13 +207,16 @@ The Laragon build uses the `/hr_budget/public/app/` router base; `/hr_budget/pub
 
 ### Manual acceptance rows at `e14f0c4e397954b6ead695b2c910da8311693bc5` (2026-12-21)
 
-These rows are ready for the three-party sign-off. Statuses are limited to
-the evidence actually run on this candidate.
+These measured rows are ready for reviewer checking; the three-party sign-off
+waits for the manual rows listed below to run. Statuses are limited to the
+evidence actually run on this candidate. Evidence paths under `.audit/` are
+local-only and git-ignored; each command can be rerun. The deploy artifact
+`--git` check has no saved log, only the exit code recorded here.
 
 | Requirement | Lane | Code SHA | Database or surface | Expected result | Actual result | Status | Evidence | Reviewer |
 |-------------|------|----------|---------------------|-----------------|---------------|--------|----------|----------|
 | R10 | Local migration and database | `e14f0c4e397954b6ead695b2c910da8311693bc5` | Laragon `hr_budget_test` on port 3306; ledger 105 | Migrations 114–119 applied; Integration passes | `hr_budget` and `hr_budget_test` ledgers 105 rows; Integration 24 tests, 44 assertions, exit 0 | Pass | `.audit/pr09/integration-laragon-e14f0c4.out.txt`; `.audit/pr09/migration-hr_budget_test-20261221.out.txt`; `.audit/pr09/migration-hr_budget-20261221.out.txt` | Pending three-party sign-off |
-| R10 | Live browser, Laragon Apache | `e14f0c4e397954b6ead695b2c910da8311693bc5` | Laragon Apache 2.4.66 with PHP 8.3.36 on port 80; Laragon build at `/hr_budget/public/app/` | Shell, all asset URLs, API status and login page render with HTTP 200; only the expected logged-out 401 `/api/v1/auth/me` | 125-file build, 5 Laragon-base refs, 0 production-base refs; shell, 5 assets, API status and deep link 200; Chromium login h1 "ระบบงบประมาณบุคลากร" | Pass | `.audit/pr09/apache-lane-20261221.out.txt` | Pending three-party sign-off |
+| R10 | Live browser, Laragon Apache | `e14f0c4e397954b6ead695b2c910da8311693bc5` | Laragon Apache 2.4.66 with PHP 8.3.36 on port 80; Laragon build at `/hr_budget/public/app/` | Shell, all asset URLs, API status and login page render with HTTP 200; only the expected logged-out 401 `/api/v1/auth/me` | 125-file build, 5 Laragon-base refs, 0 production-base refs; shell, 4 asset URLs and favicon, API status and deep link 200; Chromium login h1 "ระบบงบประมาณบุคลากร" at `/hr_budget/public/app/` | Pass | `.audit/pr09/apache-lane-20261221.out.txt` | Pending three-party sign-off |
 | R10 | Deploy artifact | `e14f0c4e397954b6ead695b2c910da8311693bc5` | Tracked `public/app`, production bases | `check-deploy-artifact.mjs --git` exits 0 | Exit 0; Laragon worktree `--local` also exit 0 (125 files) | Pass | `public/app/index.html` at `e14f0c4`; `.audit/pr09/apache-lane-20261221.out.txt` | Pending three-party sign-off |
 
 Still pending manual rows: matrix walk on the test database through Apache;
@@ -454,7 +457,7 @@ Smoke record. Attach one row per check.
 
 | Check # | Role account | SHA on Plesk | Result | Evidence | Reviewer |
 |---------|--------------|--------------|--------|----------|----------|
-| 1 to 20 | — | — | Not run: no Plesk deploy yet | — | Pending (System administrator) |
+| 1 to 20 | — | — | Not run: no Plesk deploy yet; exception owner: System administrator (name to record at deploy) | — | — |
 
 Close the deploy only when rows 1 to 20 pass, or when every Fail or
 Not run row has a named owner and a recorded exception. A Fail on rows
