@@ -208,16 +208,16 @@ The Laragon build uses the `/hr_budget/public/app/` router base; `/hr_budget/pub
 ### Manual acceptance rows at `e14f0c4e397954b6ead695b2c910da8311693bc5` (2026-12-21)
 
 These measured rows are ready for reviewer checking; the three-party sign-off
-waits for the manual rows listed below to run. Statuses are limited to the
-evidence actually run on this candidate. Evidence paths under `.audit/` are
-local-only and git-ignored; each command can be rerun. The deploy artifact
+waits for the rows marked "Still pending" below to run. Statuses are limited
+to the evidence actually run on this candidate. Evidence paths under `.audit/`
+are local-only and git-ignored; each command can be rerun. The deploy artifact
 `--git` check has no saved log, only the exit code recorded here.
 
 | Requirement | Lane | Code SHA | Database or surface | Expected result | Actual result | Status | Evidence | Reviewer |
 |-------------|------|----------|---------------------|-----------------|---------------|--------|----------|----------|
 | R10 | Local migration and database | `e14f0c4e397954b6ead695b2c910da8311693bc5` | Laragon `hr_budget_test` on port 3306; ledger 105 | Migrations 114–119 applied; Integration passes | `hr_budget` and `hr_budget_test` ledgers 105 rows; Integration 24 tests, 44 assertions, exit 0 | Pass | `.audit/pr09/integration-laragon-e14f0c4.out.txt`; `.audit/pr09/migration-hr_budget_test-20261221.out.txt`; `.audit/pr09/migration-hr_budget-20261221.out.txt` | Pending three-party sign-off |
 | R10 | Live browser, Laragon Apache | `e14f0c4e397954b6ead695b2c910da8311693bc5` | Laragon Apache 2.4.66 with PHP 8.3.36 on port 80; Laragon build at `/hr_budget/public/app/` | Shell, all asset URLs, API status and login page render with HTTP 200; only the expected logged-out 401 `/api/v1/auth/me` | 125-file build, 5 Laragon-base refs, 0 production-base refs; shell, 4 asset URLs and favicon, API status and deep link 200; Chromium login h1 "ระบบงบประมาณบุคลากร" at `/hr_budget/public/app/` | Pass | `.audit/pr09/apache-lane-20261221.out.txt` | Pending three-party sign-off |
-| R10 | Deploy artifact | `e14f0c4e397954b6ead695b2c910da8311693bc5` | Tracked `public/app`, production bases | `check-deploy-artifact.mjs --git` exits 0 | Exit 0; Laragon worktree `--local` also exit 0 (125 files) | Pass | `public/app/index.html` at `e14f0c4`; `.audit/pr09/apache-lane-20261221.out.txt` | Pending three-party sign-off |
+| R10 | Deploy artifact | `e14f0c4e397954b6ead695b2c910da8311693bc5` | Tracked `public/app`, production bases | `check-deploy-artifact.mjs --git` exits 0 | Exit 0; Laragon worktree `--local` also exit 0 (125 files) | Pass | `public/app/index.html` at `e14f0c4` (exit-code only, no saved log) | Pending three-party sign-off |
 
 Still pending manual rows: matrix walk on the test database through Apache;
 rollback drill; Plesk post-deploy smoke rows 1 to 20; and the three-party
@@ -457,7 +457,7 @@ Smoke record. Attach one row per check.
 
 | Check # | Role account | SHA on Plesk | Result | Evidence | Reviewer |
 |---------|--------------|--------------|--------|----------|----------|
-| 1 to 20 | — | — | Not run: no Plesk deploy yet; exception owner: System administrator (name to record at deploy) | — | — |
+| 1 to 20 | — | — | Not run: no Plesk deploy yet; exception owner: System administrator role, named owner to record at deploy | — | — |
 
 Close the deploy only when rows 1 to 20 pass, or when every Fail or
 Not run row has a named owner and a recorded exception. A Fail on rows
