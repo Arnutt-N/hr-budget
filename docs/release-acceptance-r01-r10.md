@@ -199,8 +199,26 @@ run again and passed.
 |-------|---------|--------|--------|
 | Laragon build in a separate worktree, then `check-deploy-artifact.mjs --local` | Detached worktree at `e14f0c4` with `VITE_BASE=/hr_budget/public/app/` and `VITE_API_BASE_URL=/hr_budget/public` | 125 files, index has 5 Laragon-base refs and 0 production-base refs, build exit 0, check exit 0. Main `public/app` unchanged | Pass |
 | Browser open of the Laragon build | Laragon Apache 2.4.66 with PHP 8.3.36 on port 80; Laragon MySQL 8.4.3 on port 3306 | Laragon build swapped in after backup and restored, `git status --porcelain -- public/app` clean. HTTP 200 for shell `/hr_budget/public/`, all 5 asset and favicon URLs, `/hr_budget/public/api/v1/auth/thaid/status`, and Host `hr_budget.test /`. Chromium at `/hr_budget/public/app/` and `/hr_budget/public/app/fiscal-code-reports` shows the login h1 "ระบบงบประมาณบุคลากร"; only the expected 401 `/api/v1/auth/me` fires when logged out | Pass |
+| Migration ledger check | Laragon `hr_budget` and `hr_budget_test` at port 3306 | Both ledgers have 105 rows through `119_fill_division_short_names.sql`; migrations 114–119 were applied on 2026-12-21. `hr_budget` pre-change backup: `.audit/backups/hr_budget-pre-114-119-20261221.sql` | Pass |
+| `phpunit --testsuite Integration` | Laragon `hr_budget_test` at port 3306, ledger 105 | 24 tests, 44 assertions, exit 0. Evidence: `.audit/pr09/integration-laragon-e14f0c4.out.txt`; migration logs `migration-hr_budget_test-20261221.out.txt` and `migration-hr_budget-20261221.out.txt` | Pass |
+| `node scripts/check-deploy-artifact.mjs --git e14f0c4e397954b6ead695b2c910da8311693bc5` | Tracked `public/app` production bases | Pass, exit 0 | Pass |
 
 The Laragon build uses the `/hr_budget/public/app/` router base; `/hr_budget/public/fiscal-code-reports` returns the shell but resolves to `/dashboard`. Evidence: `.audit/pr09/apache-lane-20261221.out.txt`.
+
+### Manual acceptance rows at `e14f0c4e397954b6ead695b2c910da8311693bc5` (2026-12-21)
+
+These rows are ready for the three-party sign-off. Statuses are limited to
+the evidence actually run on this candidate.
+
+| Requirement | Lane | Code SHA | Database or surface | Expected result | Actual result | Status | Evidence | Reviewer |
+|-------------|------|----------|---------------------|-----------------|---------------|--------|----------|----------|
+| R10 | Local migration and database | `e14f0c4e397954b6ead695b2c910da8311693bc5` | Laragon `hr_budget_test` on port 3306; ledger 105 | Migrations 114–119 applied; Integration passes | `hr_budget` and `hr_budget_test` ledgers 105 rows; Integration 24 tests, 44 assertions, exit 0 | Pass | `.audit/pr09/integration-laragon-e14f0c4.out.txt`; `.audit/pr09/migration-hr_budget_test-20261221.out.txt`; `.audit/pr09/migration-hr_budget-20261221.out.txt` | Pending three-party sign-off |
+| R10 | Live browser, Laragon Apache | `e14f0c4e397954b6ead695b2c910da8311693bc5` | Laragon Apache 2.4.66 with PHP 8.3.36 on port 80; Laragon build at `/hr_budget/public/app/` | Shell, all asset URLs, API status and login page render with HTTP 200; only the expected logged-out 401 `/api/v1/auth/me` | 125-file build, 5 Laragon-base refs, 0 production-base refs; shell, 5 assets, API status and deep link 200; Chromium login h1 "ระบบงบประมาณบุคลากร" | Pass | `.audit/pr09/apache-lane-20261221.out.txt` | Pending three-party sign-off |
+| R10 | Deploy artifact | `e14f0c4e397954b6ead695b2c910da8311693bc5` | Tracked `public/app`, production bases | `check-deploy-artifact.mjs --git` exits 0 | Exit 0; Laragon worktree `--local` also exit 0 (125 files) | Pass | `public/app/index.html` at `e14f0c4`; `.audit/pr09/apache-lane-20261221.out.txt` | Pending three-party sign-off |
+
+Still pending manual rows: matrix walk on the test database through Apache;
+rollback drill; Plesk post-deploy smoke rows 1 to 20; and the three-party
+sign-off. The automated role sweep is not a substitute for the matrix walk.
 
 ## 2. Role access matrix
 
@@ -265,15 +283,15 @@ Matrix walk record. One row per role per surface.
 
 | Role account | Surface | Expected | Actual | Status | Evidence |
 |--------------|---------|----------|--------|--------|----------|
-| Requester | Request create and submit | Allow in scope | | | |
-| Approver | Approve and reject | Allow in chain | | | |
-| Reporter viewer | Report view and export | Allow read only | | | |
-| Finance | Disbursement record | Allow in scope | | | |
-| Executive | Dashboard read | Allow read only | | | |
-| Document admin | Vault download | Allow with vault grant | | | |
-| Document admin | Vault upload | Allow with vault.manage all | | | |
-| Every role | Foreign organization read | Deny 403 | | | |
-| Every role | Unauthorized Vault download | Deny 403 | | | |
+| Requester | Request create and submit | Allow in scope | Not run: manual walk on `hr_budget_test` through Apache pending | Not run | — |
+| Approver | Approve and reject | Allow in chain | Not run: manual walk on `hr_budget_test` through Apache pending | Not run | — |
+| Reporter viewer | Report view and export | Allow read only | Not run: manual walk on `hr_budget_test` through Apache pending | Not run | — |
+| Finance | Disbursement record | Allow in scope | Not run: manual walk on `hr_budget_test` through Apache pending | Not run | — |
+| Executive | Dashboard read | Allow read only | Not run: manual walk on `hr_budget_test` through Apache pending | Not run | — |
+| Document admin | Vault download | Allow with vault grant | Not run: manual walk on `hr_budget_test` through Apache pending | Not run | — |
+| Document admin | Vault upload | Allow with vault.manage all | Not run: manual walk on `hr_budget_test` through Apache pending | Not run | — |
+| Every role | Foreign organization read | Deny 403 | Not run: manual walk on `hr_budget_test` through Apache pending | Not run | — |
+| Every role | Unauthorized Vault download | Deny 403 | Not run: manual walk on `hr_budget_test` through Apache pending | Not run | — |
 
 ## 3. Rollback
 
@@ -389,13 +407,13 @@ Plesk deploy of a release train. Record the drill.
 
 | Field | Entry |
 |-------|-------|
-| Date and operator | |
-| Code SHA rolled back from and to | |
-| Database backup name and restore duration | |
-| Vault backup name and restore duration | |
-| Ledger check result | |
-| Smoke result after rollback | `r10-09.png` path |
-| Open issues | |
+| Date and operator | Not run: awaiting operator and sign-off |
+| Code SHA rolled back from and to | Not run: candidate is `e14f0c4e397954b6ead695b2c910da8311693bc5` |
+| Database backup name and restore duration | Backup `.audit/backups/hr_budget-pre-114-119-20261221.sql` exists; restore drill and duration Not run |
+| Vault backup name and restore duration | Not run |
+| Ledger check result | Before drill: `hr_budget` and `hr_budget_test` ledgers 105 rows through `119_fill_division_short_names.sql` (2026-12-21); rollback drill Not run |
+| Smoke result after rollback | Not run: `r10-09.png` not captured |
+| Open issues | #214 |
 
 ## 4. Post-deploy smoke on Plesk
 
@@ -436,7 +454,7 @@ Smoke record. Attach one row per check.
 
 | Check # | Role account | SHA on Plesk | Result | Evidence | Reviewer |
 |---------|--------------|--------------|--------|----------|----------|
-| 1 to 20 | | | Pass, Fail, or Not run | `r10-10.png` or log path | |
+| 1 to 20 | — | — | Not run: no Plesk deploy yet | — | Pending (System administrator) |
 
 Close the deploy only when rows 1 to 20 pass, or when every Fail or
 Not run row has a named owner and a recorded exception. A Fail on rows
@@ -449,6 +467,8 @@ Not run row has a named owner and a recorded exception. A Fail on rows
 | Data owner | | Pass, Fail, or exception | |
 | Finance reviewer | | Pass, Fail, or exception | |
 | System administrator | | Pass, Fail, or exception | |
+
+Sign-off status 2026-12-21: pending. No party has signed at `e14f0c4e397954b6ead695b2c910da8311693bc5`.
 
 P2 items from R09 stay tracked separately. P2 status does not block
 P0 sign-off. P0 rows R01 to R05 must pass before any financial report
