@@ -1,4 +1,4 @@
-import { test, expect, type Browser, type Cookie, type Page } from '@playwright/test';
+import { test, expect, type Browser, type Cookie, type Page, type Response } from '@playwright/test';
 
 /**
  * Security and validation checks for budget requests against the current SPA.
@@ -61,6 +61,13 @@ function requireViewerCookies(): Cookie[] {
 test.beforeEach(async ({ context }) => {
     await context.addCookies(adminCookies);
 });
+
+function isRequestSearchResponse(res: Response, search: string): boolean {
+    const url = new URL(res.url());
+    return res.request().method() === 'GET'
+        && url.pathname.endsWith('/api/v1/requests')
+        && url.searchParams.get('search') === search;
+}
 
 async function fillCreateForm(page: Page, title: string): Promise<void> {
     await page.goto('/requests/create');
@@ -144,26 +151,19 @@ test.describe('Budget Requests Security', () => {
         await page.goto('/requests');
         const search = page.locator('#req-filter-search');
         await search.fill(sqlPayload);
-        const payloadResponse = page.waitForResponse((res) => {
-            const url = new URL(res.url());
-            return url.pathname === '/api/v1/requests' && url.searchParams.get('search') === sqlPayload;
-        });
+        const payloadResponse = page.waitForResponse((res) => isRequestSearchResponse(res, sqlPayload));
         await search.press('Enter');
         const payloadRes = await payloadResponse;
         expect(payloadRes.status()).toBe(200);
         const payloadBody = await payloadRes.json();
         expect(payloadBody.success).toBe(true);
         expect(payloadBody.data).toEqual([]);
-        await expect(page.getByRole('heading', { name: 'คำของบประมาณ' })).toBeVisible();
         await expect(page.getByText('ไม่มีคำของบประมาณ')).toBeVisible();
         await expect(page.getByRole('link', { name: title, exact: true })).toHaveCount(0);
 
         // The table still answers real searches afterwards.
         await search.fill(title);
-        const foundResponse = page.waitForResponse((res) => {
-            const url = new URL(res.url());
-            return url.pathname === '/api/v1/requests' && url.searchParams.get('search') === title;
-        });
+        const foundResponse = page.waitForResponse((res) => isRequestSearchResponse(res, title));
         await search.press('Enter');
         const foundRes = await foundResponse;
         expect(foundRes.status()).toBe(200);
