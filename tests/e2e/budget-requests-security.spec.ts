@@ -1,4 +1,4 @@
-import { test, expect, type Browser, type Cookie, type Page } from '@playwright/test';
+import { test, expect, type Browser, type Cookie, type Page, type Response } from '@playwright/test';
 
 /**
  * Security and validation checks for budget requests against the current SPA.
@@ -61,6 +61,13 @@ function requireViewerCookies(): Cookie[] {
 test.beforeEach(async ({ context }) => {
     await context.addCookies(adminCookies);
 });
+
+function isRequestSearchResponse(res: Response, search: string): boolean {
+    const url = new URL(res.url());
+    return res.request().method() === 'GET'
+        && url.pathname.endsWith('/api/v1/requests')
+        && url.searchParams.get('search') === search;
+}
 
 async function fillCreateForm(page: Page, title: string): Promise<void> {
     await page.goto('/requests/create');
@@ -135,15 +142,35 @@ test.describe('Budget Requests Security', () => {
     });
 
     test('TC11: a SQL payload in the requests search leaves the list working', async ({ page }) => {
+        const sqlPayload = "'; DROP TABLE budget_requests; --";
+        const title = `คำขอ TC11 ${Date.now()}`;
+        await fillCreateForm(page, title);
+        await page.getByRole('button', { name: 'บันทึกร่าง' }).click();
+        await page.waitForURL(/\/requests\/\d+$/);
+
         await page.goto('/requests');
-        await page.locator('#req-filter-search').fill("'; DROP TABLE budget_requests; --");
-        await page.keyboard.press('Enter');
+        const search = page.locator('#req-filter-search');
+        await search.fill(sqlPayload);
+        const payloadResponse = page.waitForResponse((res) => isRequestSearchResponse(res, sqlPayload));
+        await search.press('Enter');
+        const payloadRes = await payloadResponse;
+        expect(payloadRes.status()).toBe(200);
+        const payloadBody = await payloadRes.json();
+        expect(payloadBody.success).toBe(true);
+        expect(payloadBody.data).toEqual([]);
+        await expect(page.getByText('ไม่มีคำของบประมาณ')).toBeVisible();
+        await expect(page.getByRole('link', { name: title, exact: true })).toHaveCount(0);
 
-        await expect(page.getByRole('heading', { name: 'คำของบประมาณ' })).toBeVisible();
-
-        // The table still answers queries afterwards.
-        await page.goto('/requests/create');
-        await expect(page.locator('#req-title')).toBeVisible();
+        // The table still answers real searches afterwards.
+        await search.fill(title);
+        const foundResponse = page.waitForResponse((res) => isRequestSearchResponse(res, title));
+        await search.press('Enter');
+        const foundRes = await foundResponse;
+        expect(foundRes.status()).toBe(200);
+        const foundBody = await foundRes.json();
+        expect(foundBody.success).toBe(true);
+        expect(foundBody.data.map((row: { request_title: string }) => row.request_title)).toContain(title);
+        await expect(page.getByRole('link', { name: title, exact: true })).toBeVisible();
     });
 
     test('TC12: a request without items cannot be saved', async ({ page }) => {
