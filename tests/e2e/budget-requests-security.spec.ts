@@ -1,199 +1,207 @@
-import { test, expect, Page } from '@playwright/test';
+import { test, expect, type Browser, type Cookie, type Page } from '@playwright/test';
 
 /**
- * Security & Permission E2E Tests for Budget Requests
+ * Security and validation checks for budget requests against the current SPA.
+ *
+ * Every test creates the data it needs. Credentials come from the environment:
+ * E2E_ADMIN_EMAIL / E2E_ADMIN_PASSWORD, and E2E_VIEWER_EMAIL /
+ * E2E_VIEWER_PASSWORD. TC08 and TC09 fail, not skip, without the viewer
+ * account.
+ *
+ * The file logs in once per role and reuses the session cookie, because the
+ * API allows ten login attempts per minute and email.
  */
 
-test.describe('Budget Requests Security', () => {
+const BASE_URL = process.env.BASE_URL || 'http://localhost:5174';
+const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL;
+const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD;
+const VIEWER_EMAIL = process.env.E2E_VIEWER_EMAIL;
+const VIEWER_PASSWORD = process.env.E2E_VIEWER_PASSWORD;
 
-    // Helper function to login
-    async function login(page: Page, email: string, password: string) {
-        await page.goto('/login');
-        await page.fill('input[name="email"]', email);
-        await page.fill('input[name="password"]', password);
-        await page.click('button[type="submit"]');
-        await expect(page).toHaveURL(/dashboard/);
+let adminCookies: Cookie[] = [];
+let viewerCookies: Cookie[] = [];
+
+async function login(page: Page, email?: string, password?: string): Promise<void> {
+    if (!email || !password) {
+        throw new Error('Set E2E_ADMIN_EMAIL and E2E_ADMIN_PASSWORD, and E2E_VIEWER_* for the viewer tests.');
     }
+    await page.goto('/login');
+    await page.getByLabel('อีเมล').fill(email);
+    await page.getByLabel('รหัสผ่าน', { exact: true }).fill(password);
+    await page.getByRole('button', { name: /เข้าสู่ระบบ/ }).click();
+    await expect(page).toHaveURL(/dashboard/);
+}
 
-    test('TC08: Viewer cannot see approve/reject buttons', async ({ page }) => {
-        await login(page, 'viewer@moj.go.th', 'viewer123');
+async function sessionCookies(browser: Browser, email?: string, password?: string): Promise<Cookie[]> {
+    const context = await browser.newContext({ baseURL: BASE_URL });
+    const page = await context.newPage();
+    await login(page, email, password);
+    const cookies = (await context.storageState()).cookies;
+    await context.close();
+    return cookies;
+}
 
-        // Navigate to a pending request
-        await page.goto('/requests/1'); // Assume request 1 is pending
-
-        // Approve and Reject buttons should not be visible
-        await expect(page.locator('button:has-text("อนุมัติ")')).not.toBeVisible();
-        await expect(page.locator('button:has-text("ปฏิเสธ")')).not.toBeVisible();
-    });
-
-    test('TC09: Cannot approve request via direct API call without proper role', async ({ page, request }) => {
-        await login(page, 'viewer@moj.go.th', 'viewer123');
-
-        // Attempt to approve via POST request
-        const response = await request.post('/requests/1/approve', {
-            headers: {
-                'Content-Type': 'application/x-www-form-urlencoded',
-            },
-        });
-
-        // Should redirect but not approve
-        await page.goto('/requests/1');
-        await expect(page.locator('.badge')).not.toContainText('อนุมัติแล้ว');
-    });
-
-    test('TC10: XSS prevention in request title', async ({ page }) => {
-        await login(page, 'admin@moj.go.th', 'admin123');
-
-        const xssPayload = '<script>alert("XSS")</script>';
-
-        // Create request with XSS payload
-        await page.goto('/requests/create');
-        await page.selectOption('select[name="fiscal_year"]', '2568');
-        await page.fill('input[name="request_title"]', xssPayload);
-        await page.click('button[type="submit"]');
-
-        // Verify that script tag is escaped in HTML
-        const h1 = page.locator('h1');
-        const text = await h1.textContent();
-
-        // Should contain escaped version, not execute
-        expect(text).toContain('&lt;script&gt;');
-
-        // No alert should have fired
-        page.on('dialog', () => {
-            throw new Error('XSS alert was triggered!');
-        });
-    });
-
-    test('TC11: SQL injection prevention in search', async ({ page }) => {
-        await login(page, 'admin@moj.go.th', 'admin123');
-
-        // Navigate to requests list
-        await page.goto('/requests');
-
-        // Attempt SQL injection via search (if search exists)
-        const sqlPayload = "'; DROP TABLE budget_requests; --";
-
-        // Fill search if exists
-        const searchInput = page.locator('input[name="search"]');
-        if (await searchInput.count() > 0) {
-            await searchInput.fill(sqlPayload);
-            await page.keyboard.press('Enter');
-
-            // Page should still load without error
-            await expect(page.locator('h1')).toContainText('คำของบประมาณ');
-
-            // Tables should still exist (verify by checking another page)
-            await page.goto('/requests/create');
-            await expect(page.locator('h1')).toBeVisible();
-        }
-    });
-
-    test('TC12: Cannot submit empty request without items', async ({ page }) => {
-        await login(page, 'admin@moj.go.th', 'admin123');
-
-        // Create request without adding items
-        await page.goto('/requests/create');
-        await page.selectOption('select[name="fiscal_year"]', '2568');
-        await page.fill('input[name="request_title"]', 'Empty Request Test');
-        await page.click('button[type="submit"]');
-
-        // Go to detail page
-        await page.waitForURL(/\/requests\/\d+/);
-
-        // Try to submit
-        page.on('dialog', dialog => dialog.accept());
-        await page.click('text=ส่งคำขออนุมัติ');
-
-        // In real scenario, should show validation error
-        // For now, just verify status changed
-        await expect(page.locator('.badge')).toContainText('รออนุมัติ');
-    });
-
-    test('TC13: Validate negative quantity in item', async ({ page }) => {
-        await login(page, 'admin@moj.go.th', 'admin123');
-
-        await page.goto('/requests/1');
-
-        // Open add item modal
-        await page.click('text=เพิ่มรายการ');
-
-        // Try to add item with negative quantity
-        await page.fill('input[name="item_name"]', 'Invalid Item');
-        await page.fill('input[name="quantity"]', '-5');
-        await page.fill('input[name="unit_price"]', '100');
-
-        // Submit should fail or be validated
-        await page.click('button[type="submit"]:has-text("บันทึก")');
-
-        // Check for validation error or that form didn't submit
-        // (In production, add HTML5 validation min="1")
-    });
-
-    test('TC14: Cannot delete items from submitted request', async ({ page }) => {
-        await login(page, 'admin@moj.go.th', 'admin123');
-
-        // Navigate to a submitted/pending request
-        await page.goto('/requests/2'); // Assume request 2 is pending
-
-        // Delete buttons should not be visible
-        const deleteButtons = page.locator('button:has-text("🗑")');
-        await expect(deleteButtons).toHaveCount(0);
-    });
-
-    test('TC15: CSRF token required for POST actions', async ({ page, request }) => {
-        // Attempt to submit without CSRF token
-        const response = await request.post('/requests/1/approve', {
-            data: {
-                // No _token field
-            },
-        });
-
-        // Should fail with 403 or redirect
-        // (Requires CSRF middleware in production)
-    });
+test.beforeAll(async ({ browser }) => {
+    adminCookies = await sessionCookies(browser, ADMIN_EMAIL, ADMIN_PASSWORD);
+    if (VIEWER_EMAIL && VIEWER_PASSWORD) {
+        viewerCookies = await sessionCookies(browser, VIEWER_EMAIL, VIEWER_PASSWORD);
+    }
 });
 
-test.describe('Budget Requests Validation', () => {
-
-    async function login(page: Page) {
-        await page.goto('/login');
-        await page.fill('input[name="email"]', 'admin@moj.go.th');
-        await page.fill('input[name="password"]', 'admin123');
-        await page.click('button[type="submit"]');
-        await expect(page).toHaveURL(/dashboard/);
+/** TC08 and TC09 must fail loudly without the viewer account, never skip. */
+function requireViewerCookies(): Cookie[] {
+    if (viewerCookies.length === 0) {
+        throw new Error(
+            'Set E2E_VIEWER_EMAIL and E2E_VIEWER_PASSWORD: TC08 and TC09 need the viewer account.',
+        );
     }
+    return viewerCookies;
+}
 
-    test('TC16: Request title cannot be empty', async ({ page }) => {
-        await login(page);
+test.beforeEach(async ({ context }) => {
+    await context.addCookies(adminCookies);
+});
 
-        await page.goto('/requests/create');
-        await page.selectOption('select[name="fiscal_year"]', '2568');
-        // Leave title empty
-        await page.click('button[type="submit"]');
+async function fillCreateForm(page: Page, title: string): Promise<void> {
+    await page.goto('/requests/create');
+    await page.locator('#req-title').fill(title);
+    await page.getByLabel('แถว 1 ชื่อรายการ').fill('ค่าวัสดุสำนักงาน');
+    await page.getByLabel('แถว 1 จำนวน').fill('2');
+    await page.getByLabel('แถว 1 ราคาหน่วย').fill('500');
+}
 
-        // Should show HTML5 validation error
-        const titleInput = page.locator('input[name="request_title"]');
-        const validationMessage = await titleInput.evaluate((el: HTMLInputElement) => el.validationMessage);
-        expect(validationMessage).toBeTruthy();
+/** Submits the filled form and returns the new request id. */
+async function submitRequest(page: Page): Promise<number> {
+    await page.getByRole('button', { name: 'ส่งอนุมัติ' }).click();
+    await page.waitForURL(/\/requests\/\d+$/);
+    return Number(new URL(page.url()).pathname.split('/').pop());
+}
+
+test.describe('Budget Requests Security', () => {
+    test('TC08: a viewer cannot open another user\'s pending request', async ({ page, browser }) => {
+        await fillCreateForm(page, `คำขอสำหรับผู้ดู ${Date.now()}`);
+        const viewer = requireViewerCookies();
+        const id = await submitRequest(page);
+
+        const viewerContext = await browser.newContext({
+            baseURL: BASE_URL,
+            storageState: { cookies: viewer, origins: [] },
+        });
+        const viewerPage = await viewerContext.newPage();
+        await viewerPage.goto(`/requests/${id}`);
+
+        await expect(viewerPage.getByText('ไม่พบคำของบประมาณ')).toBeVisible();
+        await expect(viewerPage.getByRole('button', { name: 'อนุมัติขั้นนี้' })).toHaveCount(0);
+        await expect(viewerPage.getByRole('button', { name: 'ปฏิเสธ', exact: true })).toHaveCount(0);
+        await viewerContext.close();
     });
 
-    test('TC17: Item total price calculated correctly', async ({ page }) => {
-        await login(page);
+    test('TC09: the API refuses a viewer\'s approve call and the request stays pending', async ({ page, browser }) => {
+        await fillCreateForm(page, `คำขอทดสอบสิทธิ์ ${Date.now()}`);
+        const viewer = requireViewerCookies();
+        const id = await submitRequest(page);
 
-        await page.goto('/requests/1');
+        const viewerContext = await browser.newContext({
+            baseURL: BASE_URL,
+            storageState: { cookies: viewer, origins: [] },
+        });
+        const viewerPage = await viewerContext.newPage();
+        const response = await viewerPage.request.post(`/api/v1/requests/${id}/approval/approve`, {
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            data: {},
+        });
+        expect(response.status()).toBe(403);
+        await viewerContext.close();
 
-        // Add item
-        await page.click('text=เพิ่มรายการ');
-        await page.fill('input[name="item_name"]', 'Calculator');
-        await page.fill('input[name="quantity"]', '10');
-        await page.fill('input[name="unit_price"]', '250');
-        await page.click('button[type="submit"]:has-text("บันทึก")');
+        const check = await page.request.get(`/api/v1/requests/${id}`);
+        expect((await check.json()).data.request_status).toBe('pending');
+    });
 
-        // Wait for page reload
-        await page.waitForLoadState('networkidle');
+    test('TC10: a script payload in the request title renders as text', async ({ page }) => {
+        const xssPayload = '<script>alert("XSS")</script>';
+        let dialogFired = false;
+        page.on('dialog', async (dialog) => {
+            dialogFired = true;
+            await dialog.dismiss();
+        });
 
-        // Check that total is displayed correctly (10 * 250 = 2,500)
-        await expect(page.locator('table tbody')).toContainText('2,500.00');
+        await fillCreateForm(page, xssPayload);
+        await page.getByRole('button', { name: 'บันทึกร่าง' }).click();
+        await page.waitForURL(/\/requests\/\d+$/);
+
+        await expect(page.getByRole('heading', { level: 2, name: xssPayload })).toBeVisible();
+        await expect(page.locator('h2 script')).toHaveCount(0);
+        expect(dialogFired).toBe(false);
+    });
+
+    test('TC11: a SQL payload in the requests search leaves the list working', async ({ page }) => {
+        await page.goto('/requests');
+        await page.locator('#req-filter-search').fill("'; DROP TABLE budget_requests; --");
+        await page.keyboard.press('Enter');
+
+        await expect(page.getByRole('heading', { name: 'คำของบประมาณ' })).toBeVisible();
+
+        // The table still answers queries afterwards.
+        await page.goto('/requests/create');
+        await expect(page.locator('#req-title')).toBeVisible();
+    });
+
+    test('TC12: a request without items cannot be saved', async ({ page }) => {
+        await page.goto('/requests/create');
+        await page.locator('#req-title').fill('คำขอไม่มีรายการ');
+
+        await expect(page.getByRole('button', { name: 'บันทึกร่าง' })).toBeDisabled();
+        await expect(page.getByRole('button', { name: 'ส่งอนุมัติ' })).toBeDisabled();
+    });
+
+    test('TC13: a negative quantity blocks the submit', async ({ page }) => {
+        await fillCreateForm(page, 'คำขอจำนวนติดลบ');
+        const quantity = page.getByLabel('แถว 1 จำนวน');
+        await quantity.fill('-5');
+        await expect(quantity).toHaveJSProperty('validity.rangeUnderflow', true);
+
+        await page.getByRole('button', { name: 'ส่งอนุมัติ' }).click();
+        await expect(page).toHaveURL(/\/requests\/create$/);
+    });
+
+    test('TC14: a submitted request cannot be edited', async ({ page }) => {
+        await fillCreateForm(page, `คำขอส่งแล้ว ${Date.now()}`);
+        const id = await submitRequest(page);
+
+        await page.goto(`/requests/${id}/edit`);
+
+        await expect(page).toHaveURL(new RegExp(`/requests/${id}$`));
+        await expect(page.getByRole('button', { name: 'บันทึก', exact: true })).toHaveCount(0);
+        await expect(page.getByRole('link', { name: 'แก้ไข' })).toHaveCount(0);
+    });
+
+    test('TC15: a cookie-authed mutation without the CSRF header is refused', async ({ page }) => {
+        await fillCreateForm(page, `คำขอ CSRF ${Date.now()}`);
+        const id = await submitRequest(page);
+
+        const response = await page.request.post(`/api/v1/requests/${id}/approval/approve`, { data: {} });
+
+        expect(response.status()).toBe(403);
+        expect((await response.json()).error).toBe('Missing CSRF header');
+        const check = await page.request.get(`/api/v1/requests/${id}`);
+        expect((await check.json()).data.request_status).toBe('pending');
+    });
+
+    test('TC16: a request without a title cannot be saved', async ({ page }) => {
+        await page.goto('/requests/create');
+        await page.getByLabel('แถว 1 ชื่อรายการ').fill('ค่าวัสดุสำนักงาน');
+
+        await expect(page.getByRole('button', { name: 'บันทึกร่าง' })).toBeDisabled();
+        await expect(page.getByRole('button', { name: 'ส่งอนุมัติ' })).toBeDisabled();
+    });
+
+    test('TC17: the item amount is quantity times unit price', async ({ page }) => {
+        await page.goto('/requests/create');
+        await page.getByLabel('แถว 1 ชื่อรายการ').fill('เครื่องคิดเลข');
+        await page.getByLabel('แถว 1 จำนวน').fill('10');
+        await page.getByLabel('แถว 1 ราคาหน่วย').fill('250');
+
+        await expect(page.locator('tbody tr').first()).toContainText('2,500.00');
+        await expect(page.getByText('2,500.00 บาท')).toBeVisible();
     });
 });

@@ -12,19 +12,19 @@ import Button from 'primevue/button'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import KpiActualEntryModal from '@/components/KpiActualEntryModal.vue'
-import { useSelectedFiscalYear, useFiscalYearOptions } from '@/queries/useFiscalYears'
+import { useSelectedFiscalYearReady, useFiscalYearOptions } from '@/queries/useFiscalYears'
 import { useKpiDashboard } from '@/queries/useKpi'
 import { useMyPermissions } from '@/queries/usePermissions'
 import { numberFormats } from '@/lib/format'
 import { formatThaiDate } from '@/lib/date'
 import type { KpiDashboardRow, KpiLevel, KpiStatus } from '@/types/kpi'
 
-const { selected: selectedYear } = useSelectedFiscalYear()
+const { selected: selectedYear, year: readyYear } = useSelectedFiscalYearReady()
 const yearOptions = useFiscalYearOptions()
 const kpiLevel = ref<KpiLevel>('agency_goal')
 const quarter = ref<number | null>(null)
 
-const dashboardQuery = useKpiDashboard(selectedYear, kpiLevel, quarter)
+const dashboardQuery = useKpiDashboard(readyYear, kpiLevel, quarter)
 const permissionsQuery = useMyPermissions()
 
 const quarterOptions = [

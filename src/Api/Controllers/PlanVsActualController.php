@@ -8,6 +8,7 @@ use App\Api\Middleware\AuthMiddleware;
 use App\Api\Responses\ApiResponse;
 use App\Dtos\PlanVsActualQueryDto;
 use App\Helpers\ExportProvenance;
+use App\Services\AccessScopeResolver;
 use App\Services\PlanVsActualService;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -17,19 +18,27 @@ use PhpOffice\PhpSpreadsheet\Style\Fill;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 /**
- * Read-only Plan-vs-Actual report API. Any authenticated user may read,
- * scoped to their RBAC org subtree by PlanVsActualService (admins / 'all'
- * grants see everything; a foreign ?org_id= is a 403).
+ * Read-only Plan-vs-Actual report API. Reads require report.view, the
+ * permission the SPA route already gates on, and are scoped to the caller's
+ * RBAC org subtree by PlanVsActualService (admins / 'all' grants see
+ * everything; a foreign ?org_id= is a 403).
  */
 final class PlanVsActualController
 {
+    private const VIEW_DENIED = 'ไม่มีสิทธิ์เข้าถึงรายงาน';
+
     public function __construct(
         private readonly PlanVsActualService $service = new PlanVsActualService(),
+        private readonly AccessScopeResolver $resolver = new AccessScopeResolver(),
     ) {}
 
     public function summary(bool $exit = true): void
     {
         $user = AuthMiddleware::require();
+        if (!$this->resolver->can($user, 'report.view')) {
+            ApiResponse::forbidden(self::VIEW_DENIED, $exit);
+            return;
+        }
 
         try {
             $dto = PlanVsActualQueryDto::fromQueryString();
@@ -54,6 +63,10 @@ final class PlanVsActualController
     public function hierarchy(bool $exit = true): void
     {
         $user = AuthMiddleware::require();
+        if (!$this->resolver->can($user, 'report.view')) {
+            ApiResponse::forbidden(self::VIEW_DENIED, $exit);
+            return;
+        }
 
         try {
             $dto = PlanVsActualQueryDto::fromQueryString();
@@ -84,6 +97,10 @@ final class PlanVsActualController
     public function export(bool $exit = true): void
     {
         $user = AuthMiddleware::require();
+        if (!$this->resolver->can($user, 'report.view')) {
+            ApiResponse::forbidden(self::VIEW_DENIED, $exit);
+            return;
+        }
 
         try {
             $dto = PlanVsActualQueryDto::fromQueryString();

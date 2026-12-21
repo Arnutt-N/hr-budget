@@ -14,10 +14,11 @@ use App\Services\CommitmentService;
 /**
  * Multi-year commitment API (migration 109).
  *
- * Reads are open to any authenticated user and org-scoped by
- * CommitmentService (a foreign ?org_id= is a 403). Writes carry the literal
- * resolver guard on budget.edit that ControllerRbacCoverageTest detects, and
- * the service re-checks the row's organization scope (BOLA).
+ * Reads require report.view, the permission the SPA route already gates on,
+ * and are org-scoped by CommitmentService (a foreign ?org_id= is a 403).
+ * Writes carry the literal resolver guard on budget.edit that
+ * ControllerRbacCoverageTest detects, and the service re-checks the row's
+ * organization scope (BOLA).
  *
  * Actions take `bool $exit = true` so unit tests can assert without exiting.
  */
@@ -25,6 +26,7 @@ final class CommitmentController
 {
     private const WRITE_DENIED = 'ไม่มีสิทธิ์จัดการรายการผูกพันข้ามปี';
     private const READ_DENIED = 'ไม่มีสิทธิ์เข้าถึงข้อมูลหน่วยงานนี้';
+    private const VIEW_DENIED = 'ไม่มีสิทธิ์เข้าถึงรายงาน';
 
     public function __construct(
         private readonly CommitmentService $service = new CommitmentService(),
@@ -34,6 +36,10 @@ final class CommitmentController
     public function list(bool $exit = true): void
     {
         $user = AuthMiddleware::require();
+        if (!$this->resolver->can($user, 'report.view')) {
+            ApiResponse::forbidden(self::VIEW_DENIED, $exit);
+            return;
+        }
 
         try {
             $dto = FiscalOrgQueryDto::fromQueryString();
@@ -70,6 +76,10 @@ final class CommitmentController
     public function show(string $id, bool $exit = true): void
     {
         $user = AuthMiddleware::require();
+        if (!$this->resolver->can($user, 'report.view')) {
+            ApiResponse::forbidden(self::VIEW_DENIED, $exit);
+            return;
+        }
 
         try {
             $commitment = $this->service->show($user, (int) $id);
@@ -160,6 +170,10 @@ final class CommitmentController
     public function summary(bool $exit = true): void
     {
         $user = AuthMiddleware::require();
+        if (!$this->resolver->can($user, 'report.view')) {
+            ApiResponse::forbidden(self::VIEW_DENIED, $exit);
+            return;
+        }
 
         try {
             $dto = FiscalOrgQueryDto::fromQueryString();

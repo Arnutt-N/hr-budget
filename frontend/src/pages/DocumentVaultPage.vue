@@ -16,7 +16,7 @@ import { useDeleteAction } from '@/composables/useDeleteAction'
 import { useNotify } from '@/composables/useNotify'
 import Tag from 'primevue/tag'
 import { vaultFileDownloadUrl } from '@/api/vault'
-import { useSelectedFiscalYear } from '@/queries/useFiscalYears'
+import { useSelectedFiscalYearReady } from '@/queries/useFiscalYears'
 import {
   useVaultYears,
   useVaultCapabilities,
@@ -39,7 +39,7 @@ const canRead = computed(() => !capabilitiesError.value && capabilities.value?.r
 const canMutate = computed(() => canRead.value && capabilities.value?.write === true)
 
 // Default to the DB's current fiscal year (is_current), not the local clock.
-const { current: currentFiscalYear, selected: year } = useSelectedFiscalYear()
+const { current: currentFiscalYear, selected: year, ready: fiscalYearReady, year: readyYear } = useSelectedFiscalYearReady()
 const currentFolderId = ref<number | null>(null)
 
 const { data: years, isError: yearsError, error: yearsErr, refetch: refetchYears } = useVaultYears(canRead)
@@ -54,7 +54,7 @@ const {
   isLoading: foldersLoading,
   isError: foldersError,
   error: foldersErr,
-} = useVaultFolders(year, currentFolderId, canRead)
+} = useVaultFolders(readyYear, currentFolderId, canRead)
 
 const {
   data: files,
@@ -167,7 +167,7 @@ function confirmDeleteFile(file: VaultFile): void {
   <div>
     <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
       <h1 class="text-2xl font-bold text-white">คลังเอกสาร</h1>
-      <div v-if="canRead" class="flex items-center gap-2">
+      <div v-if="canRead && fiscalYearReady" class="flex items-center gap-2">
         <Select
           v-model="year"
           :options="yearOptions"
@@ -206,7 +206,7 @@ function confirmDeleteFile(file: VaultFile): void {
     </div>
 
     <!-- Breadcrumb -->
-    <nav v-if="canRead" class="mb-4 flex flex-wrap items-center gap-1 text-sm" aria-label="breadcrumb">
+    <nav v-if="canRead && fiscalYearReady" class="mb-4 flex flex-wrap items-center gap-1 text-sm" aria-label="breadcrumb">
       <span v-if="breadcrumb.length === 0" aria-current="page" class="font-medium text-dark-text">
         คลังเอกสาร (ปีงบ {{ year }})
       </span>
@@ -238,6 +238,7 @@ function confirmDeleteFile(file: VaultFile): void {
     <p v-else-if="capabilitiesLoading" role="status" class="text-dark-muted">กำลังโหลดสิทธิ์คลังเอกสาร…</p>
     <p v-else-if="!canRead" role="status" class="text-dark-muted">คุณไม่มีสิทธิ์อ่านคลังเอกสาร</p>
     <QueryErrorState v-else-if="foldersError" :error="foldersErr" />
+    <p v-else-if="!fiscalYearReady" role="status" class="text-dark-muted">กำลังโหลดข้อมูลปีงบประมาณ…</p>
 
     <template v-else>
       <!-- Folders grid -->

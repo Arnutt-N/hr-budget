@@ -275,7 +275,12 @@ remote `main`.
 - **E2E credentials.** `tests/e2e/api/auth-flow.spec.ts` reads `E2E_USER_EMAIL` /
   `E2E_USER_PASSWORD` (defaults `test@hr.local` / `pass1234`, the user must exist in the
   target DB). The UI cookie-auth spec (`auth-login-logout.spec.ts`) hardcodes
-  `admin@moj.go.th` / `admin123`. There is no seeding step, specs assume these users.
+  `admin@moj.go.th` / `admin123`. There is no seeding step for the other specs, they assume these users.
+  `scripts/seed_e2e_fixture.php` seeds a throwaway `_test` schema with the `E2E_USER_*`
+  account, an unread admin notification and dashboard chart data. It reads `DB_*` and
+  `E2E_USER_*` from the environment and refuses any database not ending in `_test`.
+  `tests/e2e/budget-requests-security.spec.ts` reads `E2E_ADMIN_EMAIL` /
+  `E2E_ADMIN_PASSWORD` and `E2E_VIEWER_EMAIL` / `E2E_VIEWER_PASSWORD`.
 - **Backend in CI:** `php -S 127.0.0.1:18080 -t public/ public/index.php`. Frontend:
   `npx vite preview --port 5174` after `npm run build`. `BASE_URL` + `API_URL` env switch the
   Playwright target.

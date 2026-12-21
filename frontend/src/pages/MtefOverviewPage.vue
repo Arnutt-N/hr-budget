@@ -15,7 +15,7 @@ import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import GroupedBarChart from '@/components/GroupedBarChart.vue'
 import { numberFormats } from '@/lib/format'
-import { useSelectedFiscalYear, useFiscalYearOptions } from '@/queries/useFiscalYears'
+import { useSelectedFiscalYearReady, useFiscalYearOptions } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
 import {
   useMtefByAgency,
@@ -29,7 +29,7 @@ import type {
   StrategicNodeType,
 } from '@/types/budget-document'
 
-const { selected: selectedYear } = useSelectedFiscalYear()
+const { selected: selectedYear, year: readyYear } = useSelectedFiscalYearReady()
 const yearOptions = useFiscalYearOptions()
 const selectedOrg = ref<number | null>(null)
 const { data: organizations } = useOrganizationList()
@@ -44,17 +44,17 @@ const orgOptions = computed(() => [
   ...(organizations.value ?? []).map((o) => ({ label: o.name_th, value: o.id })),
 ])
 
-const summaryQuery = useMtefSummary(selectedYear, selectedOrg)
+const summaryQuery = useMtefSummary(readyYear, selectedOrg)
 // Backend by-agency has no org_id param, so honor the picker client-side.
-const byAgencyQuery = useMtefByAgency(selectedYear, overviewActive)
+const byAgencyQuery = useMtefByAgency(readyYear, overviewActive)
 const agencyKeyRows = computed(() =>
   (byAgencyQuery.data.value?.rows ?? []).map((row) => ({
     ...row,
     agencyKey: `${row.organization_id}-${row.target_fiscal_year}`,
   })),
 )
-const fundsQuery = useNonBudgetaryFunds(selectedYear, selectedOrg, fundsActive)
-const strategicQuery = useStrategicLinks(selectedYear, selectedOrg, strategicActive)
+const fundsQuery = useNonBudgetaryFunds(readyYear, selectedOrg, fundsActive)
+const strategicQuery = useStrategicLinks(readyYear, selectedOrg, strategicActive)
 
 const { bahtPlain: num } = numberFormats
 

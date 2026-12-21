@@ -21,7 +21,7 @@ const { selected: selectedYear, year: readyYear } = useSelectedFiscalYearReady()
 const selectedOrg = ref<number | null>(null)
 const summaryQuery = useDashboardSummary(readyYear, undefined, selectedOrg)
 const chartQuery = useMonthlyChart(readyYear, undefined, selectedOrg)
-const { data: permissions } = useMyPermissions()
+const { data: permissions, isError: permissionsError } = useMyPermissions()
 const canPickOrg = computed(
   () =>
     permissions.value?.is_super_admin === true || permissions.value?.has_all_orgs === true,
@@ -32,8 +32,14 @@ const orgOptions = computed(() => [
   ...(organizations.value ?? []).map((o) => ({ label: o.name_th, value: o.id })),
 ])
 
-const natureQuery = useExpenditureNature(selectedYear, selectedOrg)
-const vsQuery = useQuarterlyVsActual(selectedYear, selectedOrg)
+const canViewReports = computed(
+  () =>
+    permissions.value?.is_super_admin === true ||
+    (permissions.value?.permissions.includes('report.view') ?? false),
+)
+const permissionsLoaded = computed(() => permissions.value !== undefined)
+const natureQuery = useExpenditureNature(readyYear, selectedOrg)
+const vsQuery = useQuarterlyVsActual(readyYear, selectedOrg, canViewReports)
 
 const pageSubtitle = computed(() =>
   summaryQuery.data.value
@@ -249,6 +255,12 @@ const chartCaption = computed(() =>
       <p v-if="(chartQuery.data.value?.unclassified_count ?? 0) > 0 && (chartQuery.data.value?.unclassified_amount ?? 0) > 0" class="mt-4 text-sm text-amber-300" role="status">
         มี {{ chartQuery.data.value!.unclassified_count }} รายการที่ไม่ระบุเดือนหรือระบุเดือนไม่ถูกต้อง
         รวม {{ baht.format(chartQuery.data.value!.unclassified_amount) }} จึงไม่แสดงในกราฟ
+      </p>
+      <p v-if="permissionsError && !permissionsLoaded" class="mt-4 text-sm text-dark-muted" role="note">
+        ไม่สามารถตรวจสอบสิทธิ์การเข้าถึงรายงานได้ จึงไม่แสดงเส้นแผนรายไตรมาส
+      </p>
+      <p v-else-if="permissionsLoaded && !canViewReports" class="mt-4 text-sm text-dark-muted" role="note">
+        เส้นแผนรายไตรมาสไม่แสดงเพราะบัญชีนี้ไม่มีสิทธิ์ report.view
       </p>
     </section>
   </div>

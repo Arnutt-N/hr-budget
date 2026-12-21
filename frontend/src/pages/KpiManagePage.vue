@@ -24,7 +24,7 @@ import RowActions from '@/components/RowActions.vue'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
 import { useMyPermissions } from '@/queries/usePermissions'
 import { useOrganizationList } from '@/queries/useOrganizations'
-import { useSelectedFiscalYear, useFiscalYearOptions } from '@/queries/useFiscalYears'
+import { useSelectedFiscalYearReady, useFiscalYearOptions } from '@/queries/useFiscalYears'
 import {
   useCreateKpiDefinition,
   useCreateKpiTarget,
@@ -46,7 +46,7 @@ import type {
   KpiTarget,
 } from '@/types/kpi'
 
-const { selected: selectedYear } = useSelectedFiscalYear()
+const { selected: selectedYear, year: readyYear } = useSelectedFiscalYearReady()
 const yearOptions = useFiscalYearOptions()
 const { data: permissions } = useMyPermissions()
 const canManage = computed(
@@ -139,7 +139,7 @@ const ownershipOptions: { label: string; value: KpiOwnershipRole }[] = [
 
 const definitionLevel = ref<KpiLevel | null>(null)
 const { data: definitions, isLoading: defLoading, error: defErrorValue, refetch: refetchDefs } =
-  useKpiDefinitions(selectedYear, definitionLevel)
+  useKpiDefinitions(readyYear, definitionLevel)
 const createDefinition = useCreateKpiDefinition()
 const updateDefinition = useUpdateKpiDefinition()
 const deleteDefinition = useDeleteKpiDefinition()
@@ -248,7 +248,7 @@ function removeDefinition(definition: KpiDefinition): void {
 }
 
 const targetFilters = computed<KpiTargetFilters>(() => ({
-  fiscalYear: selectedYear.value,
+  fiscalYear: readyYear.value,
 }))
 const { data: targets, isLoading: targetLoading, error: targetErrorValue, refetch: refetchTargets } =
   useKpiTargets(targetFilters)

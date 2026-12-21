@@ -7,13 +7,13 @@ import { requireData } from '@/composables/useApi'
 const QUERY_KEY = ['plan-vs-actual'] as const
 
 function params(
-  fiscalYear: Ref<number>,
+  fiscalYear: Ref<number | undefined>,
   orgId: Ref<number | null>,
   asOfDate: Ref<string | null>,
   planId?: Ref<number | null>,
 ): PlanVsActualQueryParams {
   return {
-    fiscal_year: fiscalYear.value,
+    fiscal_year: fiscalYear.value as number,
     org_id: orgId.value,
     plan_id: planId?.value ?? null,
     as_of_date: asOfDate.value,
@@ -21,7 +21,7 @@ function params(
 }
 
 export function usePlanVsActualSummary(
-  fiscalYear: Ref<number>,
+  fiscalYear: Ref<number | undefined>,
   orgId: Ref<number | null>,
   asOfDate: Ref<string | null>,
 ) {
@@ -31,12 +31,12 @@ export function usePlanVsActualSummary(
       const res = await fetchPlanVsActualSummary(params(fiscalYear, orgId, asOfDate))
       return requireData(res, 'โหลดรายงานแผนเทียบผลเบิกจ่ายไม่สำเร็จ')
     },
-    enabled: computed(() => fiscalYear.value > 0),
+    enabled: computed(() => (fiscalYear.value ?? 0) > 0),
   })
 }
 
 export function usePlanVsActualHierarchy(
-  fiscalYear: Ref<number>,
+  fiscalYear: Ref<number | undefined>,
   orgId: Ref<number | null>,
   asOfDate: Ref<string | null>,
   planId?: Ref<number | null>,
@@ -54,6 +54,6 @@ export function usePlanVsActualHierarchy(
       const res = await fetchPlanVsActualHierarchy(params(fiscalYear, orgId, asOfDate, planId))
       return requireData(res, 'โหลดโครงสร้างแผนเทียบผลเบิกจ่ายไม่สำเร็จ')
     },
-    enabled: computed(() => fiscalYear.value > 0),
+    enabled: computed(() => (fiscalYear.value ?? 0) > 0),
   })
 }
