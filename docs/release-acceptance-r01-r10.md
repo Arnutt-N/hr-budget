@@ -188,7 +188,8 @@ Counts and exit codes only. This table records local runs for PR 09 and PR 08. I
 | Browser open of the Laragon build | Apache on port 80 | `Not run`. Apache currently serves the tracked production build from `public/app`. The asset URL in that `index.html` returns 404 | Not run |
 | PR 08 role sweep | Separate Vite and PHP stack at `2d264e6` | 398 checks: 379 pass, 13 fail, 2 skip, 4 note. Inventory: 16 `requiresAdmin` pages, 32 sidebar links. Failures tracked in #218 to #220 and #222 | Fail |
 
-The role sweep and the Playwright run above did not use Apache. The matrix walk record in section 2 states `Not run` because the walk has not run on the test database.
+The role sweep and Playwright run above did not use Apache. Section 2 records
+later local Apache checks and the status of the manual walk.
 
 ### Laragon Apache lane at `e14f0c4e397954b6ead695b2c910da8311693bc5` (2026-12-21)
 
@@ -207,11 +208,9 @@ The Laragon build uses the `/hr_budget/public/app/` router base; `/hr_budget/pub
 
 ### Manual acceptance rows at `e14f0c4e397954b6ead695b2c910da8311693bc5` (2026-12-21)
 
-These measured rows are ready for reviewer checking; the three-party sign-off
-waits for the rows marked "Still pending" below to run. Statuses are limited
-to the evidence actually run on this candidate. Evidence paths under `.audit/`
-are local-only and git-ignored; each command can be rerun. The deploy artifact
-`--git` check has no saved log, only the exit code recorded here.
+The rows below record measured results for reviewer checking. Evidence paths
+under `.audit/` are local-only and git-ignored. The deploy artifact `--git`
+check has no saved log, only the exit code recorded here.
 
 | Requirement | Lane | Code SHA | Database or surface | Expected result | Actual result | Status | Evidence | Reviewer |
 |-------------|------|----------|---------------------|-----------------|---------------|--------|----------|----------|
@@ -219,9 +218,19 @@ are local-only and git-ignored; each command can be rerun. The deploy artifact
 | R10 | Live browser, Laragon Apache | `e14f0c4e397954b6ead695b2c910da8311693bc5` | Laragon Apache 2.4.66 with PHP 8.3.36 on port 80; Laragon build at `/hr_budget/public/app/` | Shell, all asset URLs, API status and login page render with HTTP 200; only the expected logged-out 401 `/api/v1/auth/me` | 125-file build, 5 Laragon-base refs, 0 production-base refs; shell, 4 asset URLs and favicon, API status and deep link 200; Chromium login h1 "ระบบงบประมาณบุคลากร" at `/hr_budget/public/app/` | Pass | `.audit/pr09/apache-lane-20261221.out.txt` | Pending three-party sign-off |
 | R10 | Deploy artifact | `e14f0c4e397954b6ead695b2c910da8311693bc5` | Tracked `public/app`, production bases | `check-deploy-artifact.mjs --git` exits 0 | Exit 0; Laragon worktree `--local` also exit 0 (125 files) | Pass | `public/app/index.html` at `e14f0c4` (exit-code only, no saved log) | Pending three-party sign-off |
 
-Still pending manual rows: matrix walk on the test database through Apache;
-rollback drill; Plesk post-deploy smoke rows 1 to 20; and the three-party
-sign-off. The automated role sweep is not a substitute for the matrix walk.
+### Local follow-up at `1a78392599daba3e86866695ff484feccb491394` (2026-12-22)
+
+PHPUnit Integration on Laragon `hr_budget_test` (port 3306) passed 24 tests
+and 44 assertions. Both Laragon ledgers matched all 105 manifest filenames
+through migration 119, with no missing, extra, or duplicate entries. The
+`--git` deploy artifact check passed at this revision. The local role checks
+and restore rehearsal are recorded in sections 2 and 3.
+
+The manual role walk with authorized accounts on `hr_budget_test` was deferred
+for this round. Three-party sign-off is pending. Plesk post-deploy smoke rows
+1 to 20 remain `Not run`. Issue #214 tracks these items.
+
+Local evidence summary: `.audit/pr09/r10-resume-1a78392.md`.
 
 ## 2. Role access matrix
 
@@ -282,7 +291,32 @@ Notes on the matrix.
   `+`, `-`, `@`, tab, or carriage return must not execute as a formula
   when the workbook opens.
 
-Matrix walk record. One row per role per surface.
+### Local role checks (2026-12-22)
+
+Chromium ran one role at a time at `1a78392599daba3e86866695ff484feccb491394`
+through loopback Apache on port 18082, using the disposable MySQL schema
+`hr_budget_r10_1a78392_test` on port 3307. The test used fixture accounts,
+fiscal year 2569, and the `OPS-STRAT` scope where applicable.
+
+| Role or scope | Observed result |
+|---------------|-----------------|
+| All six fixture roles | Signed in successfully |
+| Requester | Created and submitted two requests in scope |
+| Division approver | Advanced one request to the department level and rejected the other |
+| Reporter viewer | Opened Plan vs Actual, read the scoped summary, and received an Excel workbook |
+| Finance | Saved and read back the fixture disbursement amounts |
+| Executive | Opened Dashboard and read the scoped summary for 2569 |
+| Document admin | Uploaded a fixture file and downloaded matching bytes |
+| Foreign organization | Explicit Dashboard request for `OPS-PROV` returned HTTP 403 for all six roles |
+| Vault download without access | Download returned HTTP 403 for the five roles without Vault access |
+
+Result: 25 passed, 0 failed, 0 skipped. The run used the browser and its
+authenticated API session. Evidence: `.audit/pr09/apache-r10-1a78392/matrix-run4.log`.
+
+### Manual matrix walk
+
+The record below is pending on `hr_budget_test` through Apache with authorized
+accounts. Record one row per role per surface.
 
 | Role account | Surface | Expected | Actual | Status | Evidence |
 |--------------|---------|----------|--------|--------|----------|
@@ -410,13 +444,17 @@ Plesk deploy of a release train. Record the drill.
 
 | Field | Entry |
 |-------|-------|
-| Date and operator | Not run: awaiting operator and sign-off |
-| Code SHA rolled back from and to | Not run: candidate is `e14f0c4e397954b6ead695b2c910da8311693bc5` |
-| Database backup name and restore duration | Backup `.audit/backups/hr_budget-pre-114-119-20261221.sql` exists; restore drill and duration Not run |
-| Vault backup name and restore duration | Not run |
-| Ledger check result | Before drill: `hr_budget` and `hr_budget_test` ledgers 105 rows through `119_fill_division_short_names.sql` (2026-12-21); rollback drill Not run |
-| Smoke result after rollback | Not run: `r10-09.png` not captured |
-| Open issues | #214 |
+| Date and operator | 2026-12-22. Local scripted rehearsal. Reviewer pending. |
+| Code SHA rolled back from and to | Detached worktree switched from `1a78392599daba3e86866695ff484feccb491394` to `e14f0c4e397954b6ead695b2c910da8311693bc5`. The revisions differ only in documentation. Rollback between different application versions remains untested. |
+| Database backup name and restore duration | Restored the fixture backup `schema.sql` from `hr_budget_r10_1a78392_test` into new schema `hr_budget_r10_restore_bdd01767_test` on MySQL port 3307. Schema creation and import took 19.35 seconds. |
+| Vault backup name and restore duration | Restored one fixture file from `vault-backup` in 0.112 seconds. File content and the database reference matched the source. |
+| Ledger check result | All 105 migration filenames and checksums, 71 table checksums, and names of 6 views and triggers matched the source. |
+| Smoke result after rollback | Local Apache port 18082. Both fixture roles signed in. Executive read the fiscal year 2569 Dashboard and received HTTP 403 for Vault download. Document admin downloaded the restored file and its content matched. |
+| Open issues | #214 remains open for reviewer checks, sign-off, and Plesk post-deploy smoke. |
+
+Evidence under `.audit/pr09/apache-r10-1a78392/`: `restore-drill-rerun.log`,
+`restore-smoke.log`, and pre-login screenshot `r10-09.png`. Restore times
+apply to this local fixture. Keep the database backup and Vault copy local.
 
 ## 4. Post-deploy smoke on Plesk
 
