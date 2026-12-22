@@ -445,7 +445,7 @@ Plesk deploy of a release train. Record the drill.
 | Field | Entry |
 |-------|-------|
 | Date and operator | 2026-12-22. Local scripted rehearsal. Reviewer pending. |
-| Code SHA rolled back from and to | Detached worktree switched from `1a78392599daba3e86866695ff484feccb491394` to `e14f0c4e397954b6ead695b2c910da8311693bc5`. The revisions differ only in documentation. Rollback between different application versions remains untested. |
+| Code SHA rolled back from and to | First switched from `1a78392599daba3e86866695ff484feccb491394` to `e14f0c4e397954b6ead695b2c910da8311693bc5` (documentation only). Then rolled back between different application versions: `1a78392599daba3e86866695ff484feccb491394` → `eb193b6c10cc242aca739836af99bed5f88f400d` in the detached worktree with a Laragon-base build of each revision, then rolled forward to `1a78392` and rebuilt. Backend sources, config, routes and migrations were identical between the two application revisions; the visible app difference was DashboardPage.vue's permissions-error note. |
 | Database backup name and restore duration | Restored the fixture backup `schema.sql` from `hr_budget_r10_1a78392_test` into new schema `hr_budget_r10_restore_bdd01767_test` on MySQL port 3307. Schema creation and import took 19.35 seconds. |
 | Vault backup name and restore duration | Restored one fixture file from `vault-backup` in 0.112 seconds. File content and the database reference matched the source. |
 | Ledger check result | All 105 migration filenames and checksums, 71 table checksums, and names of 6 views and triggers matched the source. |
@@ -455,6 +455,24 @@ Plesk deploy of a release train. Record the drill.
 Evidence under `.audit/pr09/apache-r10-1a78392/`: `restore-drill-rerun.log`,
 `restore-smoke.log`, and pre-login screenshot `r10-09.png`. Restore times
 apply to this local fixture. Keep the database backup and Vault copy local.
+
+Cross-version rollback rehearsal (2026-12-22, same fixture stack):
+
+- Rollback build: `npm run build` of `eb193b6c10cc242aca739836af99bed5f88f400d`
+  in the detached worktree passed `check-deploy-artifact.mjs --local`; entry
+  `index-D_hB8_UB.js` was served by Apache on port 18082 and returned HTTP 200.
+- After rollback, Chromium signed in as the fixture executive and the fixture
+  Vault role; Dashboard showed its heading and the scoped summary request for
+  the fiscal year 2569 returned HTTP 200, and the Vault role's download of the
+  fixture file returned HTTP 200 with the fixture bytes. One executor login
+  attempt timed out once and passed on retry after the API login rate window.
+- Rolled forward: switched the worktree to `1a78392`, rebuilt with
+  `VITE_BASE=/hr_budget/public/app/` and `VITE_API_BASE_URL=/hr_budget/public`,
+  passed `check-deploy-artifact.mjs --local`; entry `index-BZlcwtUp.js` served
+  by Apache.
+- After rollforward, the same browser smoke passed both roles. Evidence:
+  `rollback-eb193b6-build.log`, `rollback-smoke-rerun.log`,
+  `rollforward-1a78392-build.log`, `rollforward-smoke-rerun.log`.
 
 ## 4. Post-deploy smoke on Plesk
 
