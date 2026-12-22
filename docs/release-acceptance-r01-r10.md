@@ -464,7 +464,7 @@ Cross-version rollback rehearsal (2026-12-22, same fixture stack):
 - After rollback, Chromium signed in as the fixture executive and the fixture
   Vault role; Dashboard showed its heading and the scoped summary request for
   the fiscal year 2569 returned HTTP 200, and the Vault role's download of the
-  fixture file returned HTTP 200 with the fixture bytes. One executor login
+  fixture file returned HTTP 200 with the fixture bytes. One executive login
   attempt timed out once and passed on retry after the API login rate window.
 - Rolled forward: switched the worktree to `1a78392`, rebuilt with
   `VITE_BASE=/hr_budget/public/app/` and `VITE_API_BASE_URL=/hr_budget/public`,
