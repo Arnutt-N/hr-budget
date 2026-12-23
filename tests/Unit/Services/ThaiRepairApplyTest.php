@@ -128,6 +128,66 @@ final class ThaiRepairApplyTest extends TestCase
         $this->assertSame(["a\r\nb\tc", 'd\\n'], $values);
     }
 
+    public function testRepairWithoutAUsableCleanValueIsRefused(): void
+    {
+        $good = $this->repair('2', '????????', 'คง');
+        $noClean = $this->repair('1', '??????', 'x');
+        unset($noClean['clean']);
+        $bad = [
+            $noClean,
+            ['clean' => null] + $this->repair('1', '??????', 'x'),
+            $this->repair('1', '??????', ''),
+            $this->repair('1', '??????', '????'),
+        ];
+        foreach ($bad as $decision) {
+            $this->assertRefused([$good, $decision]);
+        }
+    }
+
+    public function testTheSameCellTwiceIsRefused(): void
+    {
+        $this->assertRefused([$this->repair('1', '??????', 'กข'), $this->repair('1', '??????', 'คง')]);
+    }
+
+    public function testMalformedJournalIsRefused(): void
+    {
+        $this->expectException(RuntimeException::class);
+        rollbackThaiRepair($this->pdo, [['table' => 'organizations', 'id' => '1', 'column' => 'name_th']], true);
+    }
+
+    public function testCommandLineAcceptsOnlyExactOptions(): void
+    {
+        $this->assertSame(['execute' => true, 'plan' => 'p.json'], parseThaiRepairArgs(['--execute', '--plan=p.json']));
+        foreach (['--execute=no', '--exceute', 'plan.json', '--plan='] as $argument) {
+            try {
+                parseThaiRepairArgs([$argument]);
+                $this->fail("accepted {$argument}");
+            } catch (RuntimeException $e) {
+                $this->assertStringContainsString($argument, $e->getMessage());
+            }
+        }
+    }
+
+    public function testWhitespaceInsideDumpStringsSurvives(): void
+    {
+        $this->assertSame(["abc\r\n", 'x ', '5'], parseSqlTupleValues("('abc\\r\\n', 'x ' , 5 )"));
+        $this->assertSame([' x', 'y '], parseSqlTupleValues("(' x', 'y ')"));
+        $this->assertSame(' y ', sqlTokenValue(parseSqlTupleValues("(1, ' y ')")[1]));
+    }
+
+    /** @param list<array<string,mixed>> $decisions */
+    private function assertRefused(array $decisions): void
+    {
+        try {
+            applyThaiRepair($this->pdo, $decisions, true, static function (): void {
+            });
+            $this->fail('expected the plan to be refused');
+        } catch (RuntimeException) {
+            $this->assertSame('??????', $this->storedName(1));
+            $this->assertSame('????????', $this->storedName(2));
+        }
+    }
+
     /** @return array<string,string> */
     private function repair(string $id, string $corrupt, string $clean): array
     {

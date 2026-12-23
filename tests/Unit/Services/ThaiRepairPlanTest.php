@@ -157,6 +157,13 @@ final class ThaiRepairPlanTest extends TestCase
         $this->assertSame("it's fine", $rows['organizations']['2']['name_th']);
     }
 
+    public function testSqlParsingKeepsSpacesInsideQuotedStrings(): void
+    {
+        $sql = "INSERT INTO `organizations` VALUES (1,'MOJ',' ชื่อ ',100.00);";
+        $rows = parseSeedInserts($sql, self::SCHEMA);
+        $this->assertSame(' ชื่อ ', $rows['organizations']['1']['name_th']);
+    }
+
     public function testSqlParsingHandlesColumnListedInsert(): void
     {
         // `folders` style: mysqldump column list order wins (finding 4).

@@ -19,12 +19,16 @@ require_once __DIR__ . '/../vendor/autoload.php';
 Dotenv\Dotenv::createImmutable(dirname(__DIR__))->safeLoad();
 require_once __DIR__ . '/lib/thai_repair_apply_lib.php';
 
-$options = getopt('', ['plan:', 'rollback:', 'database:', 'journal:', 'execute']);
-$execute = isset($options['execute']);
 $fail = static function (string $message): never {
     fwrite(STDERR, "Error: {$message}\n");
     exit(1);
 };
+try {
+    $options = parseThaiRepairArgs(array_slice($argv, 1));
+} catch (RuntimeException $e) {
+    $fail($e->getMessage());
+}
+$execute = isset($options['execute']);
 
 if (isset($options['plan']) === isset($options['rollback'])) {
     $fail('give exactly one of --plan=FILE or --rollback=JOURNAL.');

@@ -105,6 +105,7 @@ function parseSqlTupleValues(string $tuple): array
     $body = substr($tuple, 1, -1);
     $values = [];
     $inString = false;
+    $quoted = false;
     $current = '';
     $length = strlen($body);
     for ($i = 0; $i < $length; $i++) {
@@ -128,21 +129,25 @@ function parseSqlTupleValues(string $tuple): array
         }
         if ($ch === "'") {
             $inString = true;
+            $quoted = true;
+            $current = ltrim($current);
         } elseif ($ch === ',') {
-            $values[] = trim($current);
+            $values[] = $quoted ? $current : trim($current);
             $current = '';
-        } else {
+            $quoted = false;
+        } elseif (!$quoted || !ctype_space($ch)) {
             $current .= $ch;
         }
     }
-    $values[] = trim($current);
+    $values[] = $quoted ? $current : trim($current);
     return $values;
 }
 
 /** Raw token comparison key: strings lose quotes, numbers stay textual. */
 function sqlTokenValue(string $token): string
 {
-    $token = trim($token);
+    // parseSqlTupleValues already unquotes. Trimming here would drop spaces
+    // that belong to the stored text.
     if (strlen($token) >= 2 && $token[0] === "'" && $token[strlen($token) - 1] === "'") {
         $inner = substr($token, 1, -1);
         return str_replace(['\\\'', "''"], ["'", "'"], $inner);

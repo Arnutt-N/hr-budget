@@ -27,15 +27,13 @@ function applyThaiRepair(PDO $pdo, array $decisions, bool $execute, ?callable $w
         if (($decision['action'] ?? null) !== 'repair') {
             continue;
         }
-        $entries[] = [
-            'table' => (string) $decision['table'],
-            'id' => (string) $decision['id'],
-            'column' => (string) $decision['column'],
-            'before' => (string) $decision['corrupt'],
-            'after' => (string) $decision['clean'],
-        ];
+        $entry = thaiRepairEntry($decision, 'corrupt', 'clean');
+        if ($entry['after'] === '' || thaiTextIsCorrupted($entry['after'])) {
+            throw new RuntimeException('No usable clean value: ' . thaiRepairCellName($entry));
+        }
+        $entries[] = $entry;
     }
-    thaiRepairAssertTextColumns($pdo, $entries);
+    thaiRepairAssertEntries($pdo, $entries);
 
     return thaiRepairInTransaction($pdo, static function () use ($pdo, $entries, $execute, $writeJournal): array {
         $changed = [];
@@ -69,7 +67,8 @@ function applyThaiRepair(PDO $pdo, array $decisions, bool $execute, ?callable $w
  */
 function rollbackThaiRepair(PDO $pdo, array $journal, bool $execute): array
 {
-    thaiRepairAssertTextColumns($pdo, $journal);
+    $journal = array_map(static fn (mixed $entry): array => thaiRepairEntry($entry, 'before', 'after'), $journal);
+    thaiRepairAssertEntries($pdo, $journal);
 
     return thaiRepairInTransaction($pdo, static function () use ($pdo, $journal, $execute): array {
         $written = 0;
@@ -89,15 +88,63 @@ function rollbackThaiRepair(PDO $pdo, array $journal, bool $execute): array
     });
 }
 
+/**
+ * Read one plan decision or journal line. A missing or non-string field stops
+ * the run: a cast would turn it into an empty string and blank the cell.
+ *
+ * @return array{table:string,id:string,column:string,before:string,after:string}
+ */
+function thaiRepairEntry(mixed $row, string $beforeKey, string $afterKey): array
+{
+    $entry = [];
+    foreach (['table' => 'table', 'id' => 'id', 'column' => 'column', 'before' => $beforeKey, 'after' => $afterKey] as $name => $key) {
+        $value = is_array($row) ? ($row[$key] ?? null) : null;
+        if (!is_string($value)) {
+            throw new RuntimeException("Entry has no text value for '{$key}'.");
+        }
+        $entry[$name] = $value;
+    }
+
+    return $entry;
+}
+
 /** Identifiers come from a file, so only known text columns reach the SQL. */
-function thaiRepairAssertTextColumns(PDO $pdo, array $entries): void
+function thaiRepairAssertEntries(PDO $pdo, array $entries): void
 {
     $known = discoverThaiTextColumns($pdo, listDatabaseTables($pdo));
+    $seen = [];
     foreach ($entries as $entry) {
         if (!in_array($entry['column'], $known[$entry['table']] ?? [], true)) {
             throw new RuntimeException("Not a text column: {$entry['table']}.{$entry['column']}");
         }
+        $cell = thaiRepairCellName($entry);
+        if (isset($seen[$cell])) {
+            throw new RuntimeException("Listed twice: {$cell}");
+        }
+        $seen[$cell] = true;
     }
+}
+
+/**
+ * Only exact options: `--execute=no` or a typo must never be read as consent.
+ *
+ * @param list<string> $arguments
+ * @return array<string,string|true>
+ */
+function parseThaiRepairArgs(array $arguments): array
+{
+    $options = [];
+    foreach ($arguments as $argument) {
+        if ($argument === '--execute') {
+            $options['execute'] = true;
+        } elseif (preg_match('/^--(plan|rollback|database|journal)=(.+)$/s', $argument, $match) === 1) {
+            $options[$match[1]] = $match[2];
+        } else {
+            throw new RuntimeException("Unknown argument: {$argument}");
+        }
+    }
+
+    return $options;
 }
 
 function thaiRepairInTransaction(PDO $pdo, callable $work): array
