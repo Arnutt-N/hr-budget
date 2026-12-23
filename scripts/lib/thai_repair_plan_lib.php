@@ -111,7 +111,9 @@ function parseSqlTupleValues(string $tuple): array
         $ch = $body[$i];
         if ($inString) {
             if ($ch === '\\' && $i + 1 < $length) {
-                $current .= $body[++$i];
+                $next = $body[++$i];
+                // mysqldump escapes; any other escaped byte stands for itself.
+                $current .= ['0' => "\0", 'n' => "\n", 'r' => "\r", 't' => "\t", 'Z' => "\x1a"][$next] ?? $next;
             } elseif ($ch === "'") {
                 if (($body[$i + 1] ?? '') === "'") {
                     $current .= "'";
