@@ -33,7 +33,7 @@ final class FiscalImportPreflightTest extends TestCase
         $report = buildFiscalImportDecisions(
             $rows,
             [
-                'categories' => [self::PARENT_CODE => ['id' => 1, 'is_active' => true]],
+                'categories' => [self::PARENT_CODE => ['id' => 1, 'is_active' => true, 'name_th' => 'งบบุคลากร']],
                 'activities' => [],
             ],
             self::config()
@@ -98,6 +98,7 @@ final class FiscalImportPreflightTest extends TestCase
             'source_file' => self::BUDGET_FILE,
             'source_sheet' => self::BUDGET_SHEET,
             'row_number' => 4,
+            'stored_name' => null,
         ], $report['findings'][0]);
     }
 
@@ -110,7 +111,7 @@ final class FiscalImportPreflightTest extends TestCase
 
         $report = buildFiscalImportDecisions(
             $rows,
-            ['categories' => [self::PARENT_CODE => ['id' => 1, 'is_active' => true]], 'activities' => []],
+            ['categories' => [self::PARENT_CODE => ['id' => 1, 'is_active' => true, 'name_th' => 'งบบุคลากร']], 'activities' => []],
             self::config()
         );
 

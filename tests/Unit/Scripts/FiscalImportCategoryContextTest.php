@@ -24,6 +24,7 @@ final class FiscalImportCategoryContextTest extends TestCase
             'CREATE TABLE budget_categories (
                 id INTEGER PRIMARY KEY,
                 fiscal_code TEXT,
+                name_th TEXT,
                 is_active INTEGER DEFAULT 1
             )'
         );
@@ -44,13 +45,14 @@ final class FiscalImportCategoryContextTest extends TestCase
     public function test_database_only_active_parent_is_found_for_a_child(): void
     {
         $this->pdo->exec(
-            "INSERT INTO budget_categories (id, fiscal_code, is_active) VALUES (9, '" . self::PARENT . "', 1)"
+            "INSERT INTO budget_categories (id, fiscal_code, name_th, is_active) VALUES (9, '" . self::PARENT . "', 'งบบุคลากร', 1)"
         );
 
         $context = existingCategoryContext($this->pdo, categoryContextCodes([], [self::CHILD]));
 
         $this->assertArrayHasKey(self::PARENT, $context);
         $this->assertTrue($context[self::PARENT]['is_active']);
+        $this->assertSame('งบบุคลากร', $context[self::PARENT]['name_th']);
         $this->assertNull(fiscalImportRowDecisionReason(
             ['name' => 'รายการ'],
             'child',

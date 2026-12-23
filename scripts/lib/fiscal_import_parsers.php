@@ -4,9 +4,60 @@ declare(strict_types=1);
 
 use App\Helpers\FiscalCode;
 
+const FISCAL_IMPORT_AGENCY_CODE = '16002';
+
 function fiscalImportCell(mixed $cell): string
 {
     return trim((string) $cell);
+}
+
+/**
+ * @param list<list<mixed>> $rows
+ */
+function fiscalImportBudgetAgency(array $rows): ?string
+{
+    $seen = null;
+    foreach (array_slice($rows, 1) as $row) {
+        $hasContent = false;
+        foreach ($row as $cell) {
+            if (fiscalImportCell($cell) !== '') {
+                $hasContent = true;
+                break;
+            }
+        }
+        if (!$hasContent) {
+            continue;
+        }
+
+        $agc = fiscalImportCell($row[0] ?? '');
+        if ($agc === '') {
+            return null;
+        }
+        if ($agc !== FISCAL_IMPORT_AGENCY_CODE) {
+            return $agc;
+        }
+        $seen = $agc;
+    }
+
+    return $seen;
+}
+
+/**
+ * @param list<list<mixed>> $rows
+ */
+function fiscalImportActivityAgency(array $rows): ?string
+{
+    $header = fiscalImportCell($rows[1][0] ?? '');
+    if (preg_match('/หน่วยงาน\s+(\d{5})\b/u', $header, $matches) !== 1) {
+        return null;
+    }
+
+    return $matches[1];
+}
+
+function fiscalImportCodeHasAgencyPrefix(string $code): bool
+{
+    return str_starts_with($code, FISCAL_IMPORT_AGENCY_CODE);
 }
 
 function parseBudgetRows(array $rows, string $sourceFile, string $sourceSheet): array
@@ -29,6 +80,10 @@ function parseBudgetRows(array $rows, string $sourceFile, string $sourceSheet): 
         } elseif (FiscalCode::isValid20($code)) {
             $kind = 'child';
         } else {
+            $reason = 'INVALID_CODE';
+        }
+
+        if ($reason === null && !fiscalImportCodeHasAgencyPrefix($code)) {
             $reason = 'INVALID_CODE';
         }
 
@@ -137,7 +192,7 @@ function parseActivityRows(array $rows, string $sourceFile, string $sourceSheet)
         $name = fiscalImportCell($row[1] ?? '');
         $reason = null;
 
-        if (!FiscalCode::isValidActivityCode($code)) {
+        if (!FiscalCode::isValidActivityCode($code) || !fiscalImportCodeHasAgencyPrefix($code)) {
             $reason = 'INVALID_CODE';
         } elseif ($name === '') {
             $reason = 'MISSING_NAME';

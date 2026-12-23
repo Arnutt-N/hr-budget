@@ -13,6 +13,7 @@ const FISCAL_PREFLIGHT_REASON_MESSAGES = [
     'INACTIVE_PARENT' => 'รหัสแม่ในไฟล์ไม่ active',
     'UNSUPPORTED_EXPENSE_CATEGORY' => 'หมวดหมู่รหัสงบประมาณไม่ถูกต้อง',
     'ACTIVITY_CONFLICT' => 'รหัสกิจกรรมในปีนี้มีชื่อต่างจากไฟล์ต้นทาง',
+    'CATEGORY_CONFLICT' => 'รหัสงบประมาณมีชื่อต่างจากไฟล์ต้นทาง',
     'FISCAL_YEAR_MISMATCH' => 'ปีงบประมาณของไฟล์ไม่ตรงกับปีที่เลือก',
 ];
 
@@ -29,7 +30,7 @@ const FISCAL_IMPORT_EXIT_ROLLBACK = 4;
  * the file is also accepted. An inactive parent is never used.
  *
  * @param list<array<string,mixed>> $rows
- * @param array{categories?: array<string,array{id:int,is_active:bool}>, activities?: array<string,array{name_th:string,fiscal_year:int,is_active:bool,deleted_at:?string}>} $context
+ * @param array{categories?: array<string,array{id:int,is_active:bool,name_th?:string}>, activities?: array<string,array{name_th:string,fiscal_year:int,is_active:bool,deleted_at:?string}>} $context
  * @param array<string,mixed> $config
  * @return array{source: array<string,mixed>, summary: array<string,mixed>, planned_rows: list<array<string,mixed>>, findings: list<array<string,mixed>>}
  */
@@ -72,7 +73,12 @@ function buildFiscalImportDecisions(array $rows, array $context, array $config):
         }
 
         if (is_string($reason) && $reason !== '') {
-            $findings[] = fiscalImportPreflightFinding($row, $reason);
+            $stored = $kind === 'activity' ? $activities : $categories;
+            $findings[] = fiscalImportPreflightFinding(
+                $row,
+                $reason,
+                isset($stored[$code]) ? (string) ($stored[$code]['name_th'] ?? '') : null
+            );
             continue;
         }
 
@@ -90,9 +96,11 @@ function buildFiscalImportDecisions(array $rows, array $context, array $config):
         ];
         if (isset($categories[$code])) {
             $planned['action'] = 'skip';
+            $planned['stored_name'] = (string) ($categories[$code]['name_th'] ?? '');
         }
         if (isset($activities[$code])) {
             $planned['action'] = 'skip';
+            $planned['stored_name'] = (string) ($activities[$code]['name_th'] ?? '');
         }
         if ($kind === 'child') {
             $parentCode = FiscalCode::parent13($code);
@@ -126,7 +134,7 @@ function buildFiscalImportDecisions(array $rows, array $context, array $config):
 
 /**
  * @param array<string,mixed> $row
- * @param array<string,array{id:int,is_active:bool}> $categories
+ * @param array<string,array{id:int,is_active:bool,name_th?:string}> $categories
  * @param array<string,array{name_th:string,fiscal_year:int,is_active:bool,deleted_at:?string}> $activities
  * @param array<string,bool> $parentsFromFile
  */
@@ -145,13 +153,18 @@ function fiscalImportRowDecisionReason(
     if ($kind === 'child' && !FiscalCode::isValidExpenseCategory($code)) {
         return 'UNSUPPORTED_EXPENSE_CATEGORY';
     }
-    if (isset($categories[$code]) || ($kind !== 'activity' && isset($activities[$code]))) {
+    if ($kind !== 'activity' && isset($categories[$code])) {
+        $storedName = (string) ($categories[$code]['name_th'] ?? '');
+        if ($storedName !== (string) ($row['name'] ?? '')) {
+            return 'CATEGORY_CONFLICT';
+        }
+
+        return null;
+    }
+    if ($kind !== 'activity' && isset($activities[$code])) {
         return null;
     }
     if ($kind === 'parent' || $kind === 'child') {
-        if (isset($categories[$code])) {
-            return null;
-        }
         if ($kind === 'child') {
             $parentCode = FiscalCode::parent13($code);
             if (isset($categories[$parentCode]) && !$categories[$parentCode]['is_active']) {
@@ -232,7 +245,7 @@ function categoryContextCodes(array $parents, array $children): array
  * Category facts for the shared decision set. Active existing parents are reused.
  *
  * @param list<string> $codes
- * @return array<string,array{id:int,is_active:bool}>
+ * @return array<string,array{id:int,is_active:bool,name_th:string}>
  */
 function existingCategoryContext(\PDO $pdo, array $codes): array
 {
@@ -244,18 +257,33 @@ function existingCategoryContext(\PDO $pdo, array $codes): array
     foreach (array_chunk($codes, 500) as $chunk) {
         $marks = implode(',', array_fill(0, count($chunk), '?'));
         $stmt = $pdo->prepare(
-            "SELECT fiscal_code, id, is_active FROM budget_categories WHERE fiscal_code IN ({$marks})"
+            "SELECT fiscal_code, id, is_active, name_th FROM budget_categories WHERE fiscal_code IN ({$marks})"
         );
         $stmt->execute($chunk);
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $found[(string) $row['fiscal_code']] = [
                 'id' => (int) $row['id'],
                 'is_active' => (bool) $row['is_active'],
+                'name_th' => (string) ($row['name_th'] ?? ''),
             ];
         }
     }
 
     return $found;
+}
+
+/**
+ * @param array<string,mixed> $plannedRow
+ */
+function fiscalImportSkipReportLine(array $plannedRow): string
+{
+    return sprintf(
+        'SKIP %s %s stored=%s file=%s',
+        (string) ($plannedRow['kind'] ?? ''),
+        (string) ($plannedRow['code'] ?? ''),
+        (string) ($plannedRow['stored_name'] ?? ''),
+        (string) ($plannedRow['name'] ?? '')
+    );
 }
 
 /**
@@ -307,16 +335,22 @@ function fiscalActivityDecision(string $sourceName, array $existing): string
  * @param array<string,mixed> $row
  * @return array<string,mixed>
  */
-function fiscalImportPreflightFinding(array $row, string $reasonCode): array
+function fiscalImportPreflightFinding(array $row, string $reasonCode, ?string $storedName = null): array
 {
+    $message = FISCAL_PREFLIGHT_REASON_MESSAGES[$reasonCode] ?? $reasonCode;
+    if ($storedName !== null) {
+        $message .= sprintf(' (ชื่อในฐาน: %s)', $storedName);
+    }
+
     return [
         'reason_code' => $reasonCode,
-        'message' => FISCAL_PREFLIGHT_REASON_MESSAGES[$reasonCode] ?? $reasonCode,
+        'message' => $message,
         'kind' => (string) ($row['kind'] ?? ''),
         'code' => (string) ($row['code'] ?? ''),
         'name' => (string) ($row['name'] ?? ''),
         'source_file' => (string) ($row['source_file'] ?? ''),
         'source_sheet' => (string) ($row['source_sheet'] ?? ''),
         'row_number' => (int) ($row['row_number'] ?? 0),
+        'stored_name' => $storedName,
     ];
 }

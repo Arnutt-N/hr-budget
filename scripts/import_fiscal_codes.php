@@ -7,9 +7,10 @@
  * is reused; no second expense table is created. All rows are keyed by the
  * fiscal code, so a second run skips everything it already inserted.
  *
- * Usage: php scripts/import_fiscal_codes.php --database=NAME [--dry-run] [--verbose] [--strict] [--config=PATH] [--fiscal-year=YYYY] [--help]
+ * Usage: php scripts/import_fiscal_codes.php --database=NAME [--dry-run] [--approve] [--verbose] [--strict] [--config=PATH] [--fiscal-year=YYYY] [--help]
  *   --database=NAME    Required. Must end in _test, so production writes are impossible.
  *   --dry-run          Read the files, print the preflight report, write nothing.
+ *   --approve          Required for writes. Dry-run does not need it. Does not relax the _test guard.
  *   --verbose          Print row-level findings and written or skipped rows.
  *   --strict           Refuse to write when any row has a finding.
  *   --config=PATH      Optional alternate config file.
@@ -33,7 +34,7 @@ use PhpOffice\PhpSpreadsheet\IOFactory;
 require_once __DIR__ . '/lib/fiscal_import_preflight.php';
 require_once __DIR__ . '/lib/fiscal_import_parsers.php';
 
-$options = getopt('', ['dry-run', 'verbose', 'strict', 'help', 'database::', 'config::', 'fiscal-year::']);
+$options = getopt('', ['dry-run', 'approve', 'verbose', 'strict', 'help', 'database::', 'config::', 'fiscal-year::']);
 
 if (isset($options['help'])) {
     echo "Fiscal code import script\n";
@@ -41,6 +42,7 @@ if (isset($options['help'])) {
     echo "Options:\n";
     echo "  --database=NAME    Required. Target database, must end in _test.\n";
     echo "  --dry-run          Print a preflight report without writing.\n";
+    echo "  --approve          Required for writes. Dry-run does not need it.\n";
     echo "  --verbose          Print row-level findings and written or skipped rows.\n";
     echo "  --strict           Exit 2 without writing when any row has a finding.\n";
     echo "  --config=PATH      Optional alternate config file.\n";
@@ -68,6 +70,7 @@ if (isset($options['fiscal-year'])) {
 }
 
 $isDryRun = isset($options['dry-run']);
+$isApprove = isset($options['approve']);
 $isVerbose = isset($options['verbose']);
 $isStrict = isset($options['strict']);
 
@@ -136,6 +139,34 @@ try {
         exit(FISCAL_IMPORT_EXIT_VALIDATION);
     }
 
+    $budgetAgency = fiscalImportBudgetAgency($budgetSheetRows);
+    if ($budgetAgency === null) {
+        fwrite(STDERR, "[ERROR] AGC_UNREADABLE: อ่านรหัสหน่วยงานจากไฟล์งบประมาณไม่ได้\n");
+        exit(FISCAL_IMPORT_EXIT_VALIDATION);
+    }
+    if ($budgetAgency !== FISCAL_IMPORT_AGENCY_CODE) {
+        fwrite(STDERR, sprintf(
+            "[ERROR] AGC_MISMATCH: หน่วยงานในไฟล์งบประมาณคือ %s ต้องเป็น %s\n",
+            $budgetAgency,
+            FISCAL_IMPORT_AGENCY_CODE
+        ));
+        exit(FISCAL_IMPORT_EXIT_VALIDATION);
+    }
+
+    $activityAgency = fiscalImportActivityAgency($activitySheetRows);
+    if ($activityAgency === null) {
+        fwrite(STDERR, "[ERROR] AGC_UNREADABLE: อ่านรหัสหน่วยงานจากไฟล์กิจกรรมไม่ได้\n");
+        exit(FISCAL_IMPORT_EXIT_VALIDATION);
+    }
+    if ($activityAgency !== FISCAL_IMPORT_AGENCY_CODE) {
+        fwrite(STDERR, sprintf(
+            "[ERROR] AGC_MISMATCH: หน่วยงานในไฟล์กิจกรรมคือ %s ต้องเป็น %s\n",
+            $activityAgency,
+            FISCAL_IMPORT_AGENCY_CODE
+        ));
+        exit(FISCAL_IMPORT_EXIT_VALIDATION);
+    }
+
     $budget = parseBudgetRows(
         $budgetSheetRows,
         (string) $config['budget_file'],
@@ -186,6 +217,13 @@ if ($isDryRun) {
         $report['summary']['planned_new_rows'],
         $report['summary']['finding_count']
     );
+    echo sprintf(
+        "Read %d rows: %d parents, %d children, %d activities.\n",
+        count($parents) + count($children) + count($activities['map']),
+        count($parents),
+        count($children),
+        count($activities['map'])
+    );
     foreach ($report['summary']['finding_counts'] as $reasonCode => $count) {
         echo sprintf("%s: %d\n", $reasonCode, $count);
     }
@@ -202,10 +240,20 @@ if ($isDryRun) {
             );
         }
     }
+    foreach ($report['planned_rows'] as $plannedRow) {
+        if (($plannedRow['action'] ?? '') === 'skip') {
+            echo fiscalImportSkipReportLine($plannedRow) . "\n";
+        }
+    }
     echo "[DRY-RUN] ไม่มีการเขียนข้อมูล\n";
     exit($report['summary']['finding_count'] > 0
         ? FISCAL_IMPORT_EXIT_VALIDATION
         : FISCAL_IMPORT_EXIT_OK);
+}
+
+if (!$isApprove) {
+    fwrite(STDERR, "[ERROR] ต้องระบุ --approve ก่อนเขียนข้อมูล\n");
+    exit(FISCAL_IMPORT_EXIT_USAGE);
 }
 
 echo sprintf(
@@ -330,7 +378,7 @@ try {
             $stats['categories_skipped']++;
         }
         if ($isVerbose) {
-            echo "SKIP {$row['kind']} {$row['code']}\n";
+            echo fiscalImportSkipReportLine($row) . "\n";
         }
     }
     foreach ($decisions['findings'] as $finding) {
