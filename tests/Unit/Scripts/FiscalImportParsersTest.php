@@ -82,10 +82,7 @@ final class FiscalImportParsersTest extends TestCase
         $this->assertSame($stringChild, $result['report_rows'][1]['code']);
         $this->assertIsString($result['report_rows'][1]['code']);
 
-        // A leading-zero 20-digit string keeps its zero verbatim through
-        // the cast. It parses as a child candidate but stays orphan here
-        // because no parent matches its first 13 digits; it is never
-        // truncated or cast to int (which would drop the zero).
+        // A leading-zero 20-digit string keeps its zero verbatim.
         $leadingZeroChild = '01600207001200100001';
         $this->assertSame(20, strlen($leadingZeroChild));
         $rows[2] = ['16002', '2026', $leadingZeroChild, 'ลูกศูนย์นำ'];
@@ -94,8 +91,105 @@ final class FiscalImportParsersTest extends TestCase
 
         $this->assertSame($leadingZeroChild, $leadingResult['report_rows'][1]['code']);
         $this->assertIsString($leadingResult['report_rows'][1]['code']);
-        $this->assertSame($leadingZeroChild, (string) array_keys($leadingResult['children'])[0]);
-        $this->assertSame('ORPHAN_CHILD', $leadingResult['report_rows'][1]['reason_code']);
+        $this->assertSame('INVALID_CODE', $leadingResult['report_rows'][1]['reason_code']);
+        $this->assertSame([], $leadingResult['children']);
+    }
+
+    public function test_budget_agency_returns_16002_when_every_data_row_matches(): void
+    {
+        $rows = [
+            ['AGC', 'ปี', 'รหัสงบประมาณ', 'ข้อความแบบยาว'],
+            ['16002', '2026', self::PARENT_CODE, 'งบบุคลากร'],
+            ['16002', '2026', self::CHILD_CODE, 'รายการลูก'],
+        ];
+
+        $this->assertSame('16002', fiscalImportBudgetAgency($rows));
+    }
+
+    public function test_budget_agency_returns_the_offending_value_when_agc_differs(): void
+    {
+        $rows = [
+            ['AGC', 'ปี', 'รหัสงบประมาณ', 'ข้อความแบบยาว'],
+            ['16002', '2026', self::PARENT_CODE, 'งบบุคลากร'],
+            ['99999', '2026', self::CHILD_CODE, 'รายการลูก'],
+        ];
+
+        $this->assertSame('99999', fiscalImportBudgetAgency($rows));
+    }
+
+    public function test_budget_agency_is_null_when_agc_is_unreadable(): void
+    {
+        $headerOnly = [
+            ['AGC', 'ปี', 'รหัสงบประมาณ', 'ข้อความแบบยาว'],
+        ];
+        $blankAgc = [
+            ['AGC', 'ปี', 'รหัสงบประมาณ', 'ข้อความแบบยาว'],
+            ['', '2026', self::PARENT_CODE, 'งบบุคลากร'],
+        ];
+        $middleBlankAgc = [
+            ['AGC', 'ปี', 'รหัสงบประมาณ', 'ข้อความแบบยาว'],
+            ['16002', '2026', self::PARENT_CODE, 'งบบุคลากร'],
+            ['', '2026', self::CHILD_CODE, 'รายการลูก'],
+        ];
+
+        $this->assertNull(fiscalImportBudgetAgency($headerOnly));
+        $this->assertNull(fiscalImportBudgetAgency($blankAgc));
+        $this->assertNull(fiscalImportBudgetAgency($middleBlankAgc));
+    }
+
+    public function test_activity_agency_reads_header_row_index_1(): void
+    {
+        $rows = [
+            ['ข้อมูลกิจกรรมหลักปีงบประมาณ พ.ศ. 2569'],
+            ['หน่วยงาน 16002 : สำนักงานปลัดกระทรวงยุติธรรม'],
+            [],
+            ['รหัสกิจกรรมหลัก'],
+        ];
+
+        $this->assertSame('16002', fiscalImportActivityAgency($rows));
+        $this->assertSame('99999', fiscalImportActivityAgency([
+            ['ข้อมูลกิจกรรมหลักปีงบประมาณ พ.ศ. 2569'],
+            ['หน่วยงาน 99999 : หน่วยงานอื่น'],
+        ]));
+        $this->assertNull(fiscalImportActivityAgency([
+            ['ข้อมูลกิจกรรมหลักปีงบประมาณ พ.ศ. 2569'],
+            ['ไม่มีรหัสหน่วยงาน'],
+        ]));
+        $this->assertNull(fiscalImportActivityAgency([
+            ['ข้อมูลกิจกรรมหลักปีงบประมาณ พ.ศ. 2569'],
+            ['หน่วยงาน 160021 : สำนักงานปลัดกระทรวงยุติธรรม'],
+        ]));
+        $this->assertNull(fiscalImportActivityAgency([
+            ['ข้อมูลกิจกรรมหลักปีงบประมาณ พ.ศ. 2569'],
+            ['หน่วยงาน 16002ก : สำนักงานปลัดกระทรวงยุติธรรม'],
+        ]));
+    }
+
+    public function test_parsed_codes_outside_agency_16002_are_rejected(): void
+    {
+        $budgetRows = [
+            ['AGC', 'ปี', 'รหัสงบประมาณ', 'ข้อความแบบยาว'],
+            ['16002', '2026', '9999907001200', 'แม่ต่างหน่วย'],
+            ['16002', '2026', '99999070012001000001', 'ลูกต่างหน่วย'],
+        ];
+        $budget = parseBudgetRows($budgetRows, 'budget.xlsx', '16002');
+
+        $this->assertSame('INVALID_CODE', $budget['report_rows'][0]['reason_code']);
+        $this->assertSame('INVALID_CODE', $budget['report_rows'][1]['reason_code']);
+        $this->assertSame([], $budget['parents']);
+        $this->assertSame([], $budget['children']);
+
+        $activityRows = [
+            ['ข้อมูลกิจกรรมหลักปีงบประมาณ พ.ศ. 2569'],
+            ['หน่วยงาน 16002 : สำนักงานปลัดกระทรวงยุติธรรม'],
+            [],
+            ['รหัสกิจกรรมหลัก', 'คำอธิบาย'],
+            ['99999690001800000', 'กิจกรรมต่างหน่วย'],
+        ];
+        $activities = parseActivityRows($activityRows, 'activity.xls', 'report');
+
+        $this->assertSame('INVALID_CODE', $activities['report_rows'][0]['reason_code']);
+        $this->assertSame([], $activities['map']);
     }
 
     public function test_budget_child_counts_by_expense_category_match_2569_shape(): void
