@@ -5,14 +5,6 @@ declare(strict_types=1);
 require_once __DIR__ . '/thai_repair_plan_lib.php';
 
 /**
- * Thai repair writer (R01): applies the `repair` decisions of a reviewed plan.
- *
- * One transaction per batch. A single cell whose stored value is no longer the
- * value the plan was built from cancels the whole batch. Prior values go to the
- * journal before the commit, so a committed write always has its undo data.
- */
-
-/**
  * @param list<array<string,mixed>> $decisions plan decisions; only action=repair is written
  * @param (callable(list<array<string,string>>):void)|null $writeJournal required when $execute
  * @return array{checked:int,written:int}
@@ -89,9 +81,6 @@ function rollbackThaiRepair(PDO $pdo, array $journal, bool $execute): array
 }
 
 /**
- * Read one plan decision or journal line. A missing or non-string field stops
- * the run: a cast would turn it into an empty string and blank the cell.
- *
  * @return array{table:string,id:string,column:string,before:string,after:string}
  */
 function thaiRepairEntry(mixed $row, string $beforeKey, string $afterKey): array
@@ -108,7 +97,6 @@ function thaiRepairEntry(mixed $row, string $beforeKey, string $afterKey): array
     return $entry;
 }
 
-/** Identifiers come from a file, so only known text columns reach the SQL. */
 function thaiRepairAssertEntries(PDO $pdo, array $entries): void
 {
     $known = discoverThaiTextColumns($pdo, listDatabaseTables($pdo));
@@ -126,8 +114,6 @@ function thaiRepairAssertEntries(PDO $pdo, array $entries): void
 }
 
 /**
- * Only exact options: `--execute=no` or a typo must never be read as consent.
- *
  * @param list<string> $arguments
  * @return array<string,string|true>
  */

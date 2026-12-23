@@ -10,7 +10,6 @@ use RuntimeException;
 
 require_once dirname(__DIR__, 3) . '/scripts/lib/thai_repair_apply_lib.php';
 
-/** R01 / #208: writing a reviewed repair plan, and taking it back. */
 final class ThaiRepairApplyTest extends TestCase
 {
     private PDO $pdo;
@@ -175,7 +174,6 @@ final class ThaiRepairApplyTest extends TestCase
         $this->assertSame(' y ', sqlTokenValue(parseSqlTupleValues("(1, ' y ')")[1]));
     }
 
-    /** @param list<array<string,mixed>> $decisions */
     private function assertRefused(array $decisions): void
     {
         try {
@@ -188,7 +186,6 @@ final class ThaiRepairApplyTest extends TestCase
         }
     }
 
-    /** @return array<string,string> */
     private function repair(string $id, string $corrupt, string $clean): array
     {
         return [
