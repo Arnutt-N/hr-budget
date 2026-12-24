@@ -8,6 +8,7 @@ use App\Api\Middleware\AuthMiddleware;
 use App\Api\Responses\ApiResponse;
 use App\Dtos\CreateOrganizationDto;
 use App\Dtos\UpdateOrganizationDto;
+use App\Services\OrganizationRuleException;
 use App\Services\OrganizationService;
 
 final class OrganizationController
@@ -78,6 +79,8 @@ final class OrganizationController
 
             $item = $this->service->findById($id);
             ApiResponse::created($item);
+        } catch (OrganizationRuleException $e) {
+            ApiResponse::error($e->getMessage(), 422);
         } catch (\Throwable $e) {
             error_log("[OrganizationController::create] {$e->getMessage()}");
             ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);
@@ -127,6 +130,8 @@ final class OrganizationController
                 ApiResponse::error('ไม่สามารถแก้ไขหน่วยงานได้', 422);
             }
             ApiResponse::ok($this->service->findById((int) $id));
+        } catch (OrganizationRuleException $e) {
+            ApiResponse::error($e->getMessage(), 422);
         } catch (\PDOException $e) {
             error_log("[OrganizationController::update] {$e->getMessage()}");
             ApiResponse::error('ไม่สามารถแก้ไขหน่วยงานได้ เนื่องจากมีข้อมูลที่เกี่ยวข้องอยู่', 409);
@@ -151,6 +156,8 @@ final class OrganizationController
                 return;
             }
             ApiResponse::noContent();
+        } catch (OrganizationRuleException $e) {
+            ApiResponse::error($e->getMessage(), 409);
         } catch (\PDOException $e) {
             error_log("[OrganizationController::delete] {$e->getMessage()}");
             ApiResponse::error('ไม่สามารถลบหน่วยงานได้ เนื่องจากมีข้อมูลที่เกี่ยวข้องอยู่', 409);

@@ -20,8 +20,10 @@ import ListEmptyState from '@/components/ListEmptyState.vue'
 import RowActions from '@/components/RowActions.vue'
 import { useDeleteAction } from '@/composables/useDeleteAction'
 import { useNotify } from '@/composables/useNotify'
+import { ORG_TYPE_LABELS, isActiveOrganization } from '@/lib/organizationTree'
 import type { Organization } from '@/types/organization'
 import {
+  useAllOrganizations,
   useOrganizationPage,
   useCreateOrganization,
   useUpdateOrganization,
@@ -48,32 +50,47 @@ const confirmOrganizationDelete = useDeleteAction(useDeleteOrganization(), {
   },
 })
 
-// Same labels as legacy Organization::getTypeLabels()
-const ORG_TYPE_LABELS: Record<string, string> = {
-  ministry: 'กระทรวง',
-  department: 'กรม',
-  division: 'กอง/สำนัก',
-  section: 'กลุ่มงาน',
-  province: 'จังหวัด',
-  office: 'ส่วนราชการ',
-}
 // หน่วยงาน menu holds only กระทรวง and กรม.
 const orgTypeOptions = ['ministry', 'department'].map((value) => ({ value, label: ORG_TYPE_LABELS[value] }))
+
+// The paged list can split a กรม from its กระทรวง, so names come from the full list.
+const { data: allOrganizations } = useAllOrganizations()
+const ministries = computed(() => (allOrganizations.value ?? []).filter((org) => org.org_type === 'ministry'))
+
+function ministryName(org: Organization): string {
+  if (org.org_type !== 'department') return '-'
+  return ministries.value.find((ministry) => ministry.id === org.parent_id)?.name_th ?? '-'
+}
 
 const showDialog = ref(false)
 const editingId = ref<number | null>(null)
 const togglingId = ref<number | null>(null)
 const dialogTitle = computed(() => (editingId.value ? 'แก้ไขหน่วยงาน' : 'เพิ่มหน่วยงาน'))
+const editingParentId = ref<number | null>(null)
 const saving = computed(() => createMutation.isPending.value || updateMutation.isPending.value)
 
+// A closed กระทรวง stays listed for the กรม that already sits under it.
+const ministryOptions = computed(() =>
+  ministries.value
+    .filter((org) => isActiveOrganization(org) || org.id === editingParentId.value)
+    .map((org) => ({ value: org.id, label: org.name_th })),
+)
+
 const schema = toTypedSchema(
-  z.object({
-    code: z.string({ required_error: 'กรุณาระบุรหัสหน่วยงาน' }).min(1, 'กรุณาระบุรหัสหน่วยงาน').max(50, 'รหัสต้องไม่เกิน 50 ตัวอักษร'),
-    name_th: z.string({ required_error: 'กรุณาระบุชื่อหน่วยงาน' }).min(1, 'กรุณาระบุชื่อหน่วยงาน').max(255, 'ชื่อต้องไม่เกิน 255 ตัวอักษร'),
-    abbreviation: z.string().optional(),
-    org_type: z.string().optional(),
-    is_active: z.boolean().optional(),
-  }),
+  z
+    .object({
+      code: z.string({ required_error: 'กรุณาระบุรหัสหน่วยงาน' }).min(1, 'กรุณาระบุรหัสหน่วยงาน').max(50, 'รหัสต้องไม่เกิน 50 ตัวอักษร'),
+      name_th: z.string({ required_error: 'กรุณาระบุชื่อหน่วยงาน' }).min(1, 'กรุณาระบุชื่อหน่วยงาน').max(255, 'ชื่อต้องไม่เกิน 255 ตัวอักษร'),
+      abbreviation: z.string().optional(),
+      org_type: z.string({ required_error: 'กรุณาเลือกประเภท' }).min(1, 'กรุณาเลือกประเภท'),
+      parent_id: z.number().nullable().optional(),
+      is_active: z.boolean().optional(),
+    })
+    .superRefine((values, ctx) => {
+      if (values.org_type === 'department' && !values.parent_id) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['parent_id'], message: 'กรุณาเลือกกระทรวง' })
+      }
+    }),
 )
 
 const { defineField, handleSubmit, errors, resetForm } = useForm({ validationSchema: schema })
@@ -81,22 +98,35 @@ const [code] = defineField('code')
 const [nameTh] = defineField('name_th')
 const [abbreviation] = defineField('abbreviation')
 const [orgType] = defineField('org_type')
+const [parentMinistryId] = defineField('parent_id')
 const [isActive] = defineField('is_active')
 
 function openCreate(): void {
   editingId.value = null
-  resetForm({ values: { code: '', name_th: '', abbreviation: '', org_type: undefined, is_active: true } })
+  editingParentId.value = null
+  resetForm({
+    values: {
+      code: '',
+      name_th: '',
+      abbreviation: '',
+      org_type: 'department',
+      parent_id: ministryOptions.value.length === 1 ? ministryOptions.value[0].value : null,
+      is_active: true,
+    },
+  })
   showDialog.value = true
 }
 
 function openEdit(org: Organization): void {
   editingId.value = org.id
+  editingParentId.value = org.parent_id
   resetForm({
     values: {
       code: org.code,
       name_th: org.name_th,
       abbreviation: org.abbreviation ?? '',
       org_type: org.org_type ?? undefined,
+      parent_id: org.parent_id,
       is_active: !!org.is_active,
     },
   })
@@ -104,12 +134,14 @@ function openEdit(org: Organization): void {
 }
 
 const onSave = handleSubmit(async (values) => {
+  // A กระทรวง is a root, whatever the hidden field last held.
+  const data = { ...values, parent_id: values.org_type === 'department' ? values.parent_id : null }
   try {
     if (editingId.value) {
-      await updateMutation.mutateAsync({ id: editingId.value, data: values })
+      await updateMutation.mutateAsync({ id: editingId.value, data })
       notify.success('แก้ไขหน่วยงานสำเร็จ')
     } else {
-      await createMutation.mutateAsync(values)
+      await createMutation.mutateAsync(data)
       notify.success('เพิ่มหน่วยงานสำเร็จ')
     }
     showDialog.value = false
@@ -159,7 +191,7 @@ async function toggleActive(org: Organization, nextActive: boolean): Promise<voi
 
       <Column field="code" header="รหัส">
         <template #body="{ data }">
-          <span class="font-mono text-sm">{{ data.code }}</span>
+          <span class="whitespace-nowrap font-mono text-sm">{{ data.code }}</span>
         </template>
       </Column>
       <Column field="name_th" header="ชื่อหน่วยงาน">
@@ -172,6 +204,9 @@ async function toggleActive(org: Organization, nextActive: boolean): Promise<voi
         <template #body="{ data }">
           {{ data.org_type ? (ORG_TYPE_LABELS[data.org_type] ?? data.org_type) : '-' }}
         </template>
+      </Column>
+      <Column header="สังกัด">
+        <template #body="{ data }">{{ ministryName(data) }}</template>
       </Column>
       <Column header="สถานะ">
         <template #body="{ data }">
@@ -221,15 +256,34 @@ async function toggleActive(org: Organization, nextActive: boolean): Promise<voi
           <InputText id="org-abbr" v-model.trim="abbreviation" fluid />
         </FormField>
 
-        <FormField id="org-type" label="ประเภท">
+        <FormField id="org-type" labelled-by label="ประเภท" :error="errors.org_type">
           <Select
             v-model="orgType"
             label-id="org-type"
+            aria-labelledby="org-type-label"
             :options="orgTypeOptions"
             option-label="label"
             option-value="value"
             placeholder="-- เลือก --"
-            show-clear
+            fluid
+          />
+        </FormField>
+
+        <FormField
+          v-if="orgType === 'department'"
+          id="org-parent"
+          labelled-by
+          label="กระทรวง"
+          :error="errors.parent_id"
+        >
+          <Select
+            v-model="parentMinistryId"
+            label-id="org-parent"
+            aria-labelledby="org-parent-label"
+            :options="ministryOptions"
+            option-label="label"
+            option-value="value"
+            placeholder="-- เลือกกระทรวง --"
             fluid
           />
         </FormField>

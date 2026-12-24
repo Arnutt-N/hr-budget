@@ -106,3 +106,4 @@
 118_sync_divisions_from_organizations.sql
 119_fill_division_short_names.sql
 120_reclassify_ministry_level_organizations.sql
+121_flatten_provincial_offices.sql

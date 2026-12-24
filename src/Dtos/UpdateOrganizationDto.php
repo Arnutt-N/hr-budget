@@ -6,8 +6,6 @@ namespace App\Dtos;
 
 final class UpdateOrganizationDto
 {
-    private const ORG_TYPES = ['ministry', 'department', 'division', 'section', 'province', 'office'];
-
     public function __construct(
         public readonly ?string $code = null,
         public readonly ?string $nameTh = null,
@@ -17,6 +15,7 @@ final class UpdateOrganizationDto
         public readonly ?int $parentId = null,
         public readonly ?bool $isActive = null,
         public readonly bool $hasParentId = false,
+        public readonly ?int $sortOrder = null,
     ) {}
 
     /** @return array<string,string> */
@@ -32,8 +31,12 @@ final class UpdateOrganizationDto
             $errors['name_th'] = 'ชื่อหน่วยงานไม่ควรเป็นค่าว่าง';
         }
 
-        if ($this->orgType !== null && !in_array($this->orgType, self::ORG_TYPES, true)) {
+        if ($this->orgType !== null && !in_array($this->orgType, CreateOrganizationDto::ORG_TYPES, true)) {
             $errors['org_type'] = 'ประเภทหน่วยงานไม่ถูกต้อง';
+        }
+
+        if ($this->sortOrder !== null && $this->sortOrder < 0) {
+            $errors['sort_order'] = 'ลำดับต้องไม่น้อยกว่า 0';
         }
 
         return $errors;
@@ -59,6 +62,7 @@ final class UpdateOrganizationDto
             parentId: array_key_exists('parent_id', $raw) ? ($raw['parent_id'] !== null ? (int) $raw['parent_id'] : null) : null,
             isActive: array_key_exists('is_active', $raw) ? (bool) $raw['is_active'] : null,
             hasParentId: array_key_exists('parent_id', $raw),
+            sortOrder: isset($raw['sort_order']) ? (int) $raw['sort_order'] : null,
         );
     }
 }

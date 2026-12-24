@@ -42,7 +42,7 @@ final class OrganizationScopeTest extends RbacSqliteTestCase
     public function test_explicit_null_parent_moves_an_organization_to_the_root(): void
     {
         $root = $this->makeOrg(null, 0);
-        $child = $this->makeOrg($root, 1);
+        $child = $this->insertOrg('ministry', $root);
         $grandchild = $this->makeOrg($child, 2);
 
         $ok = (new OrganizationService())->update('admin', $child, new UpdateOrganizationDto(hasParentId: true));

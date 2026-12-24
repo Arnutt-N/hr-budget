@@ -101,6 +101,36 @@ class OrganizationRepository
         );
     }
 
+    /**
+     * Whether any record outside the tree points at this organization. Several
+     * of these foreign keys are ON DELETE SET NULL or CASCADE, so MySQL alone
+     * would silently detach or drop budget data instead of refusing the delete.
+     */
+    public function isReferenced(int $id): bool
+    {
+        $foreignKeys = Database::query(
+            "SELECT TABLE_NAME AS table_name, COLUMN_NAME AS column_name
+             FROM information_schema.KEY_COLUMN_USAGE
+             WHERE TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME = 'organizations'
+               AND TABLE_NAME <> 'organizations'"
+        );
+        // Organization ids stored without a foreign key.
+        $checks = [
+            'SELECT 1 FROM budget_line_items WHERE ? IN (ministry_id, department_id, division_id, section_id) LIMIT 1',
+            "SELECT 1 FROM user_access_grants WHERE scope_type = 'organization' AND scope_ref_id = ? LIMIT 1",
+        ];
+        foreach ($foreignKeys as $key) {
+            $checks[] = "SELECT 1 FROM `{$key['table_name']}` WHERE `{$key['column_name']}` = ? LIMIT 1";
+        }
+        foreach ($checks as $sql) {
+            if (Database::queryOne($sql, [$id]) !== null) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public function insert(array $data): int
     {
         return Database::insert('organizations', $data);

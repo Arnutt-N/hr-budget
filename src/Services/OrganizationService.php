@@ -91,6 +91,7 @@ final class OrganizationService
         return $this->repo->getForSelect();
     }
 
+    /** @throws OrganizationRuleException when the unit may not sit under its parent */
     public function create(string $role, CreateOrganizationDto $dto): ?int
     {
         if ($role !== 'admin') {
@@ -102,29 +103,32 @@ final class OrganizationService
             return null;
         }
 
-        $level = 0;
+        $parent = null;
         if ($dto->parentId !== null) {
             $parent = $this->repo->findById($dto->parentId);
             if ($parent === null) {
-                return null;
+                throw new OrganizationRuleException('ไม่พบหน่วยงานต้นสังกัด');
             }
-            $level = (int) $parent['level'] + 1;
         }
+        OrganizationHierarchy::assertPlacement($dto->orgType, $parent);
 
         $id = $this->repo->insert([
             'code' => $dto->code,
             'name_th' => $dto->nameTh,
             'abbreviation' => $dto->abbreviation,
             'org_type' => $dto->orgType,
-            'region' => $dto->region,
+            'region' => $dto->region ?? ($dto->orgType === 'province' ? 'provincial' : ($parent['region'] ?? null)),
+            'province_code' => $parent['province_code'] ?? null,
             'parent_id' => $dto->parentId,
-            'level' => $level,
+            'level' => OrganizationHierarchy::levelUnder($parent),
+            'sort_order' => $dto->sortOrder,
             'is_active' => 1,
         ]);
         $this->resolver->clearCache();
         return $id;
     }
 
+    /** @throws OrganizationRuleException when the new type or parent breaks the tree */
     public function update(string $role, int $id, UpdateOrganizationDto $dto): ?bool
     {
         if ($role !== 'admin') {
@@ -152,33 +156,29 @@ final class OrganizationService
         if ($dto->abbreviation !== null) {
             $updateData['abbreviation'] = $dto->abbreviation;
         }
-        if ($dto->orgType !== null) {
-            $updateData['org_type'] = $dto->orgType;
-        }
         if ($dto->region !== null) {
             $updateData['region'] = $dto->region;
-        }
-        if ($dto->hasParentId && $dto->parentId === null) {
-            $updateData['parent_id'] = null;
-            $updateData['level'] = 0;
-        } elseif ($dto->parentId !== null) {
-            if ($dto->parentId === $id || $this->wouldCreateCycle($id, $dto->parentId)) {
-                return false;
-            }
-            $parent = $this->repo->findById($dto->parentId);
-            if ($parent === null) {
-                return false;
-            }
-            $updateData['parent_id'] = $dto->parentId;
-            $updateData['level'] = (int) $parent['level'] + 1;
         }
         if ($dto->isActive !== null) {
             $updateData['is_active'] = $dto->isActive ? 1 : 0;
         }
+        if ($dto->sortOrder !== null) {
+            $updateData['sort_order'] = $dto->sortOrder;
+        }
+        $placement = $this->placementUpdate($id, $existing, $dto);
+        if ($placement === null) {
+            return false;
+        }
+        $updateData = [...$updateData, ...$placement];
 
         if (empty($updateData)) {
             return true;
         }
+        // Only the open-to-closed change cascades, so re-saving a closed unit
+        // keeps a sub-unit someone reopened on purpose.
+        $closesSubUnits = $dto->isActive === false
+            && (int) ($existing['is_active'] ?? 1) === 1
+            && OrganizationHierarchy::closesSubUnits($updateData['org_type'] ?? $existing['org_type'] ?? null);
 
         Database::beginTransaction();
         try {
@@ -187,6 +187,11 @@ final class OrganizationService
                 $visited = [$id => true];
                 $this->syncChildrenLevels($id, (int) $updateData['level'], $visited);
             }
+            if ($closesSubUnits) {
+                foreach (array_diff($this->resolver->expandDescendants([$id]), [$id]) as $childId) {
+                    $this->repo->update($childId, ['is_active' => 0]);
+                }
+            }
             Database::commit();
             $this->resolver->clearCache();
             return true;
@@ -194,6 +199,47 @@ final class OrganizationService
             Database::rollback();
             throw $e;
         }
+    }
+
+    /**
+     * Columns to write when the unit changes type or parent; empty when it stays
+     * put, so a row seeded before the placement rule can still be renamed or
+     * closed. Null means the parent is missing or would create a cycle.
+     *
+     * @param array<string,mixed> $existing
+     * @return array<string,mixed>|null
+     * @throws OrganizationRuleException
+     */
+    private function placementUpdate(int $id, array $existing, UpdateOrganizationDto $dto): ?array
+    {
+        $oldType = $existing['org_type'] ?? null;
+        $oldParentId = $existing['parent_id'] !== null ? (int) $existing['parent_id'] : null;
+        $newType = $dto->orgType ?? $oldType;
+        $newParentId = $dto->hasParentId || $dto->parentId !== null ? $dto->parentId : $oldParentId;
+        if ($newType === $oldType && $newParentId === $oldParentId) {
+            return [];
+        }
+
+        $parent = null;
+        if ($newParentId !== null) {
+            if ($newParentId === $id || $this->wouldCreateCycle($id, $newParentId)) {
+                return null;
+            }
+            $parent = $this->repo->findById($newParentId);
+            if ($parent === null) {
+                return null;
+            }
+        }
+        OrganizationHierarchy::assertPlacement($newType, $parent);
+
+        $level = OrganizationHierarchy::levelUnder($parent);
+        $changesTier = OrganizationHierarchy::tier($newType) !== OrganizationHierarchy::tier($oldType);
+        if (($changesTier || $level >= OrganizationHierarchy::MAX_LEVEL) && $this->repo->findByParentId($id) !== []) {
+            throw new OrganizationRuleException('ย้ายไม่ได้ เพราะยังมีหน่วยงานย่อยอยู่ภายใต้หน่วยงานนี้');
+        }
+
+        $columns = ['parent_id' => $newParentId, 'level' => $level];
+        return $newType === $oldType ? $columns : ['org_type' => $newType, ...$columns];
     }
 
     /** @param array<int,bool> $visited */
@@ -230,10 +276,17 @@ final class OrganizationService
         return false;
     }
 
+    /** @throws OrganizationRuleException when the unit has sub-units or other records use it */
     public function delete(string $role, int $id): ?bool
     {
         if ($role !== 'admin') {
             return false;
+        }
+        if ($this->repo->findByParentId($id) !== []) {
+            throw new OrganizationRuleException('ลบไม่ได้ เพราะยังมีหน่วยงานย่อยอยู่ภายใต้หน่วยงานนี้');
+        }
+        if ($this->repo->isReferenced($id)) {
+            throw new OrganizationRuleException('ลบไม่ได้ เพราะมีข้อมูลผูกกับหน่วยงานนี้อยู่ กรุณาปิดใช้งานแทน');
         }
         if (!$this->repo->delete($id)) {
             return null;
