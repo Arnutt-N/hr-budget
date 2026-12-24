@@ -360,11 +360,11 @@ supported surface.
 
 - **No migration framework.** Files in `database/migrations/` are hand-written SQL applied via
   the runners in that directory (`run_migrations.bat` / `run_migrations.sh`, shell out to
-  `mysql` CLI). Range currently `001`–`121` in the manifest (107 entries; migration 111 is gated).
-- **`organizations` is the single unit tree** (ministry level 0, department 1, กอง/สำนัก and
+  `mysql` CLI). Range currently `001`–`124` in the manifest (110 entries; migration 111 is gated).
+- **`organizations` is the single unit tree** (ministry level 0, department 1, สำนัก/กอง and
   สำนักงานจังหวัด 2, sub-units 3–4). `OrganizationHierarchy` decides what may sit where, and
-  closing a กอง/สำนัก or sub-unit closes everything under it. The หน่วยงาน menu edits the top two
-  levels and the กอง/สำนัก menu (`/divisions`) the rest. No screen edits the `divisions` table
+  closing a สำนัก/กอง or sub-unit closes everything under it. The หน่วยงาน menu edits the top two
+  levels and the สำนัก/กอง menu (`/divisions`) the rest. No screen edits the `divisions` table
   any more; it and `/api/v1/divisions` remain, and `FiscalCodeReportService::byAgency()` still
   reads agency names from it.
 - **ขาว-แดง/แผนปฏิบัติการฯ schema (PR 3A, migrations 106–110).** `strategic_nodes` +

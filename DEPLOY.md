@@ -60,8 +60,8 @@ Composer dependencies installed first. Run, in order:
 3. Run the migration with the same `.env` the app uses — it resolves the
    target from exported `DB_HOST` / `DB_PORT` / `DB_DATABASE` /
    `DB_USERNAME` / `DB_PASSWORD` first, then from the app `.env` when those
-   are not exported. The manifest currently lists 107 files, through
-   `121_flatten_provincial_offices.sql` (`111_...` is gated, not listed):
+   are not exported. The manifest currently lists 110 files, through
+   `124_abbreviate_central_units.sql` (`111_...` is gated, not listed):
 
    ```
    CONFIRM=yes php scripts/apply_migrations.php
