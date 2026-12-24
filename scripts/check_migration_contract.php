@@ -74,9 +74,9 @@ register_shutdown_function(static function () use ($mysql, $connect, $schema, $p
 });
 
 // 1. Create the disposable schema and import the shipped snapshot.
-[$code] = mysqlRun($mysql, [...$connect, '-e', "CREATE DATABASE {$schema} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"], $pass);
+[$code, , $err] = mysqlRun($mysql, [...$connect, '-e', "CREATE DATABASE {$schema} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"], $pass);
 if ($code !== 0) {
-    fail('cannot create the disposable schema');
+    fail('cannot create the disposable schema: ' . trim($err));
 }
 // The dump must not embed CREATE DATABASE/USE: either statement would override
 // the disposable schema and import into hr_budget instead. Fail before import.
