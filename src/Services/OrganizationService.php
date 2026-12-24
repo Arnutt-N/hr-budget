@@ -16,12 +16,15 @@ final class OrganizationService
         private readonly AccessScopeResolver $resolver = new AccessScopeResolver(),
     ) {}
 
-    /** @return array{data: array[], meta: array} */
-    public function list(int $page = 1, int $perPage = 100): array
+    /**
+     * @param list<string> $orgTypes
+     * @return array{data: array[], meta: array}
+     */
+    public function list(int $page = 1, int $perPage = 100, array $orgTypes = []): array
     {
         $offset = ($page - 1) * $perPage;
-        $total = $this->repo->count();
-        $data = $this->repo->findAll($perPage, $offset);
+        $total = $this->repo->count($orgTypes);
+        $data = $this->repo->findAll($perPage, $offset, $orgTypes);
 
         return [
             'data' => $data,
@@ -38,13 +41,14 @@ final class OrganizationService
      * Organizations visible to a non-admin: their granted subtree only.
      *
      * @param array<string,mixed> $actor
+     * @param list<string> $orgTypes
      * @return array{data: array[], meta: array}
      */
-    public function listForActor(array $actor, int $page = 1, int $perPage = 100): array
+    public function listForActor(array $actor, int $page = 1, int $perPage = 100, array $orgTypes = []): array
     {
         $scope = $this->resolver->resolve($actor);
         if ($scope['isSuperAdmin'] || $scope['hasAll']) {
-            return $this->list($page, $perPage);
+            return $this->list($page, $perPage, $orgTypes);
         }
 
         $orgIdSet = [];
@@ -54,7 +58,7 @@ final class OrganizationService
         foreach ($scope['permissions'] as $perm) {
             $permOrgs = $this->resolver->orgIdsForPermission($actor, $perm);
             if ($permOrgs === null) {
-                return $this->list($page, $perPage);
+                return $this->list($page, $perPage, $orgTypes);
             }
             foreach ($permOrgs as $oid) {
                 $orgIdSet[(int) $oid] = true;
@@ -62,8 +66,8 @@ final class OrganizationService
         }
         $reachableOrgIds = array_keys($orgIdSet);
 
-        $total = count($reachableOrgIds);
-        $data = $this->repo->findByIds($reachableOrgIds, $perPage, ($page - 1) * $perPage);
+        $total = $this->repo->count($orgTypes, $reachableOrgIds);
+        $data = $this->repo->findByIds($reachableOrgIds, $perPage, ($page - 1) * $perPage, $orgTypes);
 
         return [
             'data' => $data,

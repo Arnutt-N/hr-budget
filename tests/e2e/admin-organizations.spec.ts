@@ -42,10 +42,24 @@ test.describe.serial('Admin organizations CRUD', () => {
         const dialog = page.getByRole('dialog');
         await dialog.locator('#org-code').fill(TEST_CODE);
         await dialog.locator('#org-name').fill(TEST_NAME);
+        await dialog.locator('#org-type').click();
+        await page.getByRole('option', { name: 'กรม', exact: true }).click();
         await dialog.getByRole('button', { name: 'บันทึก' }).click();
 
         await expect(page.getByText('เพิ่มหน่วยงานสำเร็จ')).toBeVisible({ timeout: 10000 });
         await expect(page.getByRole('cell', { name: TEST_CODE })).toBeVisible();
+    });
+
+    test('list only shows ministry and department types', async ({ page }) => {
+        await loginAsAdmin(page);
+        await page.goto('/organizations');
+
+        await expect(page.getByRole('heading', { level: 1, name: 'หน่วยงาน' })).toBeVisible({ timeout: 15000 });
+        await expect(page.getByRole('cell', { name: 'กระทรวง', exact: true }).first()).toBeVisible();
+        await expect(page.getByRole('cell', { name: 'กอง/สำนัก', exact: true })).toHaveCount(0);
+        await expect(page.getByRole('cell', { name: 'กลุ่มงาน', exact: true })).toHaveCount(0);
+        await expect(page.getByRole('cell', { name: 'จังหวัด', exact: true })).toHaveCount(0);
+        await expect(page.getByRole('cell', { name: 'ส่วนราชการ', exact: true })).toHaveCount(0);
     });
 
     test('edit shows success toast', async ({ page }) => {

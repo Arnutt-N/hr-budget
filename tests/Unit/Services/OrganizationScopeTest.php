@@ -63,4 +63,47 @@ final class OrganizationScopeTest extends RbacSqliteTestCase
 
         $this->assertSame($root, (int) Database::queryOne('SELECT parent_id FROM organizations WHERE id = ?', [$child])['parent_id']);
     }
+
+    public function test_list_filters_by_org_type_and_counts_only_matching_rows(): void
+    {
+        $ministry = $this->insertOrg('ministry');
+        $department = $this->insertOrg('department');
+        $this->insertOrg('division');
+        $this->insertOrg('province');
+
+        $page = (new OrganizationService())->list(1, 100, ['ministry', 'department']);
+
+        $ids = array_map('intval', array_column($page['data'], 'id'));
+        sort($ids);
+        $this->assertSame([$ministry, $department], $ids);
+        $this->assertSame(2, $page['meta']['total']);
+    }
+
+    public function test_actor_list_filter_keeps_the_subtree_and_the_type_filter(): void
+    {
+        $ministry = $this->insertOrg('ministry');
+        $division = $this->insertOrg('division', $ministry);
+        $this->insertOrg('division');
+        $actor = $this->makeUser('editor');
+        $this->grant($actor['id'], 'budget_editor', 'organization', $ministry);
+
+        $page = (new OrganizationService())->listForActor($actor, 1, 100, ['ministry', 'department']);
+
+        $ids = array_map('intval', array_column($page['data'], 'id'));
+        $this->assertSame([$ministry], $ids);
+        $this->assertNotContains($division, $ids);
+        $this->assertSame(1, $page['meta']['total']);
+    }
+
+    private function insertOrg(string $orgType, ?int $parentId = null): int
+    {
+        return Database::insert('organizations', [
+            'code' => 'T-' . bin2hex(random_bytes(4)),
+            'name_th' => 'หน่วยทดสอบ',
+            'org_type' => $orgType,
+            'parent_id' => $parentId,
+            'level' => $parentId === null ? 0 : 1,
+            'is_active' => 1,
+        ]);
+    }
 }

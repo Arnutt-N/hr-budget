@@ -13,6 +13,9 @@ import { fetchAllPages } from '@/lib/fetchAllPages'
 const QUERY_KEY = ['organizations'] as const
 const ORGANIZATION_PAGE_SIZE = 100
 
+// หน่วยงาน menu holds only กระทรวง and กรม; lower levels live under กอง/สำนัก (divisions).
+export const UNIT_MENU_ORG_TYPES = ['ministry', 'department'] as const
+
 export function filterActiveOrganizations<T extends { is_active?: number | boolean | null }>(rows: T[]): T[] {
   return rows.filter((org) => org.is_active !== 0 && org.is_active !== false && String(org.is_active ?? '1') !== '0')
 }
@@ -31,7 +34,7 @@ export function useOrganizationPage(page: MaybeRef<number>, perPage = 10) {
   return useQuery({
     queryKey: computed(() => ['organizations', 'page', toValue(page), perPage]),
     queryFn: async () => {
-      const res = await fetchOrganizations(toValue(page), perPage)
+      const res = await fetchOrganizations(toValue(page), perPage, UNIT_MENU_ORG_TYPES)
       return {
         rows: requireData(res, 'โหลดข้อมูลไม่สำเร็จ'),
         total: Number(res.meta?.total ?? 0),

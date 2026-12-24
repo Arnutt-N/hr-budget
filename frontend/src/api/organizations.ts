@@ -2,8 +2,9 @@ import { apiFetch } from '@/composables/useApi'
 import type { ApiResponse } from '@/types/api'
 import type { Organization, CreateOrganization, UpdateOrganization } from '@/types/organization'
 
-export async function fetchOrganizations(page = 1, perPage = 100): Promise<ApiResponse<Organization[]>> {
-  return apiFetch<Organization[]>(`/organizations?page=${page}&per_page=${perPage}`)
+export async function fetchOrganizations(page = 1, perPage = 100, orgTypes: readonly string[] = []): Promise<ApiResponse<Organization[]>> {
+  const typeFilter = orgTypes.length > 0 ? `&org_types=${orgTypes.map(encodeURIComponent).join(',')}` : ''
+  return apiFetch<Organization[]>(`/organizations?page=${page}&per_page=${perPage}${typeFilter}`)
 }
 
 export async function fetchOrganizationById(id: number): Promise<ApiResponse<Organization>> {

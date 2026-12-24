@@ -57,7 +57,8 @@ const ORG_TYPE_LABELS: Record<string, string> = {
   province: 'จังหวัด',
   office: 'ส่วนราชการ',
 }
-const orgTypeOptions = Object.entries(ORG_TYPE_LABELS).map(([value, label]) => ({ value, label }))
+// หน่วยงาน menu holds only กระทรวง and กรม.
+const orgTypeOptions = ['ministry', 'department'].map((value) => ({ value, label: ORG_TYPE_LABELS[value] }))
 
 const showDialog = ref(false)
 const editingId = ref<number | null>(null)

@@ -6,7 +6,7 @@ namespace App\Dtos;
 
 final class CreateOrganizationDto
 {
-    private const ORG_TYPES = ['ministry', 'department', 'division', 'section', 'province', 'office'];
+    public const ORG_TYPES = ['ministry', 'department', 'division', 'section', 'province', 'office'];
 
     public function __construct(
         public readonly string $code,
