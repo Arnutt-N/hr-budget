@@ -22,9 +22,10 @@ export interface CreateOrganization {
   code: string
   name_th: string
   abbreviation?: string
-  org_type?: string
+  org_type: string
   region?: string
   parent_id?: number | null
+  sort_order?: number
 }
 
 export interface UpdateOrganization {
@@ -34,5 +35,6 @@ export interface UpdateOrganization {
   org_type?: string
   region?: string
   parent_id?: number | null
+  sort_order?: number
   is_active?: boolean
 }

@@ -54,8 +54,8 @@ final class OrganizationServiceTest extends TestCase
     {
         $repo = $this->createMock(OrganizationRepository::class);
         $repo->method('findById')->willReturnMap([
-            [10, ['id' => 10, 'parent_id' => null, 'level' => 1]],
-            [5, ['id' => 5, 'parent_id' => null, 'level' => 0]],
+            [10, ['id' => 10, 'org_type' => 'department', 'parent_id' => null, 'level' => 1]],
+            [5, ['id' => 5, 'org_type' => 'ministry', 'parent_id' => null, 'level' => 0]],
         ]);
         $repo->method('findByParentId')->willReturnCallback(
             static fn (int $parentId) => match ($parentId) {

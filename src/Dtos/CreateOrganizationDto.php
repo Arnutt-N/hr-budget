@@ -6,7 +6,7 @@ namespace App\Dtos;
 
 final class CreateOrganizationDto
 {
-    private const ORG_TYPES = ['ministry', 'department', 'division', 'section', 'province', 'office'];
+    public const ORG_TYPES = ['ministry', 'department', 'division', 'section', 'province', 'office'];
 
     public function __construct(
         public readonly string $code,
@@ -15,6 +15,7 @@ final class CreateOrganizationDto
         public readonly ?string $orgType = null,
         public readonly ?string $region = null,
         public readonly ?int $parentId = null,
+        public readonly int $sortOrder = 0,
     ) {}
 
     /** @return array<string,string> */
@@ -34,8 +35,14 @@ final class CreateOrganizationDto
             $errors['name_th'] = 'ชื่อหน่วยงานต้องไม่เกิน 255 ตัวอักษร';
         }
 
-        if ($this->orgType !== null && !in_array($this->orgType, self::ORG_TYPES, true)) {
+        if ($this->orgType === null || $this->orgType === '') {
+            $errors['org_type'] = 'กรุณาระบุประเภทหน่วยงาน';
+        } elseif (!in_array($this->orgType, self::ORG_TYPES, true)) {
             $errors['org_type'] = 'ประเภทหน่วยงานไม่ถูกต้อง';
+        }
+
+        if ($this->sortOrder < 0) {
+            $errors['sort_order'] = 'ลำดับต้องไม่น้อยกว่า 0';
         }
 
         return $errors;
@@ -61,6 +68,7 @@ final class CreateOrganizationDto
             orgType: $raw['org_type'] ?? null,
             region: $raw['region'] ?? null,
             parentId: $parentId !== null ? (int) $parentId : null,
+            sortOrder: (int) ($raw['sort_order'] ?? 0),
         );
     }
 }

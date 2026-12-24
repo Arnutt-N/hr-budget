@@ -184,7 +184,7 @@ const routes: RouteRecordRaw[] = [
         path: 'divisions',
         name: 'divisions',
         component: () => import('@/pages/DivisionListPage.vue'),
-        meta: { requiresAdmin: true, title: 'จัดการกอง/สำนัก' },
+        meta: { requiresAdmin: true, title: 'จัดการสำนัก/กอง' },
       },
       {
         path: 'plans',

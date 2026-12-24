@@ -13,8 +13,25 @@ class OrganizationDtoTest extends TestCase
     /** @test */
     public function create_valid_passes(): void
     {
-        $dto = new CreateOrganizationDto('DEPT01', 'กองบัญชีการคลัง');
+        $dto = new CreateOrganizationDto('DEPT01', 'กองบัญชีการคลัง', orgType: 'division');
         $this->assertEmpty($dto->validate());
+    }
+
+    /** @test */
+    public function create_without_org_type_fails(): void
+    {
+        $dto = new CreateOrganizationDto('DEPT01', 'กองบัญชีการคลัง');
+        $this->assertArrayHasKey('org_type', $dto->validate());
+    }
+
+    /** @test */
+    public function negative_sort_order_fails(): void
+    {
+        $create = new CreateOrganizationDto('DEPT01', 'กองบัญชี', orgType: 'division', sortOrder: -1);
+        $update = new UpdateOrganizationDto(sortOrder: -1);
+
+        $this->assertArrayHasKey('sort_order', $create->validate());
+        $this->assertArrayHasKey('sort_order', $update->validate());
     }
 
     /** @test */
