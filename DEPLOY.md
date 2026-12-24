@@ -85,6 +85,49 @@ for a fresh schema, or set `BASELINE_SNAPSHOT` to the lineage being imported.
 For rollback, pull the live SHA recorded in step 1 of "Migration order" above
 (and re-run the Composer deployment action).
 
+### Checks around migrations 120–124
+
+They cover data that a development copy cannot show. All of them only read.
+Run 1–5 on the target **before** the maintenance window:
+
+```sql
+-- 1) Units that neither menu would list: give each one a parent. Expect no rows.
+SELECT id, code, name_th, org_type, is_active FROM organizations
+ WHERE parent_id IS NULL AND (org_type IS NULL OR org_type NOT IN ('ministry', 'department'));
+
+-- 2) Units that exist only in the old divisions table. The new menu will not show them.
+SELECT d.code, d.name_th FROM divisions d
+  LEFT JOIN organizations o ON o.code = d.code WHERE o.id IS NULL;
+
+-- 3) Provincial offices whose type was changed: 121 would leave them under a closed
+--    region. Set org_type back to 'province' first. Expect no rows.
+SELECT id, code, org_type FROM organizations
+ WHERE code REGEXP '^JP-[0-9]{2}$' AND NOT (org_type <=> 'province');
+
+-- 4) Access that changes. OPS-PROV and PROV-RGN-* grants stop covering the provincial
+--    offices; MOJ-OPS grants stop covering OPS-MIN. Decide the new grants first.
+SELECT g.user_id, o.code FROM user_access_grants g
+  JOIN organizations o ON o.id = g.scope_ref_id
+ WHERE g.scope_type = 'organization'
+   AND (o.code IN ('OPS-PROV', 'MOJ-OPS') OR o.code LIKE 'PROV-RGN-%');
+
+-- 5) The foreign key that stops deleting a unit with budget requests. Expect one row.
+SELECT CONSTRAINT_NAME FROM information_schema.KEY_COLUMN_USAGE
+ WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'budget_requests'
+   AND COLUMN_NAME = 'org_id' AND REFERENCED_TABLE_NAME = 'organizations';
+```
+
+After the migration, before closing the window, all 76 provincial offices must
+sit directly under สป.ยธ.:
+
+```sql
+SELECT COUNT(*) FROM organizations o JOIN organizations p ON p.id = o.parent_id
+ WHERE p.code = 'MOJ-OPS' AND o.code REGEXP '^OPS-JP-[A-Z]{3}$';
+```
+
+The runner has no down command. To undo, run the rollback files by hand in
+reverse order, 124 down to 120.
+
 ### Vault access rollout
 
 Migration 101 seeds a read-only `vault_reader` role and assigns it to nobody.
