@@ -234,8 +234,10 @@ DB_USERNAME=root DB_PASSWORD= php scripts/check_migration_contract.php
 
 It imports the snapshot, runs the runner forward, proves a repeat run is a
 no-op, rolls 101 back (ledger reconciled), and forwards again. The pre-push hook
-runs it automatically when the push touches `database/migrations/**` and a
-`mysql` client is on PATH. The local hook blocks a direct
+runs it automatically when the push touches `database/migrations/**`, using
+`MYSQL_BIN`, else Laragon's newest `mysql.exe`, else `mysql` on PATH. It prints
+`Migration contract SKIPPED` when there is none, and the push fails when the
+MySQL server is not running. The local hook blocks a direct
 push from local `main` and a push to remote `main`, and runs both verification commands for other
 pushes. GitHub branch protection is the service-enforced rule that also blocks direct changes to
 remote `main`.
