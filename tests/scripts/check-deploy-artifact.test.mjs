@@ -1,9 +1,9 @@
-import { test } from 'node:test'
+import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, copyFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 
 const checker = resolve(import.meta.dirname, '../../scripts/check-deploy-artifact.mjs')
 
@@ -93,9 +93,10 @@ test('pre-push rejects main in any update including deletion', () => {
   assert.match(multiple.stderr, /Direct push to main is blocked/)
 })
 
-// Pushes a migration commit through the real hook with every tool stubbed, so
-// only the hook's own decisions are under test.
-function pushMigration({ laragonHasMysql }) {
+// Pushes one commit that changes `changed` through the real hook with every tool
+// stubbed, so only the hook's own decisions are under test. Async so the cases
+// overlap: each run takes about half a minute on Windows.
+async function pushChange(changed, { laragonHasMysql = true } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'pre-push-')).replaceAll('\\', '/')
   const repo = `${root}/repo`
   const contractLog = `${root}/contract.log`
@@ -113,18 +114,23 @@ function pushMigration({ laragonHasMysql }) {
     mkdirSync(`${repo}/frontend`, { recursive: true })
     git('init', '-q')
     git('commit', '-q', '--allow-empty', '-m', 'base')
-    mkdirSync(`${repo}/database/migrations`, { recursive: true })
-    writeFileSync(`${repo}/database/migrations/001_test.sql`, 'SELECT 1;\n')
-    git('add', 'database')
-    git('commit', '-q', '-m', 'migration')
+    mkdirSync(dirname(`${repo}/${changed}`), { recursive: true })
+    writeFileSync(`${repo}/${changed}`, 'SELECT 1;\n')
+    git('add', changed)
+    git('commit', '-q', '-m', 'change')
     const head = git('rev-parse', 'HEAD')
 
     const env = { ...process.env, LARAGON: `${root}/laragon` }
     delete env.MYSQL_BIN
     const pathKey = Object.keys(env).find(key => key.toUpperCase() === 'PATH')
     env[pathKey] = `${root}/stubs${delimiter}${env[pathKey]}`
-    const result = spawnSync('sh', [resolve('.githooks/pre-push')], {
-      cwd: repo, env, encoding: 'utf8', input: `refs/heads/x ${head} refs/heads/x ${'0'.repeat(40)}\n`,
+    const result = await new Promise((done, failed) => {
+      const hook = spawn('sh', [resolve('.githooks/pre-push')], { cwd: repo, env, stdio: ['pipe', 'ignore', 'pipe'] })
+      let stderr = ''
+      hook.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk })
+      hook.on('error', failed)
+      hook.on('close', status => done({ status, stderr }))
+      hook.stdin.end(`refs/heads/x ${head} refs/heads/x ${'0'.repeat(40)}\n`)
     })
     const contract = existsSync(contractLog) ? readFileSync(contractLog, 'utf8') : null
     return { status: result.status, stderr: result.stderr, contract }
@@ -133,18 +139,35 @@ function pushMigration({ laragonHasMysql }) {
   }
 }
 
-test('pre-push finds the Laragon mysql client for the migration contract', () => {
-  const push = pushMigration({ laragonHasMysql: true })
-  assert.equal(push.status, 0, push.stderr)
-  assert.match(push.contract ?? '', /mysql-8\.4\.0\/bin\/mysql\.exe$/)
-})
-
 // A client on PATH would be found, so the skip cannot be reproduced there.
 const mysqlOnPath = spawnSync('sh', ['-c', 'command -v mysql']).status === 0
 
-test('pre-push says so when it skips the migration contract', { skip: mysqlOnPath }, () => {
-  const push = pushMigration({ laragonHasMysql: false })
-  assert.equal(push.status, 0, push.stderr)
-  assert.equal(push.contract, null)
-  assert.match(push.stderr, /Migration contract SKIPPED/)
+describe('pre-push migration contract', { concurrency: true }, () => {
+  test('runs with the Laragon mysql client when a migration changes', async () => {
+    const push = await pushChange('database/migrations/001_test.sql')
+    assert.equal(push.status, 0, push.stderr)
+    assert.match(push.contract ?? '', /mysql-8\.4\.0\/bin\/mysql\.exe$/)
+  })
+
+  // The contract imports the snapshot and drives the runner, so these matter too.
+  for (const input of ['database/hr_budget_only.sql', 'scripts/apply_migrations.php', 'scripts/check_migration_contract.php']) {
+    test(`runs when only ${input} changes`, async () => {
+      const push = await pushChange(input)
+      assert.equal(push.status, 0, push.stderr)
+      assert.notEqual(push.contract, null)
+    })
+  }
+
+  test('does not run for a change to another script', async () => {
+    const push = await pushChange('scripts/other.php')
+    assert.equal(push.status, 0, push.stderr)
+    assert.equal(push.contract, null)
+  })
+
+  test('says so when there is no mysql client', { skip: mysqlOnPath }, async () => {
+    const push = await pushChange('database/migrations/001_test.sql', { laragonHasMysql: false })
+    assert.equal(push.status, 0, push.stderr)
+    assert.equal(push.contract, null)
+    assert.match(push.stderr, /Migration contract SKIPPED/)
+  })
 })

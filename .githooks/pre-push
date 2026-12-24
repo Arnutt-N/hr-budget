@@ -131,10 +131,13 @@ fi
 
 # M8: a push that touches migrations must exercise the runner lifecycle on a
 # disposable schema. CI ignores migration-only diffs, so this is the gate that
-# actually sees them. The client is MYSQL_BIN, else Laragon's newest, else PATH.
-# Without one the contract is skipped with a notice; with one, a server that is
-# not running fails the push.
-if [ "$#" -gt 0 ] && git diff --name-only "$(git merge-base HEAD origin/main 2>/dev/null || echo HEAD~1)" HEAD -- database/migrations 2>/dev/null | grep -q .; then
+# actually sees them. The contract also imports the snapshot and drives the
+# runner, so a change to either, or to the contract itself, runs it too.
+# The client is MYSQL_BIN, else Laragon's newest, else PATH. Without one the
+# contract is skipped with a notice; with one, a server that is not running
+# fails the push.
+contract_inputs='database/migrations database/hr_budget_only.sql scripts/apply_migrations.php scripts/check_migration_contract.php'
+if [ "$#" -gt 0 ] && git diff --name-only "$(git merge-base HEAD origin/main 2>/dev/null || echo HEAD~1)" HEAD -- $contract_inputs 2>/dev/null | grep -q .; then
   mysql_bin=${MYSQL_BIN:-$(newest_executable "$laragon"/bin/mysql/mysql-*/bin/mysql.exe || command -v mysql 2>/dev/null)}
   if [ -n "$mysql_bin" ]; then
     (cd "$root" && MYSQL_BIN="$mysql_bin" PATH="$win_php_dir:$PATH" "$php_bin" scripts/check_migration_contract.php < /dev/null) || exit 1
