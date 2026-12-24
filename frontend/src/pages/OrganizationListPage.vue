@@ -20,7 +20,14 @@ import ListEmptyState from '@/components/ListEmptyState.vue'
 import RowActions from '@/components/RowActions.vue'
 import { useDeleteAction } from '@/composables/useDeleteAction'
 import { useNotify } from '@/composables/useNotify'
-import { ORG_TYPE_LABELS, isActiveOrganization } from '@/lib/organizationTree'
+import {
+  ORG_TYPE_LABELS,
+  needsParent,
+  TOP_TYPES,
+  isActiveOrganization,
+  parentAfterTypeChange,
+  parentOptions,
+} from '@/lib/organizationTree'
 import type { Organization } from '@/types/organization'
 import {
   useAllOrganizations,
@@ -50,9 +57,6 @@ const confirmOrganizationDelete = useDeleteAction(useDeleteOrganization(), {
   },
 })
 
-// หน่วยงาน menu holds only กระทรวง and กรม.
-const orgTypeOptions = ['ministry', 'department'].map((value) => ({ value, label: ORG_TYPE_LABELS[value] }))
-
 // The paged list can split a กรม from its กระทรวง, so names come from the full list.
 const { data: allOrganizations } = useAllOrganizations()
 const ministries = computed(() => (allOrganizations.value ?? []).filter((org) => org.org_type === 'ministry'))
@@ -63,18 +67,17 @@ function ministryName(org: Organization): string {
 }
 
 const showDialog = ref(false)
-const editingId = ref<number | null>(null)
+const editingUnit = ref<Organization | null>(null)
 const togglingId = ref<number | null>(null)
-const dialogTitle = computed(() => (editingId.value ? 'แก้ไขหน่วยงาน' : 'เพิ่มหน่วยงาน'))
-const editingParentId = ref<number | null>(null)
+const dialogTitle = computed(() => (editingUnit.value ? 'แก้ไขหน่วยงาน' : 'เพิ่มหน่วยงาน'))
 const saving = computed(() => createMutation.isPending.value || updateMutation.isPending.value)
 
-// A closed กระทรวง stays listed for the กรม that already sits under it.
-const ministryOptions = computed(() =>
-  ministries.value
-    .filter((org) => isActiveOrganization(org) || org.id === editingParentId.value)
-    .map((org) => ({ value: org.id, label: org.name_th })),
+// New units here are กระทรวง or กรม; an existing one can move to any level.
+const orgTypeOptions = computed(() =>
+  (editingUnit.value ? Object.keys(ORG_TYPE_LABELS) : TOP_TYPES).map((value) => ({ value, label: ORG_TYPE_LABELS[value] })),
 )
+
+const parentLabel = (orgType: string | undefined) => (orgType === 'department' ? 'กระทรวง' : 'ต้นสังกัด')
 
 const schema = toTypedSchema(
   z
@@ -87,8 +90,8 @@ const schema = toTypedSchema(
       is_active: z.boolean().optional(),
     })
     .superRefine((values, ctx) => {
-      if (values.org_type === 'department' && !values.parent_id) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['parent_id'], message: 'กรุณาเลือกกระทรวง' })
+      if (needsParent(values.org_type) && !values.parent_id) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['parent_id'], message: `กรุณาเลือก${parentLabel(values.org_type)}` })
       }
     }),
 )
@@ -98,19 +101,34 @@ const [code] = defineField('code')
 const [nameTh] = defineField('name_th')
 const [abbreviation] = defineField('abbreviation')
 const [orgType] = defineField('org_type')
-const [parentMinistryId] = defineField('parent_id')
+const [parentId] = defineField('parent_id')
 const [isActive] = defineField('is_active')
 
+// A closed parent stays listed for the unit that already sits under it.
+const parentChoices = computed(() =>
+  parentOptions(allOrganizations.value ?? [], orgType.value ?? '', {
+    unit: editingUnit.value,
+    currentParentId: editingUnit.value?.parent_id,
+  }),
+)
+
+function onTypeChange(type: string): void {
+  orgType.value = type
+  const unit = editingUnit.value
+  if (!unit) return
+  parentId.value = parentAfterTypeChange(allOrganizations.value ?? [], unit, parentChoices.value, parentId.value) ?? null
+}
+
 function openCreate(): void {
-  editingId.value = null
-  editingParentId.value = null
+  editingUnit.value = null
+  const openMinistries = parentOptions(allOrganizations.value ?? [], 'department')
   resetForm({
     values: {
       code: '',
       name_th: '',
       abbreviation: '',
       org_type: 'department',
-      parent_id: ministryOptions.value.length === 1 ? ministryOptions.value[0].value : null,
+      parent_id: openMinistries.length === 1 ? openMinistries[0].value : null,
       is_active: true,
     },
   })
@@ -118,8 +136,7 @@ function openCreate(): void {
 }
 
 function openEdit(org: Organization): void {
-  editingId.value = org.id
-  editingParentId.value = org.parent_id
+  editingUnit.value = org
   resetForm({
     values: {
       code: org.code,
@@ -135,11 +152,12 @@ function openEdit(org: Organization): void {
 
 const onSave = handleSubmit(async (values) => {
   // A กระทรวง is a root, whatever the hidden field last held.
-  const data = { ...values, parent_id: values.org_type === 'department' ? values.parent_id : null }
+  const data = { ...values, parent_id: needsParent(values.org_type) ? values.parent_id : null }
   try {
-    if (editingId.value) {
-      await updateMutation.mutateAsync({ id: editingId.value, data })
-      notify.success('แก้ไขหน่วยงานสำเร็จ')
+    if (editingUnit.value) {
+      await updateMutation.mutateAsync({ id: editingUnit.value.id, data })
+      const movedOut = !TOP_TYPES.includes(values.org_type)
+      notify.success('แก้ไขหน่วยงานสำเร็จ', movedOut ? 'ย้ายไปอยู่ในเมนูสำนัก/กองแล้ว' : undefined)
     } else {
       await createMutation.mutateAsync(data)
       notify.success('เพิ่มหน่วยงานสำเร็จ')
@@ -258,7 +276,7 @@ async function toggleActive(org: Organization, nextActive: boolean): Promise<voi
 
         <FormField id="org-type" labelled-by label="ประเภท" :error="errors.org_type">
           <Select
-            v-model="orgType"
+            :model-value="orgType"
             label-id="org-type"
             aria-labelledby="org-type-label"
             :options="orgTypeOptions"
@@ -266,29 +284,31 @@ async function toggleActive(org: Organization, nextActive: boolean): Promise<voi
             option-value="value"
             placeholder="-- เลือก --"
             fluid
+            @update:model-value="onTypeChange"
           />
         </FormField>
 
         <FormField
-          v-if="orgType === 'department'"
+          v-if="needsParent(orgType)"
           id="org-parent"
           labelled-by
-          label="กระทรวง"
+          :label="parentLabel(orgType)"
           :error="errors.parent_id"
         >
           <Select
-            v-model="parentMinistryId"
+            v-model="parentId"
             label-id="org-parent"
             aria-labelledby="org-parent-label"
-            :options="ministryOptions"
+            :options="parentChoices"
             option-label="label"
             option-value="value"
-            placeholder="-- เลือกกระทรวง --"
+            :placeholder="`-- เลือก${parentLabel(orgType)} --`"
+            filter
             fluid
           />
         </FormField>
 
-        <label v-if="editingId" class="flex items-center gap-2 text-sm">
+        <label v-if="editingUnit" class="flex items-center gap-2 text-sm">
           <Checkbox v-model="isActive" binary input-id="org-is-active" />
           ใช้งาน
         </label>

@@ -3,17 +3,19 @@ import type { Organization } from '@/types/organization'
 export const ORG_TYPE_LABELS: Record<string, string> = {
   ministry: 'กระทรวง',
   department: 'กรม',
-  division: 'กอง/สำนัก',
+  division: 'สำนัก/กอง',
   province: 'สำนักงานจังหวัด',
   section: 'กลุ่มงาน',
   office: 'สาขา',
 }
 
-/** กระทรวง 0, กรม 1, กอง/สำนัก 2, sub-units 3 and 4. */
+/** กระทรวง 0, กรม 1, สำนัก/กอง 2, sub-units 3 and 4. */
 const MAX_ORG_LEVEL = 4
 export const DIVISION_TYPES = ['division', 'province']
 export const SUB_UNIT_TYPES = ['section', 'office']
 const SUB_UNIT_PARENT_TYPES = [...DIVISION_TYPES, ...SUB_UNIT_TYPES]
+/** The levels the หน่วยงาน menu lists; the สำนัก/กอง menu lists everything below. */
+export const TOP_TYPES = ['ministry', 'department']
 
 export interface UnitTreeNode {
   key: string
@@ -36,6 +38,11 @@ export function canHaveSubUnits(org: Pick<Organization, 'org_type' | 'level'>): 
 
 export function isSubUnit(org: Pick<Organization, 'level'>): boolean {
   return Number(org.level) > 2
+}
+
+/** A กระทรวง is the root; every other level sits under a unit. */
+export function needsParent(orgType: string | undefined): boolean {
+  return orgType !== 'ministry'
 }
 
 function bySortOrder(a: Organization, b: Organization): number {
@@ -73,11 +80,14 @@ export function buildUnitTree(
   return (children.get(rootId) ?? []).flatMap((row) => build(row, !term))
 }
 
-/** Parents before children; `skipId` leaves that unit and everything under it out. */
-export function flattenUnitTree(nodes: readonly UnitTreeNode[], skipId?: number): UnitTreeNode[] {
-  return nodes.flatMap((node) =>
-    node.data.id === skipId ? [] : [node, ...flattenUnitTree(node.children, skipId)],
-  )
+/** Parents before children. */
+export function flattenUnitTree(nodes: readonly UnitTreeNode[]): UnitTreeNode[] {
+  return nodes.flatMap((node) => [node, ...flattenUnitTree(node.children)])
+}
+
+/** Every unit under `id` in tree order, closed ones included. */
+function unitsBelow(rows: readonly Organization[], id: number): Organization[] {
+  return flattenUnitTree(buildUnitTree(rows, id, { includeInactive: true })).map((node) => node.data)
 }
 
 /** Each unit's siblings, itself included, in display order. */
@@ -146,6 +156,60 @@ export function nextSortOrder(rows: readonly Organization[], parentId: number): 
 
 /** Open units at any depth below `id`, including those under a closed one. */
 export function countOpenSubUnits(rows: readonly Organization[], id: number): number {
-  const below = flattenUnitTree(buildUnitTree(rows, id, { includeInactive: true }))
-  return below.filter((node) => isActiveOrganization(node.data)).length
+  return unitsBelow(rows, id).filter(isActiveOrganization).length
+}
+
+/**
+ * Units a unit of `orgType` may sit under, never itself or anything below it. A
+ * closed unit is listed only when it is the current parent. `departmentId` keeps
+ * the parents of a sub-unit inside one กรม.
+ */
+export function parentOptions(
+  rows: readonly Organization[],
+  orgType: string,
+  {
+    unit = null,
+    currentParentId = null,
+    departmentId = null,
+  }: { unit?: Organization | null; currentParentId?: number | null; departmentId?: number | null } = {},
+): Array<{ value: number; label: string }> {
+  const excluded = new Set(unit ? [unit.id, ...unitsBelow(rows, unit.id).map((row) => row.id)] : [])
+  const sorted = [...rows].sort(bySortOrder)
+
+  let candidates: Organization[]
+  if (SUB_UNIT_TYPES.includes(orgType)) {
+    const roots = departmentId === null ? sorted.filter((row) => row.org_type === 'department').map((row) => row.id) : [departmentId]
+    candidates = roots.flatMap((id) => unitsBelow(rows, id)).filter(canHaveSubUnits)
+  } else {
+    const parentType = orgType === 'department' ? 'ministry' : DIVISION_TYPES.includes(orgType) ? 'department' : null
+    candidates = sorted.filter((row) => row.org_type === parentType)
+  }
+
+  const names = new Map(rows.map((row) => [row.id, row.name_th]))
+  return candidates
+    .filter((row) => !excluded.has(row.id) && (row.id === currentParentId || isActiveOrganization(row)))
+    .map((row) => ({
+      value: row.id,
+      // Sub-unit names repeat across กอง, so a sub-unit parent shows its own parent too.
+      label: isSubUnit(row) ? `${names.get(row.parent_id ?? 0)} / ${row.name_th}` : row.name_th,
+    }))
+}
+
+/** The parent to keep after a type change: the current pick if still allowed, else the nearest unit above that is. */
+export function parentAfterTypeChange(
+  rows: readonly Organization[],
+  unit: Organization,
+  options: ReadonlyArray<{ value: number }>,
+  current: number | null | undefined,
+): number | undefined {
+  const allowed = new Set(options.map((option) => option.value))
+  if (current != null && allowed.has(current)) return current
+
+  const parents = new Map(rows.map((row) => [row.id, row.parent_id]))
+  const seen = new Set<number>()
+  for (let id = unit.parent_id; id !== null && !seen.has(id); id = parents.get(id) ?? null) {
+    if (allowed.has(id)) return id
+    seen.add(id)
+  }
+  return undefined
 }

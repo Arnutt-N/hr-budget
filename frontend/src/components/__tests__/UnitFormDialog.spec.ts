@@ -41,10 +41,11 @@ function org(
 }
 
 const rows: Organization[] = [
+  org(1, null, 'ministry', 0, { name_th: 'กระทรวงหนึ่ง' }),
   org(2, 1, 'department', 1, { name_th: 'กรมหนึ่ง' }),
   org(3, 1, 'department', 1, { name_th: 'กรมสอง' }),
   org(10, 2, 'division', 2, { name_th: 'กองหนึ่ง', sort_order: 4 }),
-  org(12, 2, 'province', 2, { name_th: 'สำนักงานจังหวัด' }),
+  org(12, 2, 'division', 2, { name_th: 'สำนักงานจังหวัด', province_code: '50' }),
   org(13, 2, 'division', 2, { name_th: 'กองปิด', is_active: 0 }),
   org(110, 10, 'section', 3, { name_th: 'กลุ่มงานเอ', sort_order: 7 }),
   org(111, 110, 'section', 4, { name_th: 'งานลึกสุด' }),
@@ -78,16 +79,16 @@ describe('UnitFormDialog', () => {
     update.mockResolvedValue({})
   })
 
-  test('a new กอง/สำนัก starts under the department, after its last sibling', async () => {
+  test('a new สำนัก/กอง starts under the department, after its last sibling', async () => {
     const wrapper = open({ parentId: 2 })
     await flushPromises()
 
-    expect(wrapper.get('h2').text()).toBe('เพิ่มกอง/สำนัก')
+    expect(wrapper.get('h2').text()).toBe('เพิ่มสำนัก/กอง')
     expect(value(wrapper, '#unit-parent')).toBe('2')
     expect(value(wrapper, '#unit-type')).toBe('division')
     expect(value(wrapper, '#unit-sort-order')).toBe('5')
     expect(optionLabels(wrapper, '#unit-parent')).toEqual(['กรมหนึ่ง', 'กรมสอง'])
-    expect(optionLabels(wrapper, '#unit-type')).toEqual(['กอง/สำนัก', 'สำนักงานจังหวัด'])
+    expect(optionLabels(wrapper, '#unit-type')).toEqual(['สำนัก/กอง', 'สำนักงานจังหวัด'])
     expect(wrapper.find('#unit-is-active').exists()).toBe(false)
   })
 
@@ -139,6 +140,76 @@ describe('UnitFormDialog', () => {
     expect(optionLabels(wrapper, '#unit-parent')).toEqual(['สำนักงานจังหวัด', 'กองหนึ่ง', 'กองหนึ่ง / กลุ่มงานบี'])
   })
 
+  async function pickType(wrapper: VueWrapper, type: string): Promise<void> {
+    await wrapper.get('#unit-type').setValue(type)
+    await flushPromises()
+  }
+
+  test('an edit offers every level, so a กลุ่มงาน can become a สำนัก/กอง under its กรม', async () => {
+    const wrapper = open({ unit: byId(112) })
+    await flushPromises()
+    expect(optionLabels(wrapper, '#unit-type')).toEqual(['กระทรวง', 'กรม', 'สำนัก/กอง', 'สำนักงานจังหวัด', 'กลุ่มงาน', 'สาขา'])
+
+    await pickType(wrapper, 'division')
+
+    expect(value(wrapper, '#unit-parent')).toBe('2')
+    expect(optionLabels(wrapper, '#unit-parent')).toEqual(['กรมหนึ่ง', 'กรมสอง'])
+    await submit(wrapper)
+    await vi.waitFor(() => expect(update).toHaveBeenCalled())
+    expect(update.mock.calls[0][0].data).toMatchObject({ org_type: 'division', parent_id: 2 })
+    await flushPromises()
+    expect(wrapper.emitted('saved')).toEqual([[2]])
+  })
+
+  test('going back to the first level brings back the first parent', async () => {
+    const wrapper = open({ unit: byId(112) })
+    await flushPromises()
+
+    await pickType(wrapper, 'division')
+    await pickType(wrapper, 'section')
+
+    expect(value(wrapper, '#unit-parent')).toBe('10')
+  })
+
+  test('asks for a parent when nothing above the unit fits the new level', async () => {
+    const wrapper = open({ unit: byId(10) })
+    await flushPromises()
+
+    await pickType(wrapper, 'section')
+    expect(optionLabels(wrapper, '#unit-parent')).toEqual(['สำนักงานจังหวัด'])
+    await submit(wrapper)
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('กรุณาเลือกต้นสังกัด'))
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  test('says where a unit went when it becomes a กรม', async () => {
+    const wrapper = open({ unit: byId(112) })
+    await flushPromises()
+
+    await pickType(wrapper, 'department')
+    expect(value(wrapper, '#unit-parent')).toBe('1')
+    await submit(wrapper)
+
+    await vi.waitFor(() => expect(update).toHaveBeenCalled())
+    await flushPromises()
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ detail: 'ย้ายไปอยู่ในเมนูหน่วยงานแล้ว' }))
+  })
+
+  test('a กระทรวง has no parent field and sends none', async () => {
+    const wrapper = open({ unit: byId(112) })
+    await flushPromises()
+
+    await pickType(wrapper, 'ministry')
+    expect(wrapper.find('#unit-parent').exists()).toBe(false)
+    await submit(wrapper)
+
+    await vi.waitFor(() => expect(update).toHaveBeenCalled())
+    expect(update.mock.calls[0][0].data.parent_id).toBeNull()
+    await flushPromises()
+    expect(wrapper.emitted('saved')).toBeUndefined()
+  })
+
   test('shows Thai errors and saves nothing when empty', async () => {
     const wrapper = open({ parentId: 2 })
     await flushPromises()
@@ -169,7 +240,7 @@ describe('UnitFormDialog', () => {
       }),
     )
     await flushPromises()
-    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ summary: 'เพิ่มกอง/สำนักสำเร็จ' }))
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ summary: 'เพิ่มสำนัก/กองสำเร็จ' }))
     expect(wrapper.emitted('update:visible')).toEqual([[false]])
     expect(wrapper.emitted('saved')).toEqual([[2]])
   })
@@ -196,7 +267,7 @@ describe('UnitFormDialog', () => {
       }),
     )
     await flushPromises()
-    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ summary: 'แก้ไขกอง/สำนักสำเร็จ' }))
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ summary: 'แก้ไขสำนัก/กองสำเร็จ' }))
   })
 
   test('says the sub-units were closed too when an edit closes a unit that had open ones', async () => {
@@ -212,7 +283,7 @@ describe('UnitFormDialog', () => {
     await flushPromises()
     expect(update.mock.calls[0][0].data.is_active).toBe(false)
     expect(toastAdd).toHaveBeenCalledWith(
-      expect.objectContaining({ summary: 'แก้ไขกอง/สำนักสำเร็จ', detail: 'ปิดหน่วยย่อยที่อยู่ใต้ลงไปทั้งหมดด้วยแล้ว' }),
+      expect.objectContaining({ summary: 'แก้ไขสำนัก/กองสำเร็จ', detail: 'ปิดหน่วยย่อยที่อยู่ใต้ลงไปทั้งหมดด้วยแล้ว' }),
     )
     expect(wrapper.emitted('update:visible')).toEqual([[false]])
   })
@@ -231,7 +302,7 @@ describe('UnitFormDialog', () => {
   })
 
   test('shows the server message and stays open when saving fails', async () => {
-    create.mockRejectedValueOnce(new Error('กอง/สำนักต้องอยู่ภายใต้กรม'))
+    create.mockRejectedValueOnce(new Error('สำนัก/กองต้องอยู่ภายใต้กรม'))
     const wrapper = open({ parentId: 2 })
     await flushPromises()
 
@@ -241,7 +312,7 @@ describe('UnitFormDialog', () => {
 
     await vi.waitFor(() =>
       expect(toastAdd).toHaveBeenCalledWith(
-        expect.objectContaining({ summary: 'บันทึกไม่สำเร็จ', detail: 'กอง/สำนักต้องอยู่ภายใต้กรม' }),
+        expect.objectContaining({ summary: 'บันทึกไม่สำเร็จ', detail: 'สำนัก/กองต้องอยู่ภายใต้กรม' }),
       ),
     )
     expect(wrapper.emitted('update:visible')).toBeUndefined()

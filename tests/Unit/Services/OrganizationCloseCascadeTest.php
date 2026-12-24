@@ -9,7 +9,7 @@ use App\Dtos\UpdateOrganizationDto;
 use App\Services\OrganizationService;
 use PHPUnit\Framework\Attributes\DataProvider;
 
-/** O06: closing a กอง/สำนัก or a sub-unit closes everything under it. */
+/** O06: closing a สำนัก/กอง or a sub-unit closes everything under it. */
 final class OrganizationCloseCascadeTest extends RbacSqliteTestCase
 {
     public function test_closing_a_division_closes_every_level_below_it(): void

@@ -13,7 +13,7 @@ use App\Services\OrganizationService;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
- * The tree the owner designed: กระทรวง → กรม → กอง/สำนัก (สำนักงานยุติธรรมจังหวัด
+ * The tree the owner designed: กระทรวง → กรม → สำนัก/กอง (สำนักงานยุติธรรมจังหวัด
  * included) → at most two sub-unit levels.
  */
 final class OrganizationHierarchyTest extends RbacSqliteTestCase
@@ -142,6 +142,44 @@ final class OrganizationHierarchyTest extends RbacSqliteTestCase
         );
 
         $this->assertSame(3, $this->levelOf($this->ids['subsection']));
+    }
+
+    public function test_update_promotes_a_sub_unit_and_takes_its_sub_units_along(): void
+    {
+        $this->assertTrue($this->service->update('admin', $this->ids['section'], new UpdateOrganizationDto(
+            orgType: 'division',
+            parentId: $this->ids['department'],
+        )));
+
+        $this->assertSame(2, $this->levelOf($this->ids['section']));
+        $this->assertSame(3, $this->levelOf($this->ids['subsection']));
+    }
+
+    public function test_update_demotes_a_division_when_its_sub_units_still_fit(): void
+    {
+        $division = $this->seedUnit('OPS-IT', 'division', $this->ids['department'], 2);
+        $child = $this->seedUnit('IT-1', 'section', $division, 3);
+
+        $this->assertTrue($this->service->update('admin', $division, new UpdateOrganizationDto(
+            orgType: 'section',
+            parentId: $this->ids['division'],
+        )));
+
+        $this->assertSame(3, $this->levelOf($division));
+        $this->assertSame(4, $this->levelOf($child));
+    }
+
+    public function test_update_rejects_a_demotion_that_would_push_sub_units_too_deep(): void
+    {
+        $other = $this->seedUnit('OPS-IT', 'division', $this->ids['department'], 2);
+
+        $this->expectException(OrganizationRuleException::class);
+        $this->expectExceptionMessage('หน่วยงานย่อยที่อยู่ภายใต้');
+
+        $this->service->update('admin', $this->ids['division'], new UpdateOrganizationDto(
+            orgType: 'section',
+            parentId: $other,
+        ));
     }
 
     /** Rows seeded before the rule existed stay editable as long as they are not moved. */

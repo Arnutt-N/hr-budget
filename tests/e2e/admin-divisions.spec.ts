@@ -1,6 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 
-/** กอง/สำนัก menu: the organization tree under one department (TreeTable + Dialog). */
+/** สำนัก/กอง menu: the organization tree under one department (TreeTable + Dialog). */
 
 const ADMIN_EMAIL = 'admin@moj.go.th';
 const ADMIN_PASSWORD = 'admin123';
@@ -36,7 +36,7 @@ async function addUnit(page: Page, code: string, name: string): Promise<void> {
     await dialog.locator('#unit-code').fill(code);
     await dialog.locator('#unit-name').fill(name);
     await dialog.getByRole('button', { name: 'บันทึก' }).click();
-    await expect(toast(page, 'เพิ่มกอง/สำนักสำเร็จ')).toBeVisible({ timeout: 10000 });
+    await expect(toast(page, 'เพิ่มสำนัก/กองสำเร็จ')).toBeVisible({ timeout: 10000 });
 }
 
 /** A PrimeVue Select ignores clicks while its options load, so retry until it opens. */
@@ -53,7 +53,7 @@ async function confirmDelete(page: Page, code: string): Promise<void> {
     await page.getByRole('alertdialog').getByRole('button', { name: 'ลบ', exact: true }).click();
 }
 
-test.describe.serial('Admin กอง/สำนัก tree', () => {
+test.describe.serial('Admin สำนัก/กอง tree', () => {
     test.afterAll(async ({ browser }) => {
         // A failed run must not leave its rows behind; children go first.
         const page = await browser.newPage();
@@ -75,9 +75,9 @@ test.describe.serial('Admin กอง/สำนัก tree', () => {
         await loginAsAdmin(page);
         await page.goto('/divisions');
 
-        await expect(page.getByRole('heading', { level: 1, name: 'กอง/สำนัก' })).toBeVisible({ timeout: 15000 });
+        await expect(page.getByRole('heading', { level: 1, name: 'สำนัก/กอง' })).toBeVisible({ timeout: 15000 });
 
-        await page.getByRole('button', { name: 'เพิ่มกอง/สำนัก' }).click();
+        await page.getByRole('button', { name: 'เพิ่มสำนัก/กอง' }).click();
         const dialog = page.getByRole('dialog');
         await expect(dialog).toBeVisible();
 
@@ -87,7 +87,7 @@ test.describe.serial('Admin กอง/สำนัก tree', () => {
         await dialog.getByRole('button', { name: 'ยกเลิก' }).click();
     });
 
-    test('a new กอง/สำนัก reaches other pages without a reload', async ({ page }) => {
+    test('a new สำนัก/กอง reaches other pages without a reload', async ({ page }) => {
         // Two pages that each load the whole unit list, on a cold dev server.
         test.slow();
         await loginAsAdmin(page);
@@ -97,8 +97,8 @@ test.describe.serial('Admin กอง/สำนัก tree', () => {
         await expect(page.getByRole('option').nth(1)).toBeVisible({ timeout: 15000 });
         await page.keyboard.press('Escape');
 
-        await page.getByRole('link', { name: 'กอง/สำนัก', exact: true }).click();
-        await page.getByRole('button', { name: 'เพิ่มกอง/สำนัก' }).click();
+        await page.getByRole('link', { name: 'สำนัก/กอง', exact: true }).click();
+        await page.getByRole('button', { name: 'เพิ่มสำนัก/กอง' }).click();
         await addUnit(page, DIVISION_CODE, DIVISION_NAME);
         await page.getByRole('searchbox', { name: 'ค้นหาหน่วยงาน' }).fill(STAMP);
         await expect(unitRow(page, DIVISION_CODE)).toBeVisible();
@@ -153,8 +153,31 @@ test.describe.serial('Admin กอง/สำนัก tree', () => {
         await dialog.locator('#unit-abbr').fill('ทดสอบ');
         await dialog.getByRole('button', { name: 'บันทึก' }).click();
 
-        await expect(toast(page, 'แก้ไขกอง/สำนักสำเร็จ')).toBeVisible();
+        await expect(toast(page, 'แก้ไขสำนัก/กองสำเร็จ')).toBeVisible();
         await expect(unitRow(page, DIVISION_CODE)).toContainText('(ทดสอบ)');
+    });
+
+    test('a กลุ่มงาน can be raised to สำนัก/กอง and put back', async ({ page }) => {
+        await openOwnUnits(page);
+        await page.getByRole('checkbox', { name: 'แสดงที่ปิดใช้งาน' }).check();
+        const dialog = page.getByRole('dialog');
+        const pick = async (field: string, option: string): Promise<void> => {
+            await dialog.getByRole('combobox', { name: field }).click();
+            await page.getByRole('option', { name: option, exact: true }).click();
+        };
+
+        await unitRow(page, SUB_CODE).getByRole('button', { name: 'แก้ไข' }).click();
+        await pick('ประเภท', 'สำนัก/กอง');
+        await dialog.getByRole('button', { name: 'บันทึก' }).click();
+        await expect(dialog).toBeHidden();
+        await expect(unitRow(page, SUB_CODE)).toContainText('สำนัก/กอง');
+
+        await unitRow(page, SUB_CODE).getByRole('button', { name: 'แก้ไข' }).click();
+        await pick('ประเภท', 'กลุ่มงาน');
+        await pick('ต้นสังกัด', DIVISION_NAME);
+        await dialog.getByRole('button', { name: 'บันทึก' }).click();
+        await expect(dialog).toBeHidden();
+        await expect(unitRow(page, SUB_CODE)).toContainText('กลุ่มงาน');
     });
 
     test('a กอง with a sub-unit cannot be deleted; emptied, it can', async ({ page }) => {
@@ -169,6 +192,6 @@ test.describe.serial('Admin กอง/สำนัก tree', () => {
         await expect(unitRow(page, SUB_CODE)).toHaveCount(0);
         await confirmDelete(page, DIVISION_CODE);
         await expect(unitRow(page, DIVISION_CODE)).toHaveCount(0);
-        await expect(toast(page, 'ลบกอง/สำนักสำเร็จ').first()).toBeVisible();
+        await expect(toast(page, 'ลบสำนัก/กองสำเร็จ').first()).toBeVisible();
     });
 });

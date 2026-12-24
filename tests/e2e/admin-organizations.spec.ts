@@ -73,7 +73,7 @@ test.describe.serial('Admin organizations CRUD', () => {
 
         await expect(page.getByRole('heading', { level: 1, name: 'หน่วยงาน' })).toBeVisible({ timeout: 15000 });
         await expect(page.getByRole('cell', { name: 'กระทรวง', exact: true }).first()).toBeVisible();
-        await expect(page.getByRole('cell', { name: 'กอง/สำนัก', exact: true })).toHaveCount(0);
+        await expect(page.getByRole('cell', { name: 'สำนัก/กอง', exact: true })).toHaveCount(0);
         await expect(page.getByRole('cell', { name: 'กลุ่มงาน', exact: true })).toHaveCount(0);
         await expect(page.getByRole('cell', { name: 'สำนักงานจังหวัด', exact: true })).toHaveCount(0);
         await expect(page.getByRole('cell', { name: 'สาขา', exact: true })).toHaveCount(0);

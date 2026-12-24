@@ -15,13 +15,14 @@ import {
   DIVISION_TYPES,
   ORG_TYPE_LABELS,
   SUB_UNIT_TYPES,
-  buildUnitTree,
-  canHaveSubUnits,
-  flattenUnitTree,
+  TOP_TYPES,
   countOpenSubUnits,
   isActiveOrganization,
   isSubUnit,
+  needsParent,
   nextSortOrder,
+  parentAfterTypeChange,
+  parentOptions,
 } from '@/lib/organizationTree'
 import { useCreateOrganization, useUpdateOrganization } from '@/queries/useOrganizations'
 import type { Organization } from '@/types/organization'
@@ -47,52 +48,34 @@ const isDivisionLevel = computed(() =>
   props.unit ? DIVISION_TYPES.includes(props.unit.org_type ?? '') : props.parentId === props.departmentId,
 )
 const title = computed(
-  () => `${props.unit ? 'แก้ไข' : 'เพิ่ม'}${isDivisionLevel.value ? 'กอง/สำนัก' : 'หน่วยย่อย'}`,
+  () => `${props.unit ? 'แก้ไข' : 'เพิ่ม'}${isDivisionLevel.value ? 'สำนัก/กอง' : 'หน่วยย่อย'}`,
 )
 
+// A new unit starts at the level of the button pressed; an existing one can move to any level.
 const typeOptions = computed(() => {
-  const types = isDivisionLevel.value ? DIVISION_TYPES : SUB_UNIT_TYPES
-  const current = props.unit?.org_type
-  const offered = current && !types.includes(current) ? [current, ...types] : types
-  return offered.map((value) => ({ value, label: ORG_TYPE_LABELS[value] ?? value }))
-})
-
-const parentOptions = computed(() => {
-  // The current parent stays selectable even when closed, so the field is never blank.
-  const currentParentId = props.unit ? props.unit.parent_id : props.parentId
-  const selectable = (row: Organization): boolean => row.id === currentParentId || isActiveOrganization(row)
-
-  if (isDivisionLevel.value) {
-    return props.rows
-      .filter((row) => row.org_type === 'department' && selectable(row))
-      .map((row) => ({ value: row.id, label: row.name_th }))
-  }
-  if (props.departmentId === null) return []
-  const tree = buildUnitTree(props.rows, props.departmentId, { includeInactive: true })
-  const names = new Map(props.rows.map((row) => [row.id, row.name_th]))
-  return flattenUnitTree(tree, props.unit?.id)
-    .map((node) => node.data)
-    .filter((row) => canHaveSubUnits(row) && selectable(row))
-    .map((row) => ({
-      value: row.id,
-      // Sub-unit names repeat across กอง, so a sub-unit parent shows its own parent too.
-      label: isSubUnit(row) ? `${names.get(row.parent_id ?? 0)} / ${row.name_th}` : row.name_th,
-    }))
+  const types = props.unit ? Object.keys(ORG_TYPE_LABELS) : isDivisionLevel.value ? DIVISION_TYPES : SUB_UNIT_TYPES
+  return types.map((value) => ({ value, label: ORG_TYPE_LABELS[value] }))
 })
 
 const schema = toTypedSchema(
-  z.object({
-    code: z.string({ required_error: 'กรุณาระบุรหัส' }).min(1, 'กรุณาระบุรหัส').max(50, 'รหัสต้องไม่เกิน 50 ตัวอักษร'),
-    name_th: z
-      .string({ required_error: 'กรุณาระบุชื่อหน่วยงาน' })
-      .min(1, 'กรุณาระบุชื่อหน่วยงาน')
-      .max(255, 'ชื่อต้องไม่เกิน 255 ตัวอักษร'),
-    abbreviation: z.string().max(100, 'ชื่อย่อต้องไม่เกิน 100 ตัวอักษร').optional(),
-    parent_id: z.number({ required_error: 'กรุณาเลือกต้นสังกัด', invalid_type_error: 'กรุณาเลือกต้นสังกัด' }),
-    org_type: z.string({ required_error: 'กรุณาเลือกประเภท' }).min(1, 'กรุณาเลือกประเภท'),
-    sort_order: z.coerce.number().int('ลำดับต้องเป็นจำนวนเต็ม').min(0, 'ลำดับต้องไม่น้อยกว่า 0'),
-    is_active: z.boolean().optional(),
-  }),
+  z
+    .object({
+      code: z.string({ required_error: 'กรุณาระบุรหัส' }).min(1, 'กรุณาระบุรหัส').max(50, 'รหัสต้องไม่เกิน 50 ตัวอักษร'),
+      name_th: z
+        .string({ required_error: 'กรุณาระบุชื่อหน่วยงาน' })
+        .min(1, 'กรุณาระบุชื่อหน่วยงาน')
+        .max(255, 'ชื่อต้องไม่เกิน 255 ตัวอักษร'),
+      abbreviation: z.string().max(100, 'ชื่อย่อต้องไม่เกิน 100 ตัวอักษร').optional(),
+      parent_id: z.number().nullable().optional(),
+      org_type: z.string({ required_error: 'กรุณาเลือกประเภท' }).min(1, 'กรุณาเลือกประเภท'),
+      sort_order: z.coerce.number().int('ลำดับต้องเป็นจำนวนเต็ม').min(0, 'ลำดับต้องไม่น้อยกว่า 0'),
+      is_active: z.boolean().optional(),
+    })
+    .superRefine((values, ctx) => {
+      if (needsParent(values.org_type) && !values.parent_id) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['parent_id'], message: 'กรุณาเลือกต้นสังกัด' })
+      }
+    }),
 )
 
 const { defineField, handleSubmit, errors, resetForm } = useForm({ validationSchema: schema })
@@ -104,9 +87,20 @@ const [orgType] = defineField('org_type')
 const [sortOrder] = defineField('sort_order')
 const [isActive] = defineField('is_active')
 
+const parentChoices = computed(() =>
+  parentOptions(props.rows, orgType.value ?? '', {
+    unit: props.unit,
+    currentParentId: props.unit ? props.unit.parent_id : props.parentId,
+    departmentId: props.departmentId,
+  }),
+)
+
 function defaultType(parentId: number | null): string {
   if (isDivisionLevel.value) return 'division'
-  return props.rows.find((row) => row.id === parentId)?.org_type === 'province' ? 'office' : 'section'
+  const owner = props.rows.find((row) => row.id === parentId)
+  // A provincial office's sub-units are its branches; province_code marks an office.
+  const isOffice = !!owner && !isSubUnit(owner) && (owner.org_type === 'province' || !!owner.province_code)
+  return isOffice ? 'office' : 'section'
 }
 
 function initialValues() {
@@ -148,34 +142,42 @@ function onParentChange(id: number): void {
   if (!isDivisionLevel.value) orgType.value = defaultType(id)
 }
 
-async function save(write: () => Promise<unknown>, parentId: number, success: string, detail?: string): Promise<void> {
+function onTypeChange(type: string): void {
+  orgType.value = type
+  if (!props.unit) return
+  parent.value = parentAfterTypeChange(props.rows, props.unit, parentChoices.value, parent.value)
+}
+
+async function save(write: () => Promise<unknown>, parentId: number | null, success: string, detail?: string): Promise<void> {
   try {
     await write()
     notify.success(success, detail)
     visible.value = false
-    emit('saved', parentId)
+    if (parentId !== null) emit('saved', parentId)
   } catch (e: unknown) {
     notify.failure('บันทึกไม่สำเร็จ', e)
   }
 }
 
-const onSave = handleSubmit(async ({ is_active: active, abbreviation: abbr, ...fields }) => {
+const onSave = handleSubmit(async ({ is_active: active, abbreviation: abbr, ...values }) => {
+  // A กระทรวง is a root, whatever the hidden field last held.
+  const fields = { ...values, parent_id: needsParent(values.org_type) ? (values.parent_id ?? null) : null }
   const unit = props.unit
   if (!unit) {
     const data = { ...fields, abbreviation: abbr || undefined }
-    return save(() => createMutation.mutateAsync(data), fields.parent_id, 'เพิ่มกอง/สำนักสำเร็จ')
+    return save(() => createMutation.mutateAsync(data), fields.parent_id, 'เพิ่มสำนัก/กองสำเร็จ')
   }
 
   const closes = !active && isActiveOrganization(unit)
   const openSubUnits = closes ? countOpenSubUnits(props.rows, unit.id) : 0
   const data = { ...fields, abbreviation: abbr ?? '', is_active: active }
+  const detail = TOP_TYPES.includes(fields.org_type)
+    ? 'ย้ายไปอยู่ในเมนูหน่วยงานแล้ว'
+    : openSubUnits
+      ? 'ปิดหน่วยย่อยที่อยู่ใต้ลงไปทั้งหมดด้วยแล้ว'
+      : undefined
   const update = () =>
-    save(
-      () => updateMutation.mutateAsync({ id: unit.id, data }),
-      fields.parent_id,
-      'แก้ไขกอง/สำนักสำเร็จ',
-      openSubUnits ? 'ปิดหน่วยย่อยที่อยู่ใต้ลงไปทั้งหมดด้วยแล้ว' : undefined,
-    )
+    save(() => updateMutation.mutateAsync({ id: unit.id, data }), fields.parent_id, 'แก้ไขสำนัก/กองสำเร็จ', detail)
   if (closes) confirmCloseUnit(unit.name_th, openSubUnits, update)
   else await update()
 })
@@ -210,12 +212,12 @@ const onSave = handleSubmit(async ({ is_active: active, abbreviation: abbr, ...f
         <InputText id="unit-abbr" v-model.trim="abbreviation" maxlength="100" fluid />
       </FormField>
 
-      <FormField id="unit-parent" labelled-by label="ต้นสังกัด" :error="errors.parent_id">
+      <FormField v-if="needsParent(orgType)" id="unit-parent" labelled-by label="ต้นสังกัด" :error="errors.parent_id">
         <Select
           :model-value="parent"
           label-id="unit-parent"
           aria-labelledby="unit-parent-label"
-          :options="parentOptions"
+          :options="parentChoices"
           option-label="label"
           option-value="value"
           placeholder="-- เลือก --"
@@ -227,13 +229,14 @@ const onSave = handleSubmit(async ({ is_active: active, abbreviation: abbr, ...f
 
       <FormField id="unit-type" labelled-by label="ประเภท" :error="errors.org_type">
         <Select
-          v-model="orgType"
+          :model-value="orgType"
           label-id="unit-type"
           aria-labelledby="unit-type-label"
           :options="typeOptions"
           option-label="label"
           option-value="value"
           fluid
+          @update:model-value="onTypeChange"
         />
       </FormField>
 

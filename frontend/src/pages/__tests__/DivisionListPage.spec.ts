@@ -143,11 +143,11 @@ describe('DivisionListPage', () => {
     expect(row(wrapper, 'กองที่ปิดแล้ว').text()).toContain('ไม่ใช้งาน')
   })
 
-  test('adds a กอง/สำนัก under the selected department', async () => {
+  test('adds a สำนัก/กอง under the selected department', async () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    await button(wrapper, 'เพิ่มกอง/สำนัก')!.trigger('click')
+    await button(wrapper, 'เพิ่มสำนัก/กอง')!.trigger('click')
     await wrapper.get('#unit-code').setValue('NEW')
     await wrapper.get('#unit-name').setValue('กองใหม่')
     await wrapper.get('form').trigger('submit')
@@ -158,7 +158,7 @@ describe('DivisionListPage', () => {
       ),
     )
     await flushPromises()
-    expect(lastToast()).toBe('เพิ่มกอง/สำนักสำเร็จ')
+    expect(lastToast()).toBe('เพิ่มสำนัก/กองสำเร็จ')
     expect(wrapper.find('form').exists()).toBe(false)
   })
 
@@ -202,7 +202,7 @@ describe('DivisionListPage', () => {
       }),
     )
     await flushPromises()
-    expect(lastToast()).toBe('แก้ไขกอง/สำนักสำเร็จ')
+    expect(lastToast()).toBe('แก้ไขสำนัก/กองสำเร็จ')
   })
 
   test('closes and reopens a unit from the table', async () => {
@@ -264,7 +264,7 @@ describe('DivisionListPage', () => {
       { id: 11, sort_order: 1 },
       { id: 10, sort_order: 2 },
     ])
-    expect(lastToast()).toBe('จัดลำดับกอง/สำนักสำเร็จ')
+    expect(lastToast()).toBe('จัดลำดับสำนัก/กองสำเร็จ')
   })
 
   test('search opens the path to a match and stops reordering', async () => {
@@ -310,6 +310,6 @@ describe('DivisionListPage', () => {
     await flushPromises()
 
     expect(remove).toHaveBeenCalledWith(11)
-    expect(lastToast()).toBe('ลบกอง/สำนักสำเร็จ')
+    expect(lastToast()).toBe('ลบสำนัก/กองสำเร็จ')
   })
 })

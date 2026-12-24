@@ -62,7 +62,8 @@ vi.mock('@/queries/useOrganizations', () => ({
   useDeleteOrganization: () => ({ mutateAsync: mockMutateDelete, isPending: ref(false) }),
 }))
 
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
+const toastAdd = vi.fn()
+vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
 
 vi.mock('@/composables/useDeleteConfirm', () => ({
   useDeleteConfirm: () => vi.fn(),
@@ -191,5 +192,42 @@ describe('OrganizationListPage ministry field', () => {
       'กระทรวงยุติธรรม',
       'กระทรวงเดิม',
     ])
+  })
+
+  const options = (wrapper: VueWrapper, selector: string): string[] =>
+    wrapper.get(selector).findAll('option').map((o) => o.text())
+
+  it('offers only กระทรวง and กรม for a new unit, and every level for an existing one', async () => {
+    const wrapper = mountPage()
+    await click(wrapper, 'เพิ่มหน่วยงาน')
+    expect(options(wrapper, '#org-type')).toEqual(['กระทรวง', 'กรม'])
+    expect(wrapper.find('#org-is-active').exists()).toBe(false)
+
+    await click(wrapper, 'ยกเลิก')
+    await click(wrapper, 'แก้ไข', 1)
+    expect(options(wrapper, '#org-type')).toEqual(['กระทรวง', 'กรม', 'สำนัก/กอง', 'สำนักงานจังหวัด', 'กลุ่มงาน', 'สาขา'])
+    expect(wrapper.find('#org-is-active').exists()).toBe(true)
+  })
+
+  it('moves a กรม down to สำนัก/กอง under another กรม', async () => {
+    const wrapper = mountPage()
+    await click(wrapper, 'แก้ไข', 1)
+
+    await wrapper.get('#org-type').setValue('division')
+    await flushPromises()
+    expect(options(wrapper, '#org-parent')).toEqual(['กรมเดิม'])
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    await vi.waitFor(() => expect(wrapper.text()).toContain('กรุณาเลือกต้นสังกัด'))
+    expect(mockMutateUpdate).not.toHaveBeenCalled()
+
+    await wrapper.get('#org-parent').setValue('8')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    await vi.waitFor(() => expect(mockMutateUpdate).toHaveBeenCalled())
+    expect(mockMutateUpdate.mock.calls[0][0]).toMatchObject({ id: 7, data: { org_type: 'division', parent_id: 8 } })
+    await flushPromises()
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ detail: 'ย้ายไปอยู่ในเมนูสำนัก/กองแล้ว' }))
   })
 })

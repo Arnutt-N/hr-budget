@@ -19,9 +19,9 @@ describe('useDeleteAction', () => {
   test('asks with the delete confirm and deletes nothing until accepted', () => {
     const mutateAsync = vi.fn().mockResolvedValue(undefined)
 
-    useDeleteAction({ mutateAsync }, { success: 'ลบกอง/สำนักสำเร็จ' })('ยืนยันลบกอง/สำนัก "กองแผน"?', 10)
+    useDeleteAction({ mutateAsync }, { success: 'ลบสำนัก/กองสำเร็จ' })('ยืนยันลบสำนัก/กอง "กองแผน"?', 10)
 
-    expect(confirmation()).toMatchObject({ header: 'ยืนยันการลบ', message: 'ยืนยันลบกอง/สำนัก "กองแผน"?', acceptLabel: 'ลบ' })
+    expect(confirmation()).toMatchObject({ header: 'ยืนยันการลบ', message: 'ยืนยันลบสำนัก/กอง "กองแผน"?', acceptLabel: 'ลบ' })
     expect(mutateAsync).not.toHaveBeenCalled()
     expect(addMock).not.toHaveBeenCalled()
   })
@@ -30,12 +30,12 @@ describe('useDeleteAction', () => {
     const mutateAsync = vi.fn().mockResolvedValue(undefined)
     const onDeleted = vi.fn()
 
-    useDeleteAction({ mutateAsync }, { success: 'ลบกอง/สำนักสำเร็จ', onDeleted })('ลบ?', 10)
+    useDeleteAction({ mutateAsync }, { success: 'ลบสำนัก/กองสำเร็จ', onDeleted })('ลบ?', 10)
     await confirmation().accept()
 
     expect(mutateAsync).toHaveBeenCalledWith(10)
     expect(addMock).toHaveBeenCalledOnce()
-    expect(addMock).toHaveBeenCalledWith({ severity: 'success', summary: 'ลบกอง/สำนักสำเร็จ', life: 3000 })
+    expect(addMock).toHaveBeenCalledWith({ severity: 'success', summary: 'ลบสำนัก/กองสำเร็จ', life: 3000 })
     expect(onDeleted).toHaveBeenCalledOnce()
   })
 
@@ -43,7 +43,7 @@ describe('useDeleteAction', () => {
     const mutateAsync = vi.fn().mockRejectedValue(new Error('ข้อมูลถูกใช้งานอยู่'))
     const onDeleted = vi.fn()
 
-    useDeleteAction({ mutateAsync }, { success: 'ลบกอง/สำนักสำเร็จ', onDeleted })('ลบ?', 10)
+    useDeleteAction({ mutateAsync }, { success: 'ลบสำนัก/กองสำเร็จ', onDeleted })('ลบ?', 10)
     await confirmation().accept()
 
     expect(addMock).toHaveBeenCalledOnce()

@@ -233,13 +233,43 @@ final class OrganizationService
         OrganizationHierarchy::assertPlacement($newType, $parent);
 
         $level = OrganizationHierarchy::levelUnder($parent);
-        $changesTier = OrganizationHierarchy::tier($newType) !== OrganizationHierarchy::tier($oldType);
-        if (($changesTier || $level >= OrganizationHierarchy::MAX_LEVEL) && $this->repo->findByParentId($id) !== []) {
+        // A move within the same tier only has the depth limit to respect, so a
+        // misplaced legacy row underneath does not pin its parent in place.
+        if (OrganizationHierarchy::tier($newType) !== OrganizationHierarchy::tier($oldType)) {
+            try {
+                $visited = [];
+                $this->assertSubUnitsFit($id, ['org_type' => $newType, 'level' => $level], $visited);
+            } catch (OrganizationRuleException $e) {
+                throw new OrganizationRuleException(
+                    'เปลี่ยนระดับไม่ได้ เพราะหน่วยงานย่อยที่อยู่ภายใต้จะผิดลำดับชั้น: ' . $e->getMessage()
+                );
+            }
+        } elseif ($level >= OrganizationHierarchy::MAX_LEVEL && $this->repo->findByParentId($id) !== []) {
             throw new OrganizationRuleException('ย้ายไม่ได้ เพราะยังมีหน่วยงานย่อยอยู่ภายใต้หน่วยงานนี้');
         }
 
         $columns = ['parent_id' => $newParentId, 'level' => $level];
         return $newType === $oldType ? $columns : ['org_type' => $newType, ...$columns];
+    }
+
+    /**
+     * Sub-units move with their unit, so each must still be allowed where it lands.
+     *
+     * @param array<string,mixed> $unit the unit as it will be after the move
+     * @param array<int,bool> $visited
+     * @throws OrganizationRuleException
+     */
+    private function assertSubUnitsFit(int $id, array $unit, array &$visited): void
+    {
+        $visited[$id] = true;
+        foreach ($this->repo->findByParentId($id) as $child) {
+            $childId = (int) $child['id'];
+            if (isset($visited[$childId])) {
+                continue;
+            }
+            OrganizationHierarchy::assertPlacement($child['org_type'] ?? null, $unit);
+            $this->assertSubUnitsFit($childId, ['level' => OrganizationHierarchy::levelUnder($unit)] + $child, $visited);
+        }
     }
 
     /** @param array<int,bool> $visited */

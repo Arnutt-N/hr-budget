@@ -277,7 +277,7 @@ function onLogout(): void {
 
           <RouterLink to="/divisions" class="nav-link" :aria-current="isCurrent('/divisions') ? 'page' : undefined" @click="sidebarOpen = false">
             <Building aria-hidden="true" class="h-5 w-5" />
-            <span class="ml-3">กอง/สำนัก</span>
+            <span class="ml-3">สำนัก/กอง</span>
           </RouterLink>
 
           <RouterLink to="/plans" class="nav-link" :aria-current="isCurrent('/plans') ? 'page' : undefined" @click="sidebarOpen = false">

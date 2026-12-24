@@ -153,7 +153,7 @@ class Organization
         return [
             self::TYPE_MINISTRY => 'กระทรวง',
             self::TYPE_DEPARTMENT => 'กรม',
-            self::TYPE_DIVISION => 'กอง/สำนัก',
+            self::TYPE_DIVISION => 'สำนัก/กอง',
             self::TYPE_SECTION => 'กลุ่มงาน',
             self::TYPE_PROVINCE => 'จังหวัด',
             self::TYPE_OFFICE => 'ส่วนราชการ'

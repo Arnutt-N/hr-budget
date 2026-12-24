@@ -9,13 +9,12 @@ import {
 } from '@/api/organizations'
 import { requireData, requireOk } from '@/composables/useApi'
 import { fetchAllPages } from '@/lib/fetchAllPages'
-import { isActiveOrganization } from '@/lib/organizationTree'
+import { isActiveOrganization, TOP_TYPES } from '@/lib/organizationTree'
 
 const QUERY_KEY = ['organizations'] as const
 const ORGANIZATION_PAGE_SIZE = 100
 
-// หน่วยงาน menu holds only กระทรวง and กรม; lower levels live under the กอง/สำนัก menu.
-export const UNIT_MENU_ORG_TYPES = ['ministry', 'department'] as const
+export const UNIT_MENU_ORG_TYPES = TOP_TYPES
 
 export function filterActiveOrganizations<T extends { is_active?: number | boolean | null }>(rows: T[]): T[] {
   return rows.filter(isActiveOrganization)

@@ -62,7 +62,7 @@ describe('ORG_TYPE_LABELS', () => {
     expect(ORG_TYPE_LABELS).toEqual({
       ministry: 'กระทรวง',
       department: 'กรม',
-      division: 'กอง/สำนัก',
+      division: 'สำนัก/กอง',
       province: 'สำนักงานจังหวัด',
       section: 'กลุ่มงาน',
       office: 'สาขา',
@@ -87,7 +87,7 @@ describe('isActiveOrganization', () => {
 })
 
 describe('canHaveSubUnits', () => {
-  test('allows กอง/สำนัก and sub-units above level 4', () => {
+  test('allows สำนัก/กอง and sub-units above level 4', () => {
     for (const type of ['division', 'province']) expect(canHaveSubUnits(org(1, 2, type, 2))).toBe(true)
     for (const type of ['section', 'office']) expect(canHaveSubUnits(org(1, 2, type, 3))).toBe(true)
   })
@@ -149,11 +149,10 @@ describe('buildUnitTree', () => {
 })
 
 describe('flattenUnitTree', () => {
-  test('lists parents before children and can leave one branch out', () => {
+  test('lists parents before children', () => {
     const tree = buildUnitTree(rows, 2)
 
     expect(flattenUnitTree(tree).map((node) => node.data.id)).toEqual([11, 110, 111, 10, 12, 120, 13, 130])
-    expect(flattenUnitTree(tree, 11).map((node) => node.data.id)).toEqual([10, 12, 120, 13, 130])
   })
 })
 

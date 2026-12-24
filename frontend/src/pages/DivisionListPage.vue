@@ -45,7 +45,7 @@ const { data, isLoading, isError, error } = useAllOrganizations()
 const rows = computed(() => data.value ?? [])
 const updateMutation = useUpdateOrganization()
 const reorderMutation = useReorderOrganizations()
-const confirmUnitDelete = useDeleteAction(useDeleteOrganization(), { success: 'ลบกอง/สำนักสำเร็จ' })
+const confirmUnitDelete = useDeleteAction(useDeleteOrganization(), { success: 'ลบสำนัก/กองสำเร็จ' })
 
 // ---------- filters ----------
 const departmentId = ref<number | null>(null)
@@ -131,7 +131,7 @@ async function moveUnit(org: Organization, direction: -1 | 1): Promise<void> {
   const updates = siblingOrderUpdates(siblings.value.get(org.id) ?? [], org.id, direction)
   if (updates.length === 0) return
   await notify.run(reorderMutation.mutateAsync(updates), {
-    success: 'จัดลำดับกอง/สำนักสำเร็จ',
+    success: 'จัดลำดับสำนัก/กองสำเร็จ',
     error: 'จัดลำดับไม่สำเร็จ',
   })
 }
@@ -164,7 +164,7 @@ async function toggleActive(org: Organization, nextActive: boolean): Promise<voi
 }
 
 function onDelete(org: Organization): void {
-  const kind = isSubUnit(org) ? 'หน่วยย่อย' : 'กอง/สำนัก'
+  const kind = isSubUnit(org) ? 'หน่วยย่อย' : 'สำนัก/กอง'
   confirmUnitDelete(`ยืนยันลบ${kind} "${org.name_th}"?`, org.id)
 }
 
@@ -193,8 +193,8 @@ function onSaved(parentId: number): void {
 
 <template>
   <div>
-    <PageHeader title="กอง/สำนัก">
-      <Button label="เพิ่มกอง/สำนัก" :disabled="departmentId === null" @click="openCreate(departmentId)">
+    <PageHeader title="สำนัก/กอง">
+      <Button label="เพิ่มสำนัก/กอง" :disabled="departmentId === null" @click="openCreate(departmentId)">
         <template #icon><Plus aria-hidden="true" class="h-4 w-4 shrink-0" /></template>
       </Button>
     </PageHeader>
@@ -239,7 +239,7 @@ function onSaved(parentId: number): void {
           class="overflow-hidden rounded-lg border border-dark-border shadow"
         >
           <template #empty>
-            <ListEmptyState :message="isSearching ? 'ไม่พบหน่วยงานที่ค้นหา' : 'ยังไม่มีข้อมูลกอง/สำนัก'" />
+            <ListEmptyState :message="isSearching ? 'ไม่พบหน่วยงานที่ค้นหา' : 'ยังไม่มีข้อมูลสำนัก/กอง'" />
           </template>
 
           <Column header="ชื่อ" expander :pt="togglerPt" style="min-width: 15rem">
