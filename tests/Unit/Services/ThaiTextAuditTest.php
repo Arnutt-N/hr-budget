@@ -44,6 +44,42 @@ final class ThaiTextAuditTest extends TestCase
         $this->assertFalse(thaiTextIsCorrupted('อะไร???'));
     }
 
+    public function testShortDamagedAbbreviationsAreFlagged(): void
+    {
+        // Each Thai character is three bytes, so one lost character reads as "???".
+        foreach (['???.???.???.', '???.???.', '???', '??? 2569'] as $damaged) {
+            $this->assertSame('question_run', thaiTextCorruptionKind($damaged), $damaged);
+        }
+    }
+
+    public function testShortQuestionRunsInReadableTextAreNotFlagged(): void
+    {
+        foreach (['Really???', 'Why??? When???', 'ตกลง??? ???', '??.??.', 'a??b'] as $natural) {
+            $this->assertNull(thaiTextCorruptionKind($natural), $natural);
+        }
+    }
+
+    public function testDoubleEncodedThaiIsFlagged(): void
+    {
+        $damaged = [
+            "เธ\u{0084}เธ\u{0099}",   // two characters, bytes with no cp874 letter
+            'เธฃเธฒ',                  // two characters, printable only
+            'เน€เธกเธฒ',               // leading vowel
+            "หน่วย: เธ\u{0084}",       // one damaged character beside intact text
+            'à¸„à¸™',                   // read as Latin-1 instead of cp874
+        ];
+        foreach ($damaged as $value) {
+            $this->assertSame('double_encoded', thaiTextCorruptionKind($value), bin2hex($value));
+        }
+    }
+
+    public function testThaiThatResemblesDoubleEncodingIsNotFlagged(): void
+    {
+        foreach (['เธอ', 'เธอเธอ', 'เนย', 'เนติบัณฑิตยสภา', 'อเนกเนตร', 'เนินเนื้อ', 'à la carte'] as $natural) {
+            $this->assertNull(thaiTextCorruptionKind($natural), $natural);
+        }
+    }
+
     public function testReplacementCharAndInvalidUtf8AreFlagged(): void
     {
         $this->assertSame('replacement_char', thaiTextCorruptionKind("bad\u{FFFD}name"));

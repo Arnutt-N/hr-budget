@@ -5,17 +5,21 @@ declare(strict_types=1);
 /**
  * ThaiText audit: pure detection of corrupted Thai text.
  *
- * Corruption pattern (Phase 1): every non-ASCII byte replaced by '?'.
- * Screening rule from handoff: 4+ consecutive '?' flags a value.
- * Short questions like a single '?' or '??' are natural text, not damage.
+ * Two kinds of damage have been seen:
+ *  - every non-ASCII byte replaced by '?'. One Thai character is three bytes,
+ *    so abbreviations read as "???.???." and never reach a run of four.
+ *  - UTF-8 bytes read as cp874 or Latin-1 and saved again (double encoding).
  * Also catches invalid UTF-8 and the U+FFFD replacement character.
  */
 
-// 4+ consecutive ? = corrupted. Natural text rarely has 4.
-// Heuristic limits (review finding 4): a short damaged name like "ก??"
-// slips through, and emphatic natural text with 4+ '?' is flagged. The
-// Phase 1 screen trades both for the 1457-row pattern from the handoff;
-// ambiguous short values go to manual review in Phase 2, not here.
+// C1 controls and "à¸" / "à¹" (the Latin-1 reading) never occur in real text.
+// Thai in UTF-8 starts E0 B8 or E0 B9, which cp874 reads as "เธ" or "เน". That
+// reading is flagged only as two three-character groups in a row, each ending
+// in a character that decodes back to Thai, so "เธอ" or "อเนกเนตร" do not match.
+const THAI_DOUBLE_ENCODED = '/[\x{0080}-\x{009F}]|à[¸¹]'
+    . '|(?:เธ[\x{00A0}ก-บ]|เน€'
+    . '|เ[ธน][\x{2013}\x{2014}\x{2018}\x{2019}\x{201C}\x{201D}\x{2022}\x{2026}]){2}/u';
+
 function thaiTextCorruptionKind(?string $value): ?string
 {
     if ($value === null || $value === '') {
@@ -26,11 +30,19 @@ function thaiTextCorruptionKind(?string $value): ?string
     if (!mb_check_encoding($value, 'UTF-8')) {
         return 'invalid_utf8';
     }
-    if (preg_match('/\?{4,}/', $value) === 1) {
+    // A run of 4+ '?' flags any value. A run of 3 flags it only when no Latin
+    // letter and no non-ASCII byte (so no Thai) survived: "อะไร???" and
+    // "Really???" stay clean. Known limits: "???" beside readable text slips
+    // through, and emphatic natural text with 4+ '?' is flagged.
+    if (str_contains($value, '????')
+        || (str_contains($value, '???') && preg_match('/[A-Za-z\x80-\xFF]/', $value) !== 1)) {
         return 'question_run';
     }
     if (str_contains($value, "\u{FFFD}")) {
         return 'replacement_char';
+    }
+    if (preg_match(THAI_DOUBLE_ENCODED, $value) === 1) {
+        return 'double_encoded';
     }
     return null;
 }
