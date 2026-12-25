@@ -60,8 +60,8 @@ Composer dependencies installed first. Run, in order:
 3. Run the migration with the same `.env` the app uses — it resolves the
    target from exported `DB_HOST` / `DB_PORT` / `DB_DATABASE` /
    `DB_USERNAME` / `DB_PASSWORD` first, then from the app `.env` when those
-   are not exported. The manifest currently lists 110 files, through
-   `124_abbreviate_central_units.sql` (`111_...` is gated, not listed):
+   are not exported. The manifest currently lists 112 files, through
+   `126_assign_line_item_divisions.sql` (`111_...` is gated, not listed):
 
    ```
    CONFIRM=yes php scripts/apply_migrations.php
@@ -126,7 +126,44 @@ SELECT COUNT(*) FROM organizations o JOIN organizations p ON p.id = o.parent_id
 ```
 
 The runner has no down command. To undo, run the rollback files by hand in
-reverse order, 124 down to 120.
+reverse order, 126 down to 120.
+
+### Checks around migrations 125–126
+
+125 moves budget rows from the four closed placeholder units to the active ones, and 126
+gives 59 reviewed FY 2569 line items a unit. Reports hide closed units, so moved rows
+become visible. Run 1–3 on the target **before** the maintenance window; all only read:
+
+```sql
+-- 1) Line items that become visible, per year. Check that every amount is meant to show.
+SELECT b.fiscal_year, COUNT(*), SUM(b.allocated_pba), SUM(b.allocated_received), SUM(b.disbursed)
+  FROM budget_line_items b
+  JOIN organizations o ON o.id = COALESCE(b.section_id, b.division_id, b.department_id, b.ministry_id)
+ WHERE o.code IN ('MN-2044', 'DP-0869', 'DV-5bc1', 'SC-ff2b') GROUP BY b.fiscal_year;
+
+-- 2) Disbursements left on the closed units. 125 does not move them: the shipped snapshot has only test figures.
+--    If the target holds real ones, stop and decide where they belong first.
+SELECT o.code, t.fiscal_year, COUNT(*), SUM(t.allocated), SUM(t.disbursed)
+  FROM budget_trackings t JOIN organizations o ON o.id = t.organization_id
+ WHERE o.code IN ('MN-2044', 'DP-0869', 'DV-5bc1', 'SC-ff2b') GROUP BY o.code, t.fiscal_year;
+
+-- 3) Other tables that may point at the closed units. Run the statements it prints.
+--    125 covers only budget_line_items, budget_requests, folders and source_of_truth_mappings.
+SELECT CONCAT('SELECT ''', TABLE_NAME, '.', COLUMN_NAME, ''', COUNT(*) FROM `', TABLE_NAME,
+              '` t JOIN organizations o ON o.id = t.`', COLUMN_NAME,
+              '` WHERE o.code IN (''MN-2044'', ''DP-0869'', ''DV-5bc1'', ''SC-ff2b'');')
+  FROM information_schema.KEY_COLUMN_USAGE
+ WHERE TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME = 'organizations'
+   AND TABLE_NAME <> 'organizations';
+```
+
+After the migration, expect `125` rows for every column that held a closed unit and 59 rows for
+`126`. Fewer than 59 means some line items differ from the reviewed ones and kept no unit:
+
+```sql
+SELECT migration, table_name, column_name, COUNT(*) FROM organization_remap_log
+ GROUP BY migration, table_name, column_name;
+```
 
 ### Vault access rollout
 

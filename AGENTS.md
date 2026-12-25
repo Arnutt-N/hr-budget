@@ -363,7 +363,7 @@ supported surface.
 
 - **No migration framework.** Files in `database/migrations/` are hand-written SQL applied via
   the runners in that directory (`run_migrations.bat` / `run_migrations.sh`, shell out to
-  `mysql` CLI). Range currently `001`–`124` in the manifest (110 entries; migration 111 is gated).
+  `mysql` CLI). Range currently `001`–`126` in the manifest (112 entries; migration 111 is gated).
 - **`organizations` is the single unit tree** (ministry level 0, department 1, สำนัก/กอง and
   สำนักงานจังหวัด 2, sub-units 3–4). `OrganizationHierarchy` decides what may sit where, and
   closing a สำนัก/กอง or sub-unit closes everything under it. The หน่วยงาน menu edits the top two
@@ -405,6 +405,11 @@ supported surface.
   every response carries `data_source` (`snapshot` | `tracking`) plus `as_of_date`. Passing
   `?source=tracking` to the dashboard, analytics or budget-execution endpoint forces the
   tracking path.
+- **`budget_line_items` org columns hold `organizations.id`** (`ministry_id`, `department_id`,
+  `division_id`, `section_id`), not `divisions.id`, and have no foreign key. Migrations 125–126 moved
+  them off the closed placeholder units `MN-2044`, `DP-0869`, `DV-5bc1` and `SC-ff2b`; the old values
+  are in `organization_remap_log`. 125 leaves `budget_trackings` and `disbursement_sessions` on the
+  closed units on purpose (#237).
 - **Number collisions exist:** `022_*` (two files), `023_*` (two files), `024_*` (two files).
   Several numbers are skipped (`005`, `006`, `020`, `030`, `039`, `042–049`, `055–059`).
   **Check the directory before adding a new one, don't just increment the highest existing number.**

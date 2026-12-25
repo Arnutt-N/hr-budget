@@ -51,7 +51,7 @@ pinned SHA proves nothing about the release candidate.
 | Code SHA | `git rev-parse HEAD` on the release branch | Full 40 character SHA |
 | Deploy artifact SHA | Same code SHA, checked with `--git` | Full 40 character SHA must differ from a short SHA. Reject short forms. |
 | Database snapshot | `database/hr_budget_only.sql` lineage constant in `scripts/apply_migrations.php` | Lineage string, currently `hr_budget_only.sql@fiscal-p2` |
-| Manifest tail | Last line of `database/migrations/migrations.manifest` | Currently `124_abbreviate_central_units.sql` (110 entries). Migration 111 is gated and absent from the manifest. |
+| Manifest tail | Last line of `database/migrations/migrations.manifest` | Currently `126_assign_line_item_divisions.sql` (112 entries). Migration 111 is gated and absent from the manifest. |
 | Test database | Local test run | Must end in `_test`, normally `hr_budget_test`. The suite refuses any other name. |
 | Plesk live SHA | Plesk Git pull target on `main` | Record before deploy for rollback. See section 3. |
 
