@@ -49,5 +49,11 @@ final class SnapshotDumpTest extends TestCase
             preg_match_all('/\?{3,}/', $sql),
             'database/hr_budget_only.sql holds runs of "?" where Thai text was lost'
         );
+        // UTF-8 bytes read as a single-byte code page leave C1 control characters behind.
+        self::assertSame(
+            0,
+            preg_match_all('/[\x{0080}-\x{009F}]/u', $sql),
+            'database/hr_budget_only.sql holds double-encoded Thai text'
+        );
     }
 }
