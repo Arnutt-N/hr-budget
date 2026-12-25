@@ -33,4 +33,21 @@ final class SnapshotDumpTest extends TestCase
 
         self::assertSame([], $found, 'database/hr_budget_only.sql must not embed CREATE DATABASE or USE');
     }
+
+    /**
+     * A dump taken or reloaded through a non-UTF-8 connection turns every byte of
+     * a Thai character into '?', so one lost character reads as '???'.
+     */
+    public function test_snapshot_keeps_its_thai_text(): void
+    {
+        $sql = (string) file_get_contents(dirname(__DIR__, 3) . '/database/hr_budget_only.sql');
+
+        self::assertTrue(mb_check_encoding($sql, 'UTF-8'), 'the snapshot must be valid UTF-8');
+        self::assertStringNotContainsString("\u{FFFD}", $sql);
+        self::assertSame(
+            0,
+            preg_match_all('/\?{3,}/', $sql),
+            'database/hr_budget_only.sql holds runs of "?" where Thai text was lost'
+        );
+    }
 }
