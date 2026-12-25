@@ -13,7 +13,9 @@ declare(strict_types=1);
  * the target database name explicitly (e.g. hr_budget_test).
  *
  * Output: per-table and per-column counts of corrupted cells.
- * Corruption = 4+ consecutive '?', U+FFFD, or invalid UTF-8.
+ * Corruption = '?' left where Thai was lost, double-encoded text, U+FFFD, or
+ * invalid UTF-8. Rules and their limits: lib/thai_text_audit_lib.php. --json
+ * names the kind of each finding.
  * Exit code 0 always on successful scan (findings are data, not failure).
  */
 

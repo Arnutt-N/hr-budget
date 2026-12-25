@@ -94,6 +94,28 @@ final class ThaiRepairPlanTest extends TestCase
         $this->assertSame(1, $plan['summary']['conflict']);
     }
 
+    public function testShortDamagedAbbreviationIsRepaired(): void
+    {
+        $plan = $this->plan(
+            ['organizations' => ['1' => $this->org('1', 'MOJ', 'ค.ต.น.')]],
+            ['organizations' => ['1' => $this->org('1', 'MOJ', '???.???.???.')]]
+        );
+        $this->assertSame(1, $plan['summary']['repair']);
+        $this->assertSame('ค.ต.น.', $plan['decisions'][0]['clean']);
+    }
+
+    public function testDoubleEncodedCleanValueIsNeverProposed(): void
+    {
+        $tainted = "A เธ\u{0084}เธ\u{0099}";
+        $corrupt = 'A ' . str_repeat('?', strlen($tainted) - 2);
+        $plan = $this->plan(
+            ['organizations' => ['1' => $this->org('1', 'MOJ', $tainted)]],
+            ['organizations' => ['1' => $this->org('1', 'MOJ', $corrupt)]]
+        );
+        $this->assertSame(0, $plan['summary']['repair']);
+        $this->assertSame('clean_value_tainted', $plan['decisions'][0]['reason']);
+    }
+
     public function testMissingCleanRowIsSkip(): void
     {
         $plan = $this->plan(

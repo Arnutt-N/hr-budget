@@ -7,7 +7,12 @@ declare(strict_types=1);
  *
  * Usage:
  *   php scripts/plan_thai_repair.php --clean=PATH --current=PATH [--json] [--out=FILE] [--keys=table:column,...]
- *   php scripts/plan_thai_repair.php --clean-git=6a23964
+ *   php scripts/plan_thai_repair.php --clean=database/hr_budget_only.sql --current=DUMP
+ *
+ * The clean side must be undamaged. database/hr_budget_only.sql is undamaged
+ * from commit 8754480 on; older revisions hold '?' or double-encoded text, so
+ * do not give --clean-git an earlier one. --current defaults to that same file:
+ * pass a dump of the database you want to repair.
  *
  * Reads two seed SQL dumps, matches rows by id plus optional --keys, and
  * prints the repair plan. Writes nothing to any database. The optional
