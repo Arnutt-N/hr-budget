@@ -110,3 +110,5 @@
 122_abbreviate_provincial_offices.sql
 123_recode_provincial_offices.sql
 124_abbreviate_central_units.sql
+125_remap_legacy_organizations.sql
+126_assign_line_item_divisions.sql
