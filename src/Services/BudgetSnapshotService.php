@@ -77,6 +77,7 @@ final class BudgetSnapshotService
                 'fiscal_year' => $fiscalYear,
                 'allocated_pba' => 0.0,
                 'allocated_received' => 0.0,
+                'act_returned' => 0.0,
                 'transfer' => 0.0,
                 'allocated' => 0.0,
                 'disbursed' => 0.0,
@@ -93,12 +94,13 @@ final class BudgetSnapshotService
 
         $row = $this->repo->latestOrgSummary($fiscalYear, $orgIds, $asOfDate);
         $allocatedReceived = $row['allocated_received'];
+        $actReturned = $row['act_returned'];
         $transfer = $row['transfer'];
         $disbursed = $row['disbursed'];
         $pending = $row['pending'];
         $po = $row['po'];
 
-        $totalBudget = $allocatedReceived + $transfer;
+        $totalBudget = $allocatedReceived + $actReturned + $transfer;
         $totalUsed = $disbursed + $pending + $po;
         $remaining = $totalBudget - $totalUsed;
         $usedPercent = $totalBudget > 0 ? ($totalUsed / $totalBudget) * 100 : 0.0;
@@ -110,6 +112,7 @@ final class BudgetSnapshotService
             'allocated' => $allocatedReceived,
             'allocated_pba' => $row['allocated_pba'],
             'allocated_received' => $allocatedReceived,
+            'act_returned' => $actReturned,
             'transfer' => $transfer,
             'disbursed' => $disbursed,
             'pending' => $pending,
@@ -178,7 +181,10 @@ final class BudgetSnapshotService
     {
         $canonical = [];
         foreach ($rows as $row) {
-            $canonical[] = [
+            $actReturned = self::scaleStatic($row['act_returned'] ?? '0');
+            // Hashed only when present: a file from before the column existed keeps
+            // the hash (= batch id) it was imported under.
+            $canonical[] = ($actReturned === '0.00' ? [] : ['act_returned' => $actReturned]) + [
                 'organization_id' => (int) ($row['organization_id'] ?? 0),
                 'fiscal_year' => (int) ($row['fiscal_year'] ?? 0),
                 'snapshot_scope' => (string) ($row['snapshot_scope'] ?? 'org_total'),
@@ -324,8 +330,8 @@ final class BudgetSnapshotService
     /**
      * Validate rows, then (unless dry-run) upsert them in one batch.
      *
-     * A row must satisfy net_budget = allocated_received + transfer and
-     * remaining = net_budget - disbursed - pending - po_commitment within
+     * A row must satisfy net_budget = allocated_received + act_returned + transfer
+     * and remaining = net_budget - disbursed - pending - po_commitment within
      * 0.05 baht; the checks run in bc math, not float comparison.
      *
      * $allowedOrgIds is the caller's disbursement.record org scope: null means
@@ -363,8 +369,11 @@ final class BudgetSnapshotService
         $unmatched = [];
 
         // One existence query per table for the whole batch, not one per row.
-        $orgIds = array_map(static fn (array $r): int => (int) ($r['organization_id'] ?? 0), $rows);
-        $knownOrgs = $this->repo->existingOrganizationIds(array_values(array_unique($orgIds)));
+        $knownOrgs = $this->repo->existingOrganizationIds(array_values(array_unique([
+            ...array_map('intval', array_column($rows, 'organization_id')),
+            ...array_map('intval', array_column($rows, 'holder_organization_id')),
+        ])));
+        $transferErrors = $this->transferErrors(array_values($rows));
         $allowed = $allowedOrgIds === null
             ? null
             : array_fill_keys(array_map('intval', $allowedOrgIds), true);
@@ -383,7 +392,8 @@ final class BudgetSnapshotService
         }
 
         foreach (array_values($rows) as $index => $row) {
-            $rowErrors = $this->reconcile($row, $knownOrgs, $allowed, $knownDimensions);
+            $rowErrors = $this->reconcile($row, $knownOrgs, $allowed, $knownDimensions)
+                + ($transferErrors[$index] ?? []);
             if ($rowErrors !== []) {
                 foreach ($rowErrors as $field => $message) {
                     $errors[] = ['index' => $index, 'field' => $field, 'message' => $message];
@@ -516,11 +526,7 @@ final class BudgetSnapshotService
                 continue;
             }
             $ytd = $this->scale($series[$month]['disbursed']);
-            $budget = bcadd(
-                $this->scale($series[$month]['allocated_received']),
-                $this->scale($series[$month]['transfer']),
-                self::MONEY_SCALE
-            );
+            $budget = $this->netBudget($series[$month]);
             $delta = bcsub($ytd, $previousYtd, self::MONEY_SCALE);
             if (bccomp($delta, '0', self::MONEY_SCALE) < 0) {
                 $hasNegative = true;
@@ -555,11 +561,7 @@ final class BudgetSnapshotService
         $budgetByMonth = [];
         foreach ($series as $month => $row) {
             $disbursedByMonth[(int) $month] = $row['disbursed'];
-            $budgetByMonth[(int) $month] = (float) bcadd(
-                $this->scale($row['allocated_received']),
-                $this->scale($row['transfer']),
-                self::MONEY_SCALE
-            );
+            $budgetByMonth[(int) $month] = (float) $this->netBudget($row);
         }
 
         $disbursedEnds = $this->quarterEndValues($disbursedByMonth);
@@ -632,8 +634,6 @@ final class BudgetSnapshotService
      */
     private function reconcile(array $row, array $knownOrgs, ?array $allowedOrgs, array $knownDimensions = []): array
     {
-        $allocatedReceived = $this->scale($row['allocated_received'] ?? '0');
-        $transfer = $this->scale($row['transfer'] ?? '0');
         $disbursed = $this->scale($row['disbursed'] ?? '0');
         $pending = $this->scale($row['pending'] ?? '0');
         $po = $this->scale($row['po_commitment'] ?? '0');
@@ -642,12 +642,20 @@ final class BudgetSnapshotService
 
         // fk_bms_org would otherwise reject the insert at commit time and turn
         // a bad row into a 500. Reject it as a field error instead.
-        $organizationId = (int) ($row['organization_id'] ?? 0);
-        if ($organizationId <= 0 || !isset($knownOrgs[$organizationId])) {
-            $errors['organization_id'] = 'ไม่พบหน่วยงานนี้ในระบบ';
-        } elseif ($allowedOrgs !== null && !isset($allowedOrgs[$organizationId])) {
-            // Outside the caller's disbursement.record org scope: cross-org write.
-            $errors['organization_id'] = 'ไม่มีสิทธิ์นำเข้าข้อมูลของหน่วยงานนี้';
+        // A transfer writes figures for two units, so both must be in the caller's
+        // scope; the receiving one may be missing (the report names no office).
+        $isRecipient = ($row['snapshot_scope'] ?? 'org_total') === 'transfer_recipient';
+        foreach ($isRecipient ? ['organization_id', 'holder_organization_id'] : ['organization_id'] as $field) {
+            if ($isRecipient && $field === 'organization_id' && ($row[$field] ?? null) === null) {
+                continue;
+            }
+            $organizationId = (int) ($row[$field] ?? 0);
+            if ($organizationId <= 0 || !isset($knownOrgs[$organizationId])) {
+                $errors[$field] = 'ไม่พบหน่วยงานนี้ในระบบ';
+            } elseif ($allowedOrgs !== null && !isset($allowedOrgs[$organizationId])) {
+                // Outside the caller's disbursement.record org scope: cross-org write.
+                $errors[$field] = 'ไม่มีสิทธิ์นำเข้าข้อมูลของหน่วยงานนี้';
+            }
         }
 
         foreach ($knownDimensions as $field => $knownIds) {
@@ -657,9 +665,9 @@ final class BudgetSnapshotService
             }
         }
 
-        $netBudget = bcadd($allocatedReceived, $transfer, self::MONEY_SCALE);
+        $netBudget = $this->netBudget($row);
         if (!$this->withinTolerance($netBudget, $this->scale($row['net_budget'] ?? '0'))) {
-            $errors['net_budget'] = 'งบสุทธิต้องเท่ากับงบที่ได้รับจัดสรรบวกโอนเปลี่ยนแปลง (อนุโลม 0.05 บาท)';
+            $errors['net_budget'] = 'งบสุทธิต้องเท่ากับงบที่ได้รับจัดสรรบวก พ.ร.บ. โอนกลับและโอนเปลี่ยนแปลง (อนุโลม 0.05 บาท)';
         }
 
         $expectedRemaining = bcsub(
@@ -672,6 +680,75 @@ final class BudgetSnapshotService
         }
 
         return $errors;
+    }
+
+    /**
+     * Rows that would make an owner's money count twice. An owner's own row leaves out
+     * what it moved to other units, so the two kinds of row are only right together:
+     * a transfer needs its owner's row of the same report in the same file, and no
+     * transfer of that report may stay behind from an earlier file.
+     *
+     * @param list<array<string,mixed>> $rows
+     * @return array<int,array<string,string>> row index => field => Thai message
+     */
+    private function transferErrors(array $rows): array
+    {
+        $ownerRowIndex = [];
+        $transferIndexes = [];
+        $years = [];
+        foreach ($rows as $index => $row) {
+            $scope = (string) ($row['snapshot_scope'] ?? 'org_total');
+            if ($scope === 'activity_item') {
+                continue;
+            }
+            $isRecipient = $scope === 'transfer_recipient';
+            $owner = (int) ($row[$isRecipient ? 'holder_organization_id' : 'organization_id'] ?? 0);
+            $report = $owner . '|' . ($row['snapshot_date'] ?? '');
+            $years[(int) ($row['fiscal_year'] ?? 0)] = true;
+            if ($isRecipient) {
+                $transferIndexes[$report][] = $index;
+            } else {
+                $ownerRowIndex[$report] = $index;
+            }
+        }
+
+        $errors = [];
+        foreach (array_diff_key($transferIndexes, $ownerRowIndex) as $indexes) {
+            foreach ($indexes as $index) {
+                $errors[$index]['holder_organization_id'] = 'ไฟล์ต้องมีแถวของหน่วยเจ้าของงบในวันที่เดียวกันด้วย';
+            }
+        }
+
+        $grains = array_fill_keys(array_column($rows, 'grain_key'), true);
+        foreach (array_keys($years) as $year) {
+            foreach ($this->repo->recipientGrains($year) as $stored) {
+                $index = $ownerRowIndex[$stored['holder_organization_id'] . '|' . $stored['snapshot_date']] ?? null;
+                if ($index !== null && !isset($grains[$stored['grain_key']])) {
+                    $errors[$index]['snapshot_date'] = 'มีแถวผู้รับโอนของงวดนี้จากไฟล์เดิมที่ไม่อยู่ในไฟล์นี้'
+                        . ' ให้ย้อนชุดข้อมูลเดิมก่อนนำเข้า';
+                }
+            }
+        }
+
+        return $errors;
+    }
+
+    /**
+     * งบสุทธิ = ได้รับจัดสรร + พ.ร.บ. โอนกลับ + โอนเปลี่ยนแปลง.
+     *
+     * @param array<string,mixed> $row
+     */
+    private function netBudget(array $row): string
+    {
+        return bcadd(
+            bcadd(
+                $this->scale($row['allocated_received'] ?? '0'),
+                $this->scale($row['act_returned'] ?? '0'),
+                self::MONEY_SCALE
+            ),
+            $this->scale($row['transfer'] ?? '0'),
+            self::MONEY_SCALE
+        );
     }
 
     /** True when |a - b| <= 0.05 (both scale 2), the rounding allowance. */

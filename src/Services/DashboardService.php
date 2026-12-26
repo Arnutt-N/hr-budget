@@ -85,6 +85,8 @@ final class DashboardService
             // allocated_pba (งบตาม พ.ร.บ.).
             'allocated_pba' => null,
             'allocated_received' => $allocated,
+            // Monthly tracking rows have no such column.
+            'act_returned' => 0.0,
             'transfer'     => $transfer,
             'total_budget' => $totalBudget,
             'disbursed'    => $disbursed,

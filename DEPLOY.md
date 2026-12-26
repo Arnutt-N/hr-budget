@@ -165,6 +165,26 @@ SELECT migration, table_name, column_name, COUNT(*) FROM organization_remap_log
  GROUP BY migration, table_name, column_name;
 ```
 
+### Checks around migrations 127–130
+
+125 and 126 skip a target unit that is closed. 127 and 128 finish the same reviewed list for
+closed units and open none, so their line items stay hidden in reports until the unit is reopened.
+Where 125 and 126 moved everything, both do nothing.
+
+129 adds columns to `budget_monthly_snapshots` and changes no figure; 130 creates
+`report_settings`. Deploy the code only after both, because the reports read the new columns.
+Money moved to other units appears only after the reports of that year are imported again:
+
+```sql
+-- One row per report date. A year imported again has transfer_total = 0 on every date.
+SELECT fiscal_year, snapshot_date, SUM(snapshot_scope = 'transfer_recipient') AS recipient_rows,
+       SUM(allocated_pba) AS act_budget, SUM(act_returned) AS returned, SUM(transfer) AS transfer_total
+  FROM budget_monthly_snapshots WHERE snapshot_scope <> 'activity_item'
+ GROUP BY fiscal_year, snapshot_date ORDER BY snapshot_date;
+```
+
+The rollback of 129 deletes the `transfer_recipient` rows, so keep the import file.
+
 ### Vault access rollout
 
 Migration 101 seeds a read-only `vault_reader` role and assigns it to nobody.

@@ -297,6 +297,50 @@ final class PlanVsActualServiceTest extends TestCase
     }
 
     /** @test */
+    public function org_only_year_without_plan_amounts_takes_the_act_budget_from_the_report(): void
+    {
+        $this->pdo->exec('UPDATE budget_line_items SET allocated_pba = 0 WHERE fiscal_year = 2569');
+        $this->seedOrgTotal(2569);
+        $this->pdo->exec('UPDATE budget_monthly_snapshots SET allocated_pba = 8000 WHERE fiscal_year = 2569');
+
+        $report = $this->service()->summary(2569);
+
+        $this->assertSame(8000.0, $report['summary']['plan_allocated_pba']);
+        $this->assertSame('report', $report['summary']['plan_pba_source']);
+        $this->assertSame(-3000.0, $report['summary']['plan_vs_received_diff']);
+        $this->assertSame(25.0, $report['summary']['plan_execution_pct']); // 2000 / 8000
+        $this->assertSame('ok', $report['summary']['plan_execution_pct_status']);
+        // The report has no per-activity act budget, so the rows stay at zero.
+        $this->assertSame(0.0, $report['rows'][0]['plan_allocated_pba']);
+    }
+
+    /** @test */
+    public function plan_amounts_win_over_the_act_budget_of_the_report(): void
+    {
+        $this->seedOrgTotal(2569);
+        $this->pdo->exec('UPDATE budget_monthly_snapshots SET allocated_pba = 8000 WHERE fiscal_year = 2569');
+
+        $summary = $this->service()->summary(2569)['summary'];
+
+        $this->assertSame(1000.0, $summary['plan_allocated_pba']);
+        $this->assertSame('plan', $summary['plan_pba_source']);
+    }
+
+    /** @test */
+    public function no_act_budget_on_either_side_stays_zero_and_unavailable(): void
+    {
+        $this->pdo->exec('UPDATE budget_line_items SET allocated_pba = 0 WHERE fiscal_year = 2569');
+        $this->seedOrgTotal(2569);
+        $this->pdo->exec('UPDATE budget_monthly_snapshots SET allocated_pba = 0 WHERE fiscal_year = 2569');
+
+        $summary = $this->service()->summary(2569)['summary'];
+
+        $this->assertSame(0.0, $summary['plan_allocated_pba']);
+        $this->assertSame('plan', $summary['plan_pba_source']);
+        $this->assertSame('unavailable', $summary['plan_execution_pct_status']);
+    }
+
+    /** @test */
     public function zero_plan_denominator_marks_row_percent_unavailable(): void
     {
         $this->pdo->exec("INSERT INTO budget_line_items

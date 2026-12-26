@@ -20,6 +20,8 @@ export interface PlanVsActualTotals {
   plan_computed_pba: number
   plan_manual_pba: number
   allocated_received: number
+  /** พ.ร.บ. โอนกลับงบประมาณ — zero or negative. */
+  act_returned: number
   transfer: number
   disbursed: number
   po_commitment: number
@@ -36,6 +38,8 @@ export interface PlanVsActualTotals {
 }
 
 export interface PlanVsActualSummaryTotals extends PlanVsActualTotals {
+  /** report = the line items carry no amounts yet, so the monthly report supplied it. */
+  plan_pba_source?: 'plan' | 'report'
   unmatched_plan_count: number
   unmatched_actual_count: number
   row_count: number

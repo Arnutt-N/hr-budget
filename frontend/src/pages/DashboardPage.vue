@@ -77,7 +77,7 @@ const cards = computed(() => {
       hero: true,
       icon: Landmark,
       sub: s.allocated_pba != null
-        ? `งบตาม พ.ร.บ. ${baht.format(s.allocated_pba)} · จัดสรร ${baht.format(s.allocated_received)} · โอน ${baht.format(s.transfer)}`
+        ? `งบตาม พ.ร.บ. ${baht.format(s.allocated_pba)} · จัดสรร ${baht.format(s.allocated_received)}${s.act_returned ? ` · พ.ร.บ. โอนกลับ ${baht.format(s.act_returned)}` : ''} · โอน ${baht.format(s.transfer)}`
         : undefined,
     },
     {

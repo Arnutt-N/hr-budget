@@ -398,6 +398,17 @@ supported surface.
   badge wherever a payload reports `data_source=snapshot`; Budget Execution also accepts
   `?as_of_date=YYYY-MM-DD`, and its import dialog posts to `/budget-snapshots/import`
   with a dry run before the real write.
+- **Money moved between units is stored apart (migration 129).** Net budget is
+  `allocated_received + act_returned + transfer`; `act_returned` (พ.ร.บ. โอนกลับ) leaves the
+  agency, while `transfer` nets to zero across the agency. A `transfer_recipient` row holds
+  what `holder_organization_id` moved to `organization_id` (NULL = the report names no
+  office) and is only right together with the holder's own `org_total` row of the same date.
+  Every org-level read must therefore count both scopes: by owner (dashboards,
+  plan-vs-actual) or through `BudgetSnapshotViews`, whose owner and spender views always have
+  equal grand totals. The report's first view is `report_settings.budget_view`.
+- **`python/import_budget_snapshots.py` writes nothing when a check fails** (row arithmetic,
+  transfers netting to zero, a constant act budget, unknown units). Reviewed document errors
+  go in a local `--corrections` file, never in the code: the repo is public.
 - **Dashboard, Analytics and Budget Execution resolve the source per fiscal year.** Dashboard
   and Analytics read `org_total` snapshots when the year has any within the caller's scope;
   Budget Execution reads `activity_item` snapshots only when those rows exist (an

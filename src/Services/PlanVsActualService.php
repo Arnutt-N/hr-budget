@@ -33,11 +33,12 @@ final class PlanVsActualService
     private const UNKNOWN = 'ไม่ระบุ';
 
     /** Money components summed from the plan and actual sides of a grain. */
-    private const MONEY_KEYS = [
-        'plan_allocated_pba', 'plan_computed_pba', 'plan_manual_pba',
-        'allocated_received', 'transfer', 'disbursed', 'po_commitment',
+    private const PLAN_KEYS = ['plan_allocated_pba', 'plan_computed_pba', 'plan_manual_pba'];
+    private const ACTUAL_KEYS = [
+        'allocated_received', 'act_returned', 'transfer', 'disbursed', 'po_commitment',
         'pending', 'remaining',
     ];
+    private const MONEY_KEYS = [...self::PLAN_KEYS, ...self::ACTUAL_KEYS];
 
     public function __construct(
         private readonly PlanVsActualRepository $repo = new PlanVsActualRepository(),
@@ -177,7 +178,7 @@ final class PlanVsActualService
             $rowAsOf = (string) ($row['as_of_date'] ?? '');
             $prevAsOf = (string) ($merged[$key]['as_of_date'] ?? '');
             $merged[$key]['as_of_date'] = $rowAsOf > $prevAsOf ? $rowAsOf : ($prevAsOf !== '' ? $prevAsOf : null);
-            foreach (['allocated_received', 'transfer', 'disbursed', 'po_commitment', 'pending', 'remaining'] as $column) {
+            foreach (self::ACTUAL_KEYS as $column) {
                 $merged[$key][$column] = (float) $merged[$key][$column] + (float) ($row[$column] ?? 0);
             }
         }
@@ -317,6 +318,12 @@ final class PlanVsActualService
         return $row;
     }
 
+    /** @param array<string,mixed> $money */
+    private static function netBudget(array $money): float
+    {
+        return (float) $money['allocated_received'] + (float) $money['act_returned'] + (float) $money['transfer'];
+    }
+
     /**
      * @param array<string,mixed> $row
      * @return array<string,mixed>
@@ -324,7 +331,7 @@ final class PlanVsActualService
     private function withRowDerived(array $row, string $granularity = 'activity'): array
     {
         $plan = (float) $row['plan_allocated_pba'];
-        $net = (float) $row['allocated_received'] + (float) $row['transfer'];
+        $net = self::netBudget($row);
         $used = (float) $row['disbursed'] + (float) $row['po_commitment'] + (float) $row['pending'];
 
         $row['actual_total_used'] = $used;
@@ -400,11 +407,19 @@ final class PlanVsActualService
     {
         $totals = array_fill_keys(self::MONEY_KEYS, 0.0);
         foreach ($rows as $row) {
-            foreach (['plan_allocated_pba', 'plan_computed_pba', 'plan_manual_pba'] as $key) {
+            foreach (self::PLAN_KEYS as $key) {
                 $totals[$key] += (float) $row[$key];
             }
         }
+        // A year whose line items carry no amounts yet still has its act budget in
+        // the monthly report. Plan amounts win as soon as there are any.
+        $reportPba = (float) ($orgSummary['allocated_pba'] ?? 0);
+        $isPbaFromReport = $totals['plan_allocated_pba'] == 0.0 && $reportPba > 0;
+        if ($isPbaFromReport) {
+            $totals['plan_allocated_pba'] = $reportPba;
+        }
         $totals['allocated_received'] = (float) ($orgSummary['allocated_received'] ?? 0);
+        $totals['act_returned'] = (float) ($orgSummary['act_returned'] ?? 0);
         $totals['transfer'] = (float) ($orgSummary['transfer'] ?? 0);
         $totals['disbursed'] = (float) ($orgSummary['disbursed'] ?? 0);
         $totals['po_commitment'] = (float) ($orgSummary['po'] ?? 0);
@@ -412,7 +427,10 @@ final class PlanVsActualService
         $totals['remaining'] = (float) ($orgSummary['remaining'] ?? 0);
 
         // Every plan grain is unmatched: no activity_item rows exist to pair.
-        return $this->summaryValues($totals, count($rows), 0) + ['row_count' => count($rows)];
+        return array_merge($this->summaryValues($totals, count($rows), 0), [
+            'plan_pba_source' => $isPbaFromReport ? 'report' : 'plan',
+            'row_count' => count($rows),
+        ]);
     }
 
     /**
@@ -422,7 +440,7 @@ final class PlanVsActualService
     private function summaryValues(array $totals, int $unmatchedPlan, int $unmatchedActual): array
     {
         $plan = (float) $totals['plan_allocated_pba'];
-        $net = (float) $totals['allocated_received'] + (float) $totals['transfer'];
+        $net = self::netBudget($totals);
         $used = (float) $totals['disbursed'] + (float) $totals['po_commitment'] + (float) $totals['pending'];
 
         return array_merge($totals, [
@@ -433,6 +451,7 @@ final class PlanVsActualService
             'net_execution_pct' => $net > 0 ? round($used / $net * 100, 1) : 0.0,
             'plan_execution_pct_status' => self::percentStatus($plan, (float) $totals['disbursed']),
             'net_execution_pct_status' => self::percentStatus($net, $used),
+            'plan_pba_source' => 'plan',
             'unmatched_plan_count' => $unmatchedPlan,
             'unmatched_actual_count' => $unmatchedActual,
         ]);
@@ -530,7 +549,7 @@ final class PlanVsActualService
     private function withNodePercent(array $node, string $granularity = 'activity'): array
     {
         $plan = (float) $node['plan_allocated_pba'];
-        $net = (float) $node['allocated_received'] + (float) $node['transfer'];
+        $net = self::netBudget($node);
         $used = (float) $node['disbursed'] + (float) $node['po_commitment'] + (float) $node['pending'];
 
         $node['actual_total_used'] = $used;

@@ -4,18 +4,19 @@ import { Landmark, Banknote, Wallet, Percent, Inbox, Download, Upload } from '@l
 import Button from 'primevue/button'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import Select from 'primevue/select'
+import SelectButton from 'primevue/selectbutton'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import StatCard from '@/components/StatCard.vue'
 import HorizontalBarChart from '@/components/HorizontalBarChart.vue'
 import BudgetSnapshotImportDialog from '@/components/BudgetSnapshotImportDialog.vue'
-import { useExecutionReport, useExecutionYears } from '@/queries/useBudgetExecution'
+import { useExecutionReport, useExecutionYears, useUpdateDefaultBudgetView } from '@/queries/useBudgetExecution'
 import { useSnapshotDates } from '@/queries/useBudgetSnapshots'
 import { useMyPermissions } from '@/queries/usePermissions'
 import { executionExportUrl } from '@/api/budgetExecution'
 import { useOrganizationList } from '@/queries/useOrganizations'
 import { useSelectedFiscalYearReady } from '@/queries/useFiscalYears'
-import type { ExecutionProject } from '@/types/budget-execution'
+import type { BudgetView, ExecutionProject } from '@/types/budget-execution'
 import { numberFormats } from '@/lib/format'
 import { queryClient } from '@/lib/queryClient'
 import { formatThaiDate } from '@/lib/date'
@@ -23,13 +24,15 @@ import { formatThaiDate } from '@/lib/date'
 const { current: currentFiscalYear, selected: selectedYear, year: readyYear } = useSelectedFiscalYearReady()
 const selectedOrg = ref<number | null>(null)
 const selectedAsOfDate = ref<string | null>(null)
+// null = the default view the server applies.
+const selectedView = ref<BudgetView | null>(null)
 const importDialogVisible = ref(false)
 
 const yearsQuery = useExecutionYears()
 const orgQuery = useOrganizationList()
 const snapshotDatesQuery = useSnapshotDates(readyYear)
 const permissionsQuery = useMyPermissions()
-const reportQuery = useExecutionReport(readyYear, selectedOrg, selectedAsOfDate)
+const reportQuery = useExecutionReport(readyYear, selectedOrg, selectedAsOfDate, undefined, selectedView)
 
 // Year options: data years ∪ current year, deduped, newest first — so the
 // current year is always selectable even before any disbursement is recorded.
@@ -93,23 +96,60 @@ const categoryChart = computed(() => reportQuery.data.value?.category_chart ?? {
 const orgChart = computed(() => reportQuery.data.value?.org_chart ?? { labels: [], values: [] })
 
 const exportUrl = computed(() =>
-  executionExportUrl(selectedYear.value, selectedOrg.value, selectedAsOfDate.value),
+  executionExportUrl(selectedYear.value, selectedOrg.value, selectedAsOfDate.value, undefined, selectedView.value),
 )
 
 const source = computed(() => reportQuery.data.value?.data_source)
 const asOfDate = computed(() => reportQuery.data.value?.as_of_date ?? null)
 const isSnapshot = computed(() => source.value === 'snapshot')
 
+const VIEW_OPTIONS: { label: string; value: BudgetView }[] = [
+  { label: 'ตามเจ้าของงบ', value: 'owner' },
+  { label: 'ตามผู้ใช้เงิน', value: 'spender' },
+]
+const VIEW_TEXT: Record<BudgetView, { note: string; orgChart: string; categoryChart: string; amount: string }> = {
+  owner: {
+    note: 'เงินที่โอนให้หน่วยงานอื่นใช้ นับรวมกับหน่วยเจ้าของงบ',
+    orgChart: 'งบจัดสรรตามหน่วยงาน',
+    categoryChart: 'งบจัดสรรตามโครงการ (สูงสุด 5)',
+    amount: 'งบจัดสรร (บาท)',
+  },
+  spender: {
+    note: 'เงินที่โอนให้หน่วยงานอื่นใช้ แสดงที่หน่วยงานผู้ใช้เงิน',
+    orgChart: 'งบสุทธิตามหน่วยงาน',
+    categoryChart: 'งบสุทธิตามโครงการ (สูงสุด 5)',
+    amount: 'งบสุทธิ (บาท)',
+  },
+}
+// The choice stays in place while the next report loads, so it keeps keyboard focus.
+const canSwitchView = ref(false)
+watch(
+  () => reportQuery.data.value,
+  (report) => {
+    if (report) canSwitchView.value = report.can_switch_view ?? false
+  },
+  { immediate: true },
+)
+const view = computed<BudgetView>(() => reportQuery.data.value?.view ?? selectedView.value ?? 'owner')
+const viewText = computed(() => VIEW_TEXT[view.value])
+const defaultViewMutation = useUpdateDefaultBudgetView()
+const canSetDefaultView = computed(
+  () =>
+    can('masterdata.manage')
+    && reportQuery.data.value?.default_view != null
+    && reportQuery.data.value.default_view !== view.value,
+)
+
 // งบตาม พ.ร.บ. exists only on the snapshot path; tracking rows keep '-'.
 function formatPba(value: number | null): string {
   return isSnapshot.value && value != null ? num.format(value) : '-'
 }
 
-const canImport = computed(() => {
-  const permissions = permissionsQuery.data.value
-  return !!permissions
-    && (permissions.is_super_admin || permissions.permissions.includes('disbursement.record'))
-})
+function can(permission: string): boolean {
+  const mine = permissionsQuery.data.value
+  return !!mine && (mine.is_super_admin || mine.permissions.includes(permission))
+}
+const canImport = computed(() => can('disbursement.record'))
 
 function onImported(): void {
   for (const queryKey of [
@@ -129,7 +169,7 @@ function onImported(): void {
 // Row expansion state — expand a project to reveal its activity rows.
 const expandedRows = ref<Record<number, boolean>>({})
 // Collapse expansions whenever the underlying report changes.
-watch([selectedYear, selectedOrg, selectedAsOfDate], () => {
+watch([selectedYear, selectedOrg, selectedAsOfDate, selectedView], () => {
   expandedRows.value = {}
 })
 // The close-of-period list belongs to one fiscal year; reset with the year.
@@ -223,6 +263,32 @@ watch(selectedYear, () => {
       </span>
     </div>
 
+    <!-- Where money moved between units is shown -->
+    <div v-if="canSwitchView" class="flex flex-wrap items-center gap-3 text-sm">
+      <SelectButton
+        :model-value="view"
+        :options="VIEW_OPTIONS"
+        option-label="label"
+        option-value="value"
+        :allow-empty="false"
+        aria-label="เลือกมุมมองรายงาน"
+        @update:model-value="selectedView = $event"
+      />
+      <span class="text-dark-muted">{{ viewText.note }}</span>
+      <Button
+        v-if="canSetDefaultView"
+        label="ใช้มุมมองนี้เป็นค่าเริ่มต้นของทุกคน"
+        severity="secondary"
+        text
+        size="small"
+        :loading="defaultViewMutation.isPending.value"
+        @click="defaultViewMutation.mutate(view)"
+      />
+      <span v-if="defaultViewMutation.isError.value" role="alert" class="text-red-300">
+        {{ defaultViewMutation.error.value?.message }}
+      </span>
+    </div>
+
     <QueryErrorState v-if="reportQuery.isError.value" :error="reportQuery.error.value" :retry="() => reportQuery.refetch()" />
 
     <!-- KPI cards -->
@@ -243,18 +309,21 @@ watch(selectedYear, () => {
       class="flex flex-col items-center justify-center gap-2 rounded-xl border border-dark-border bg-dark-card py-16 text-dark-muted"
     >
       <Inbox aria-hidden="true" class="h-10 w-10" />
-      <p class="text-sm">ยังไม่มีข้อมูลการเบิกจ่ายในปีงบนี้</p>
+      <p v-if="canSwitchView && view === 'owner'" class="text-sm">
+        หน่วยงานนี้ไม่ได้เป็นเจ้าของงบ เลือก "ตามผู้ใช้เงิน" เพื่อดูเงินที่ได้รับโอนมา
+      </p>
+      <p v-else class="text-sm">ยังไม่มีข้อมูลการเบิกจ่ายในปีงบนี้</p>
     </div>
 
     <template v-else-if="hasData">
       <!-- Charts -->
       <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <section class="rounded-xl border border-dark-border bg-dark-card p-5 shadow-sm">
-          <h2 class="mb-4 text-base font-semibold text-white">งบจัดสรรตามโครงการ (สูงสุด 5)</h2>
-          <HorizontalBarChart title="งบจัดสรรตามโครงการ (สูงสุด 5)" :labels="categoryChart.labels" :values="categoryChart.values" />
+          <h2 class="mb-4 text-base font-semibold text-white">{{ viewText.categoryChart }}</h2>
+          <HorizontalBarChart :title="viewText.categoryChart" :labels="categoryChart.labels" :values="categoryChart.values" />
           <table class="sr-only">
-            <caption>งบจัดสรรตามโครงการ (สูงสุด 5) (บาท)</caption>
-            <thead><tr><th scope="col">โครงการ</th><th scope="col">งบจัดสรร (บาท)</th></tr></thead>
+            <caption>{{ viewText.categoryChart }} (บาท)</caption>
+            <thead><tr><th scope="col">โครงการ</th><th scope="col">{{ viewText.amount }}</th></tr></thead>
             <tbody>
               <tr v-for="(label, i) in categoryChart.labels" :key="label">
                 <th scope="row">{{ label }}</th>
@@ -264,17 +333,17 @@ watch(selectedYear, () => {
           </table>
         </section>
         <section class="rounded-xl border border-dark-border bg-dark-card p-5 shadow-sm">
-          <h2 class="mb-4 text-base font-semibold text-white">งบจัดสรรตามหน่วยงาน</h2>
+          <h2 class="mb-4 text-base font-semibold text-white">{{ viewText.orgChart }}</h2>
           <HorizontalBarChart
-            title="งบจัดสรรตามหน่วยงาน"
+            :title="viewText.orgChart"
             :labels="orgChart.labels"
             :values="orgChart.values"
             color="#8b5cf6"
             hover-color="#a78bfa"
           />
           <table class="sr-only">
-            <caption>งบจัดสรรตามหน่วยงาน (บาท)</caption>
-            <thead><tr><th scope="col">หน่วยงาน</th><th scope="col">งบจัดสรร (บาท)</th></tr></thead>
+            <caption>{{ viewText.orgChart }} (บาท)</caption>
+            <thead><tr><th scope="col">หน่วยงาน</th><th scope="col">{{ viewText.amount }}</th></tr></thead>
             <tbody>
               <tr v-for="(label, i) in orgChart.labels" :key="label">
                 <th scope="row">{{ label }}</th>
@@ -303,6 +372,12 @@ watch(selectedYear, () => {
           </Column>
           <Column header="งบตาม พ.ร.บ." class="text-right">
             <template #body="{ data }">{{ formatPba(data.allocated_pba) }}</template>
+          </Column>
+          <Column v-if="isSnapshot" header="พ.ร.บ. โอนกลับ" class="text-right">
+            <template #body="{ data }">{{ num.format(data.act_returned) }}</template>
+          </Column>
+          <Column v-if="isSnapshot" header="โอนเปลี่ยนแปลง" class="text-right">
+            <template #body="{ data }">{{ num.format(data.transfer) }}</template>
           </Column>
           <Column header="งบสุทธิ" class="text-right">
             <template #body="{ data }">{{ num.format(data.net_budget) }}</template>
@@ -342,6 +417,12 @@ watch(selectedYear, () => {
                 <Column field="org_name" header="หน่วยงาน" />
                 <Column header="งบตาม พ.ร.บ." class="text-right">
                   <template #body="{ data: a }">{{ formatPba(a.allocated_pba) }}</template>
+                </Column>
+                <Column v-if="isSnapshot" header="พ.ร.บ. โอนกลับ" class="text-right">
+                  <template #body="{ data: a }">{{ num.format(a.act_returned) }}</template>
+                </Column>
+                <Column v-if="isSnapshot" header="โอนเปลี่ยนแปลง" class="text-right">
+                  <template #body="{ data: a }">{{ num.format(a.transfer) }}</template>
                 </Column>
                 <Column header="งบสุทธิ" class="text-right">
                   <template #body="{ data: a }">{{ num.format(a.net_budget) }}</template>

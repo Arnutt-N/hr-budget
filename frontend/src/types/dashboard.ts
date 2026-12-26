@@ -7,6 +7,8 @@ export interface DashboardSummary {
   /** งบตาม พ.ร.บ. — null on the tracking path. */
   allocated_pba: number | null
   allocated_received: number
+  /** พ.ร.บ. โอนกลับงบประมาณ — zero or negative. */
+  act_returned: number
   transfer: number
   total_budget: number
   disbursed: number

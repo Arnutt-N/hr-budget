@@ -25,6 +25,7 @@ final class BudgetSnapshotServiceTest extends TestCase
         $this->pdo->exec(
             "CREATE TABLE budget_monthly_snapshots (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                holder_organization_id INTEGER, transfer_channel TEXT, act_returned REAL DEFAULT 0,
                 allocation_id INTEGER, organization_id INTEGER,
                 fiscal_year INTEGER NOT NULL,
                 snapshot_scope TEXT NOT NULL DEFAULT 'org_total',
@@ -492,6 +493,7 @@ final class BudgetSnapshotServiceTest extends TestCase
         $this->pdo->exec(
             "CREATE TABLE budget_monthly_snapshots_checked (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                holder_organization_id INTEGER, transfer_channel TEXT, act_returned REAL DEFAULT 0,
                 allocation_id INTEGER, organization_id INTEGER,
                 fiscal_year INTEGER NOT NULL,
                 snapshot_scope TEXT NOT NULL DEFAULT 'org_total',

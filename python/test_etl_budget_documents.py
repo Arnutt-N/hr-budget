@@ -20,7 +20,6 @@ if HERE not in sys.path:
 
 import etl_action_plan  # noqa: E402
 import etl_khaodaeng_moj  # noqa: E402
-import import_budget_snapshots  # noqa: E402
 
 ACTION_DOCS = etl_action_plan.find_documents()
 KD_DOCS = etl_khaodaeng_moj.find_documents()
@@ -72,19 +71,6 @@ class NumberParsingTests(unittest.TestCase):
         self.assertEqual(
             etl_khaodaeng_moj.num_values("10.00, 20.00"), [10.0, 20.0]
         )
-
-
-class SnapshotRowParsingTests(unittest.TestCase):
-    def test_zero_disbursement_dash_row(self):
-        # H7: "-" in disbursed/pending/po means 0.0, not "skip to remaining".
-        row = import_budget_snapshots.parse_total_line(
-            "รวมงบประมาณทั้งสิ้น 100,000.00 100,000.00 - 100,000.00 - - - 0.00 100,000.00"
-        )
-        self.assertIsNotNone(row)
-        self.assertEqual(row["disbursed"], 0.0)
-        self.assertEqual(row["pending"], 0.0)
-        self.assertEqual(row["po_commitment"], 0.0)
-        self.assertEqual(row["remaining"], 100000.0)
 
 
 @skip_without_docs

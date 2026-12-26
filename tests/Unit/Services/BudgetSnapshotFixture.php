@@ -21,6 +21,7 @@ trait BudgetSnapshotFixture
         $pdo->exec(
             "CREATE TABLE budget_monthly_snapshots (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                holder_organization_id INTEGER, transfer_channel TEXT, act_returned REAL DEFAULT 0,
                 allocation_id INTEGER, organization_id INTEGER,
                 fiscal_year INTEGER NOT NULL,
                 snapshot_scope TEXT NOT NULL DEFAULT 'org_total',
@@ -59,6 +60,8 @@ trait BudgetSnapshotFixture
             $row['activity_id'],
             $row['expense_type_id'],
             $row['expense_item_id'],
+            $row['holder_organization_id'] ?? null,
+            $row['transfer_channel'] ?? null,
         );
         $cols = implode(', ', array_keys($row));
         $ph = implode(', ', array_fill(0, count($row), '?'));
