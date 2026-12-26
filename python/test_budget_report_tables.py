@@ -48,10 +48,10 @@ def cells(pba=0, received=None, returned=0, transfer=0, disbursed=0, pending=0, 
     return [money(v) for v in row]
 
 
-def page(number, title, unit, rows, plain=False):
-    """rows: list of (name, printed cells or None)."""
+def table_words(title, unit, rows, plain=False, y=80.0):
+    """Words of one table from height y down. rows: list of (name, printed cells or None)."""
     edges = PLAIN_EDGES if plain else EDGES
-    words, y = [], 80.0
+    words = []
 
     def line(text, amounts=None):
         nonlocal y
@@ -64,12 +64,22 @@ def page(number, title, unit, rows, plain=False):
                 words.append((edge - 4.0 * len(value) / 2, y, float(edge), y + 8, value))
         y += 13
 
-    line(title)
-    line(unit)
+    if title:
+        line(title)
+        line(unit)
     line("แผนงาน/ผลผลิต/กิจกรรม/รายการ" + ("" if plain else " พรบ.โอนกลับ"))
     for name, amounts in rows:
         line(name, amounts)
-    return report.page_from_words(number, words)
+    return words
+
+
+def page(number, title, unit, rows, plain=False):
+    return report.page_from_rows(
+        number, report.rows_from_words(table_words(title, unit, rows, plain)))
+
+
+def loose_title(title, unit, y=500.0):
+    return [(60.0, y, 180.0, y + 8, title), (60.0, y + 13, 180.0, y + 21, unit)]
 
 
 def total(**kwargs):
@@ -136,6 +146,32 @@ class NothingIsSkippedTests(unittest.TestCase):
         self.assertEqual(1000, sum(
             e.amounts["allocated_pba"] for e in result.entries if not e.key.repeats_money))
 
+    def test_numbers_in_the_notes_are_no_budget_of_a_plan(self):
+        for last_plan in (cells(pba=0, transfer=50), None):
+            result = read(
+                page(1, UNIT_TITLE, LAW, [
+                    total(pba=1000), ("แผนงาน : พื้นฐาน", cells(pba=700)),
+                    ("แผนงานยุทธศาสตร์", last_plan), ("หมายเหตุ เป้าหมาย", None),
+                    ("- ไตรมาสที่ 1 ร้อยละ 27", ["75.00"])]),
+                page(2, UNIT_TITLE, LAW, [("แผนงาน : บูรณาการรัฐบาลดิจิทัล", cells(pba=300))]),
+            )
+            self.assertEqual(1000, sum(
+                e.amounts["allocated_pba"] for e in result.entries if e.key.scope == "org_total"))
+
+    def test_plan_after_a_plan_that_fills_the_total_is_a_table_of_its_own(self):
+        # 2570: the plan row is blank, its amounts stand on the row of the output.
+        result = read(
+            page(1, UNIT_TITLE, LAW, [
+                total(pba=1000), ("แผนงาน : พื้นฐาน", None), ("ผลผลิต : สนับสนุน", cells(pba=1000)),
+                ("งบดำเนินงาน", cells(pba=1000))]),
+            page(2, UNIT_TITLE, LAW, [
+                ("แผนงาน : บูรณาการรัฐบาลดิจิทัล", cells(pba=300, disbursed=20)),
+                ("งบรายจ่ายอื่น", cells(pba=300, disbursed=20))]),
+        )
+        self.assertEqual([], result.issues)
+        amounts = ibs.aggregate([result])[ibs.Key("OPS-LAW", 2569, DATE)].amounts
+        self.assertEqual((1300, 20), (amounts["allocated_pba"], amounts["disbursed"]))
+
     def test_unreadable_tables_are_reported(self):
         cases = {
             "no title": page(1, "ข้อความ", LAW, [total(pba=10)]),
@@ -164,6 +200,52 @@ class NothingIsSkippedTests(unittest.TestCase):
             page(2, UNIT_TITLE, "ค่าใช้จ่ายส่วนกลาง", [total(pba=300)]),
         )
         self.assertIn(("OPS-PROV-CENTRAL", None, None), by_key(result))
+
+
+class SheetTests(unittest.TestCase):
+    """Where the tables of a report stand on its sheets of paper."""
+
+    def test_two_tables_on_one_sheet_are_both_counted(self):
+        sheets = [
+            table_words(UNIT_TITLE, PROV, [total(pba=1000, transfer=-500)]),
+            table_words(ALLOCATE_TITLE, PROV, [("รวมทั้งสิ้น", cells(transfer=300, disbursed=30))])
+            + table_words(ON_BEHALF_TITLE, PROV, [
+                ("รวมทั้งสิ้น", cells(transfer=200, disbursed=20))], y=300.0),
+        ]
+        result = read(*report.pages_from_sheets(sheets))
+        self.assertEqual([], result.issues)
+        amounts = by_key(result)
+        self.assertEqual((30, 20), tuple(
+            amounts[(None, "OPS-PROV", channel)]["disbursed"]
+            for channel in ("allocate", "on_behalf")))
+
+    def test_title_at_the_foot_of_a_sheet_belongs_to_the_next_sheet(self):
+        sheets = [
+            table_words(UNIT_TITLE, LAW, [total(pba=1000)]) + loose_title(UNIT_TITLE, "กองกลาง"),
+            table_words("", "", [total(pba=700, disbursed=50)]),
+        ]
+        pages = report.pages_from_sheets(sheets)
+        self.assertEqual([(1, LAW), (2, "กองกลาง")], [(p.number, p.unit) for p in pages])
+        result = read(*pages)
+        self.assertEqual([], result.issues)
+        self.assertEqual(50, by_key(result)[("OPS-CENTRAL", None, None)]["disbursed"])
+
+    def test_amounts_above_the_first_title_are_reported_not_given_to_its_unit(self):
+        carried = [(x0, y0 - 40, x1, y1 - 40, text) for x0, y0, x1, y1, text in table_words(
+            None, None, [("- ค่าจ้าง", cells(pba=400))])[1:]]
+        sheet = [*carried, *table_words(UNIT_TITLE, "กองกลาง", [total(pba=500)])]
+        result = read(*report.pages_from_sheets([sheet]))
+        self.assertEqual(["หน้า 1: ตารางยอดเงินที่ไม่มีหัวเรื่อง"], result.issues)
+        self.assertEqual([], [e.key.line for e in result.entries if e.key.line])
+
+    def test_loose_title_does_not_replace_the_title_of_the_next_sheet(self):
+        sheets = [
+            table_words(UNIT_TITLE, LAW, [total(pba=1000)]) + loose_title(UNIT_TITLE, PROV),
+            table_words(UNIT_TITLE, "กองกลาง", [total(pba=700)]),
+        ]
+        self.assertEqual(
+            [(1, LAW), (1, PROV), (2, "กองกลาง")],
+            [(p.number, p.unit) for p in report.pages_from_sheets(sheets)])
 
 
 class TransferTests(unittest.TestCase):
@@ -256,7 +338,7 @@ class ExpenseTypeTests(unittest.TestCase):
     def types(self, rows, corrections=(), **totals):
         result = read(page(1, UNIT_TITLE, LAW, [total(**totals), *rows]), corrections=corrections)
         return result, {
-            e.key.expense_type: e.amounts for e in result.entries if e.key.expense_type}
+            e.key.expense_type: e.amounts for e in result.entries if e.key.scope == "expense_type"}
 
     def test_every_heading_keeps_its_own_columns(self):
         result, types = self.types([
@@ -315,6 +397,52 @@ class ExpenseTypeTests(unittest.TestCase):
             ("งบดำเนินงาน", cells(pba=900)), ("งบรายจ่ายอื่น", cells(pba=100)),
         ], pba=1000)
         self.assertEqual({4}, set(nested))
+
+    def test_heading_inside_the_one_before_is_not_counted_twice(self):
+        # 2570: a project under งบรายจ่ายอื่น has its own งบดำเนินงาน and one more group.
+        project = [
+            ("งบรายจ่ายอื่น โครงการพิเศษ", cells(pba=900, disbursed=90)),
+            ("งบดำเนินงาน", cells(pba=500, disbursed=60)), ("- ค่าจ้าง", cells(pba=500, disbursed=60)),
+            ("ค่าใช้จ่ายดำเนินโครงการ", cells(pba=400, disbursed=30)),
+        ]
+        result, types = self.types(
+            [*project, ("- งบลงทุน", cells(pba=100))], pba=1000, disbursed=90)
+        self.assertEqual([], result.issues)
+        self.assertEqual({4: 900, 3: 100}, {k: v["allocated_pba"] for k, v in types.items()})
+        items = {e.key.line: e.key.expense_type for e in result.entries if e.key.line}
+        self.assertEqual({"ค่าจ้าง": 4, "ค่าใช้จ่ายดำเนินโครงการ": 4}, items)
+
+    def test_the_heading_left_out_is_the_one_inside_other_expenses_and_is_noted(self):
+        result, types = self.types([
+            ("งบดำเนินงาน", cells(pba=500)), ("งบลงทุน", cells(pba=100)),
+            ("งบรายจ่ายอื่น", cells(pba=900)), ("งบดำเนินงาน", cells(pba=100)),
+        ], pba=1500)
+        self.assertEqual({2: 500, 3: 100, 4: 900}, {k: v["allocated_pba"] for k, v in types.items()})
+        self.assertEqual(([], 1), (result.issues, len(result.notes)))
+
+    def test_an_excess_that_proves_no_nesting_is_reported(self):
+        other = ("งบรายจ่ายอื่น", cells(pba=900))
+        for rows, budget in (
+            ([("งบดำเนินงาน", cells(pba=700)), ("งบลงทุน", cells(pba=300))], 700),
+            ([other, ("งบดำเนินงาน", cells(pba=100)), other, ("งบลงทุน", cells(pba=100))], 1900),
+        ):
+            with self.subTest(budget=budget):
+                result, types = self.types(rows, pba=budget)
+                self.assertEqual((1, {}), (len(result.issues), types))
+
+    def test_a_transfer_that_a_plan_without_type_receives_is_kept(self):
+        result, types = self.types([
+            ("งบดำเนินงาน", cells(pba=1000)), ("งบรายจ่ายอื่น", cells(transfer=-50)),
+            ("แผนงานยุทธศาสตร์", cells(transfer=50)), ("- โครงการศึกษา", cells(transfer=50)),
+        ], pba=1000)
+        self.assertEqual(([], 1), (result.issues, len(result.notes)))
+        self.assertEqual({2: 1000, 4: -50}, {k: v["net_budget"] for k, v in types.items()})
+
+    def test_heading_larger_than_the_one_before_is_not_inside_it(self):
+        result, types = self.types([
+            ("งบรายจ่ายอื่น", cells(pba=300)), ("งบดำเนินงาน", cells(pba=700)),
+        ], pba=300)
+        self.assertEqual((1, {}), (len(result.issues), types))
 
     def test_plan_without_any_type_is_noted_not_guessed(self):
         result, types = self.types([
@@ -387,6 +515,14 @@ class LineTests(unittest.TestCase):
             ("หมายเหตุ เป้าหมาย", None), ("- ไตรมาสที่ 1", cells(pba=300)),
         ], pba=600)
         self.assertEqual({("OPS-LAW", 4, "การประชุม")}, set(lines))
+
+    def test_quarterly_targets_without_the_word_for_notes_are_no_item(self):
+        # 2570: the table of OPS-ILC printed them right below its last item.
+        _, lines = self.law([
+            ("งบดำเนินงาน", cells(pba=300)), ("- ค่าธรรมเนียม", cells(pba=300)),
+            ("- ไตรมาสที่ 1 ร้อยละ 27 /ไตรมาสที่ 2 ร้อยละ 53 /ไตรมาสที่", ["75.00", "94.00"]),
+        ], pba=300)
+        self.assertEqual({("OPS-LAW", 2, "ค่าธรรมเนียม")}, set(lines))
 
     def test_a_name_over_several_rows_is_one_name(self):
         _, lines = self.law([

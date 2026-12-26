@@ -8,6 +8,8 @@ The rest follow a few habits of the documents:
     the other headings leave of the total;
   * "งบรายจ่ายอื่น (กิจกรรมที่ N)" below a plain "งบรายจ่ายอื่น" is already part of it;
   * headings nested under another one repeat its amount as a breakdown;
+  * one heading alone can be such a part of งบรายจ่ายอื่น too, beside rows that name no
+    type: then the headings exceed the total row by exactly its amounts;
   * a plan or a table that names no type at all is reported as untyped, never guessed.
 
 Whatever is still left over is a problem: the caller must not store the split. So is a
@@ -50,6 +52,7 @@ class Split:
     by_type: dict[int, Amounts]
     untyped: Amounts | None = None
     problem: str | None = None
+    nested: Amounts | None = None  # of the one heading counted under งบรายจ่ายอื่น
 
 
 def type_of(name: str) -> int | None:
@@ -102,17 +105,54 @@ def _breakdown_length(outer: Heading, following: list[Heading]) -> int:
     return 0
 
 
-def owning_types(lines: list[Line]) -> list[int]:
+def _part_of_the_one_before(
+    headings: list[Heading], rest: Amounts
+) -> tuple[Heading, Heading] | None:
+    """(outer, inner) when leaving out one heading makes the others reach the total row,
+    and it follows a งบรายจ่ายอื่น large enough to hold it. Two such headings prove nothing,
+    and neither does a transfer alone: it can balance another row by chance."""
+    found = [
+        (outer, inner) for outer, inner in zip(headings, headings[1:])
+        if outer.type_id == OTHER
+        and any(inner.amounts[f] > TOLERANCE for f in STOCKS)
+        and all(outer.amounts[f] >= inner.amounts[f] - TOLERANCE for f in STOCKS)
+        and is_zero(plus(rest, inner.amounts))
+    ]
+    return found[0] if len(found) == 1 else None
+
+
+def owning_types(table: Table, corrected: dict[int, Amounts] | None = None) -> list[int]:
     """For each type heading, in order, the type its money is counted under: a heading
     nested as a breakdown belongs to the one around it."""
-    headings = _headings(lines)
+    headings = _headings(table.lines)
     owners: list[int] = []
     for index, heading in enumerate(headings):
         if index < len(owners):
             continue
         nested = _breakdown_length(heading, headings[index + 1:])
         owners.extend([heading.type_id] * (1 + nested))
+    _, _, part = _tally(table, _without_repeats(headings), corrected)
+    if part:
+        outer, inner = part
+        start = next(i for i, heading in enumerate(headings) if heading is inner)
+        end = start + 1 + _breakdown_length(inner, headings[start + 1:])
+        owners[start:end] = [outer.type_id] * (end - start)
     return owners
+
+
+def _tally(
+    table: Table, headings: list[Heading], corrected: dict[int, Amounts] | None
+) -> tuple[dict[int, Amounts], Amounts, tuple[Heading, Heading] | None]:
+    """Sums per type, what they leave of the total row, and the nested heading if any."""
+    by_type: dict[int, Amounts] = {}
+    for type_id, amounts in [
+        *((h.type_id, h.amounts) for h in headings), *(corrected or {}).items(),
+    ]:
+        by_type[type_id] = plus(by_type.get(type_id, measures({})), measures(amounts))
+    rest = measures(table.total)
+    for amounts in by_type.values():
+        rest = plus(rest, amounts, -1)
+    return by_type, rest, _part_of_the_one_before(headings, rest)
 
 
 def _untyped_plans(lines: list[Line]) -> Amounts:
@@ -131,15 +171,13 @@ def split_by_type(table: Table, corrected: dict[int, Amounts] | None = None) -> 
     ``corrected`` holds what a reviewed correction adds to the printed amounts of a type.
     """
     headings = _without_repeats(_headings(table.lines))
-    by_type: dict[int, Amounts] = {}
-    for type_id, amounts in [
-        *((h.type_id, h.amounts) for h in headings), *(corrected or {}).items(),
-    ]:
-        by_type[type_id] = plus(by_type.get(type_id, measures({})), measures(amounts))
-
-    rest = measures(table.total)
-    for amounts in by_type.values():
-        rest = plus(rest, amounts, -1)
+    by_type, rest, part = _tally(table, headings, corrected)
+    nested = None
+    if part:
+        _, inner = part
+        nested = complete(inner.amounts)
+        by_type[inner.type_id] = plus(by_type[inner.type_id], inner.amounts, -1)
+        rest = plus(rest, inner.amounts)
     untyped = None
     if not is_zero(rest):
         open_types = {h.type_id for h in headings if is_zero(h.amounts) and h.has_rows}
@@ -155,4 +193,4 @@ def split_by_type(table: Table, corrected: dict[int, Amounts] | None = None) -> 
     return Split(
         {type_id: complete(amounts) for type_id, amounts in by_type.items()
          if not is_zero(amounts)},
-        untyped)
+        untyped, nested=nested)

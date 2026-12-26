@@ -20,6 +20,7 @@ table whose total row does not add up says so in Table.problem.
 import re
 import statistics
 import unicodedata
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 TOLERANCE = 0.05
@@ -32,6 +33,8 @@ AMOUNT_LIMIT = 205.0
 COLUMN_REACH = 16.0
 HEADER_ROWS = 14
 TITLE_ROWS = 4
+# A row with fewer cells is a title or a note that mentions a number.
+AMOUNT_CELLS = 5
 
 COLUMNS_RETURNED = (
     "allocated_pba", "allocated_received", "act_returned", "transfer", "net_budget",
@@ -45,6 +48,9 @@ MEASURES = tuple(c for c in MONEY if c not in DERIVED)
 
 UNIT_TITLE = "รายละเอียดงบประมาณที่ได้รับจัดสรร"
 UNIT_TOTAL = "รวมงบประมาณทั้งสิ้น"
+NOTES = "หมายเหตุ"
+# The quarterly targets below a table; some tables print them without the word above.
+NOTE_RE = re.compile(rf"^({NOTES}|[-–]?ไตรมาสที่\d+ร้อยละ)")
 RECIPIENT_TOTAL_RE = re.compile(r"^รวม.*ทั้งสิ้น")
 PLAN_RE = re.compile(r"^แผนงาน(?!/)")  # "แผนงาน/ผลผลิต/..." is the column header
 NUMBER_RE = re.compile(r"^\(?-?[\d,]+(\.\d+)?\)?$")
@@ -163,8 +169,7 @@ def rows_from_words(words: list[Word]) -> tuple[Row, ...]:
     return tuple(rows)
 
 
-def page_from_words(number: int, words: list[Word]) -> Page:
-    rows = rows_from_words(words)
+def page_from_rows(number: int, rows: tuple[Row, ...]) -> Page:
     title = unit = ""
     for index, row in enumerate(rows[:TITLE_ROWS]):
         if squeeze(row.text).startswith("รายละเอียด"):
@@ -175,14 +180,43 @@ def page_from_words(number: int, words: list[Word]) -> Page:
     return Page(number, title, unit, has_returned, rows)
 
 
+def pages_from_sheets(sheets: Iterable[list[Word]]) -> list[Page]:
+    """One Page per table title, numbered by its sheet.
+
+    Since the reports of 2570 a sheet can hold two tables, and the title of a table can
+    stand alone at the foot of the sheet before it.
+    """
+    pages: list[Page] = []
+    loose: Page | None = None  # a title that waits for its table
+    for number, words in enumerate(sheets, start=1):
+        rows = rows_from_words(words)
+        if loose:
+            if page_from_rows(number, rows).title:
+                pages.append(loose)
+            else:
+                rows = (*loose.rows, *rows)
+        starts = [i for i, row in enumerate(rows) if _is_title(row) and (
+            i >= TITLE_ROWS or any(len(above.cells) >= AMOUNT_CELLS for above in rows[:i]))]
+        parts = [page_from_rows(number, rows[start:end])
+                 for start, end in zip([0, *starts], [*starts, len(rows)])]
+        loose = None
+        if starts and all(len(row.cells) < AMOUNT_CELLS for row in parts[-1].rows):
+            loose = parts.pop()
+        pages.extend(parts)
+    return [*pages, loose] if loose else pages
+
+
+def _is_title(row: Row) -> bool:
+    text = squeeze(row.text)
+    return text.startswith(UNIT_TITLE) or (
+        text.startswith("รายละเอียด") and channel_of(text) is not None)
+
+
 def read_pages(path: str) -> list[Page]:
     import pymupdf  # imported here so the table rules can be tested without it
 
     with pymupdf.open(path) as document:
-        return [
-            page_from_words(index, [w[:5] for w in page.get_text("words")])
-            for index, page in enumerate(document, start=1)
-        ]
+        return pages_from_sheets([w[:5] for w in page.get_text("words")] for page in document)
 
 
 def columns_of(page: Page) -> tuple[str, ...]:
@@ -248,6 +282,10 @@ def is_plan(row: Row | Line) -> bool:
     return bool(PLAN_RE.match(squeeze(row.name)))
 
 
+def is_note(row: Row | Line) -> bool:
+    return bool(NOTE_RE.match(squeeze(row.name)))
+
+
 def identity_error(amounts: Amounts, may_be_blank: tuple[str, ...]) -> str | None:
     """Why the printed row cannot be trusted, or None."""
     missing = [c for c in MONEY if c not in amounts and c not in may_be_blank]
@@ -276,7 +314,7 @@ def _lines(page: Page, edges: dict[bool, list[float]]) -> list[Line]:
 def _total_row(page: Page, is_unit: bool) -> Row | None:
     for row in page.rows:
         text = squeeze(row.text)
-        if len(row.cells) < 5:
+        if len(row.cells) < AMOUNT_CELLS:
             continue
         if text.startswith(UNIT_TOTAL) if is_unit else RECIPIENT_TOTAL_RE.match(text):
             return row
@@ -300,11 +338,18 @@ def _first_plan_amounts(page: Page, edges: dict[bool, list[float]]) -> Amounts |
 
 
 def _plan_sum(table: Table) -> float:
-    """พ.ร.บ. of the plan rows of a table."""
-    return round(sum(
-        line.amounts.get("allocated_pba", 0.0)
-        for line in table.lines if is_plan(line)
-    ), 2)
+    """พ.ร.บ. of the plans of a table. A plan row without amounts counts the first row
+    below it that has some: part of the plan, so the sum is never too large."""
+    total, is_open = 0.0, False
+    for line in table.lines:
+        if is_plan(line):
+            is_open = True
+        elif is_note(line):
+            is_open = False
+        amount = line.amounts.get("allocated_pba", 0.0)
+        if is_open and (amount or is_plan(line) and not is_zero(line.amounts)):
+            total, is_open = total + amount, False
+    return round(total, 2)
 
 
 def read_tables(pages: list[Page]) -> tuple[list[Table], list[Issue]]:

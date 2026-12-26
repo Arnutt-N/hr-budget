@@ -53,7 +53,7 @@ OUT_SQL = os.path.join(ROOT, "python", "import_budget_snapshots.sql")
 
 # PR-03 (R03): content hash binds a batch to file+parser+year+org. Bump on any
 # parser change that can alter row values; same hash == same file re-import.
-PARSER_VERSION = "3"
+PARSER_VERSION = "5"
 BATCH_META_SCHEMA = "pr03-batch-v2"
 # 24 monthly close-of-period points: 2 fiscal years x 12 months.
 EXPECTED_PERIOD_COUNT = 24
@@ -90,6 +90,8 @@ UNIT_CODE = {
     "กลุ่มพัฒนาระบบบริหาร กระทรวงยุติธรรม": "OPS-PSDG",
     "ศูนย์ปฏิบัติการต่อต้านการทุจริต กระทรวงยุติธรรม": "OPS-ACT",
     "กองพัฒนานวัตกรรมการยุติธรรม": "OPS-INNO",
+    # Since the reports of 2570; OPS-VOC until 2569.
+    "ศูนย์การเรียนรู้ระหว่างประเทศด้านกระบวนการยุติธรรม": "OPS-ILC",
     "กลุ่มภารกิจพัฒนาพฤตินิสัย": "OPS-REHAB",
     "เนติบัณฑิตยสภา/สภาทนายความ": "MOJ-EXT-LAW",
 }
@@ -275,23 +277,30 @@ def _apply_corrections(
     return table, applied
 
 
-def type_entries(
-    table: report.Table, code: str, fiscal_year: int, snapshot_date: str,
-    corrected: list[Correction],
-) -> tuple[list[Entry], str | None, str | None]:
-    """The table once more, per expense type of its owner; then a problem and a note."""
-    split = split_by_type(table, {
+def _corrected_types(corrected: list[Correction]) -> dict[int, dict[str, float]]:
+    """What the corrections add to the printed amounts of the types they name."""
+    return {
         TYPE_BY_HEADING[item.expense_type]: {item.field: round(item.value - item.printed, 2)}
         for item in corrected if item.expense_type
-    })
-    note = None
+    }
+
+
+def type_entries(
+    table: report.Table, code: str, fiscal_year: int, snapshot_date: str,
+    corrected_types: dict[int, dict[str, float]],
+) -> tuple[list[Entry], str | None, str | None]:
+    """The table once more, per expense type of its owner; then a problem and a note."""
+    split = split_by_type(table, corrected_types)
+    notes = []
     if split.untyped:
-        note = f"เอกสารไม่ระบุประเภทงบ: งบสุทธิ {split.untyped['net_budget']:,.2f}"
+        notes.append(f"เอกสารไม่ระบุประเภทงบ: งบสุทธิ {split.untyped['net_budget']:,.2f}")
+    if split.nested:
+        notes.append(f"หัวข้อซ้อนนับอยู่ในงบรายจ่ายอื่นแล้ว: งบสุทธิ {split.nested['net_budget']:,.2f}")
     return [
         Entry(Key(code, fiscal_year, snapshot_date, expense_type=type_id),
               {f: amounts[f] for f in AMOUNT_FIELDS})
         for type_id, amounts in split.by_type.items()
-    ], split.problem, note
+    ], split.problem, "; ".join(notes) or None
 
 
 def line_entries(
@@ -355,7 +364,9 @@ def entries_from_pages(
         if table.problem:
             issues.append(f"{where}: {table.problem}")
             continue
-        types, problem, note = type_entries(table, code, fiscal_year, snapshot_date, corrected)
+        corrected_types = _corrected_types(corrected)
+        types, problem, note = type_entries(
+            table, code, fiscal_year, snapshot_date, corrected_types)
         if problem:
             issues.append(f"{where}: {problem}")
         if note:
@@ -375,7 +386,7 @@ def entries_from_pages(
             entries.extend(rows)
             continue
         own_plans.extend(plans)
-        items.extend((code, item) for item in item_lines(table))
+        items.extend((code, item) for item in item_lines(table, corrected_types))
         entries.append(Entry(
             Key(code, fiscal_year, snapshot_date), {f: total[f] for f in AMOUNT_FIELDS},
             "; ".join(item.reason for item in corrected)))

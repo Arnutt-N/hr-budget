@@ -363,7 +363,7 @@ supported surface.
 
 - **No migration framework.** Files in `database/migrations/` are hand-written SQL applied via
   the runners in that directory (`run_migrations.bat` / `run_migrations.sh`, shell out to
-  `mysql` CLI). Range currently `001`–`132` in the manifest (118 entries; migration 111 is gated).
+  `mysql` CLI). Range currently `001`–`133` in the manifest (119 entries; migration 111 is gated).
 - **`organizations` is the single unit tree** (ministry level 0, department 1, สำนัก/กอง and
   สำนักงานจังหวัด 2, sub-units 3–4). `OrganizationHierarchy` decides what may sit where, and
   closing a สำนัก/กอง or sub-unit closes everything under it. The หน่วยงาน menu edits the top two
@@ -417,6 +417,13 @@ supported surface.
   `report_settings.plan_capital_<year>`). They are picked from `report_line` rows: the items
   named in a report, and, without an `expense_type_id`, the แผนงานบูรณาการ. These rows overlap
   each other and repeat the other scopes; never add them up. Names match without spaces.
+- **The disbursement KPI is not the usage rate of the other cards.** `DisbursementKpiService`
+  (`GET /api/v1/dashboard/disbursement-kpi`) scores the OCSC indicators against the act budget and
+  leaves `pending` out; the cards divide by the net budget and count it. Round 1 uses the latest
+  report up to 31 March, round 2 the latest one. Targets of 2569 and 2570 are constants of the
+  service; an admin replaces them, or adds a year, on `/disbursement-kpi`
+  (`report_settings.kpi_spending_<year>`, `kpi_disbursement_<year>`). The OCSC letters do not say
+  whether `act_returned` leaves the budget, so `kpi_deduct_returned_<year>` decides it per year.
 - **`python/import_budget_snapshots.py` writes nothing when a check fails** (row arithmetic,
   transfers netting to zero, a constant act budget, unknown units). Reviewed document errors
   go in a local `--corrections` file, never in the code: the repo is public.
