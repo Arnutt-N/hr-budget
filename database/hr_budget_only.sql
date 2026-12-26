@@ -587,7 +587,6 @@ CREATE TABLE `budget_monthly_snapshots` (
 
 LOCK TABLES `budget_monthly_snapshots` WRITE;
 /*!40000 ALTER TABLE `budget_monthly_snapshots` DISABLE KEYS */;
-INSERT INTO `budget_monthly_snapshots` VALUES (1,NULL,7,2568,1000000.00,'2024-10-28',500000.00,0.00,500000.00,1000.00,0.00,0.00,'2026-06-17 17:22:56','pdf_import'),(2,NULL,7,2568,1000000.00,'2024-11-29',500000.00,0.00,500000.00,2500.00,0.00,0.00,'2026-06-17 17:22:56','pdf_import'),(3,NULL,7,2568,1000000.00,'2024-12-23',500000.00,0.00,500000.00,5000.00,0.00,0.00,'2026-06-17 17:22:56','pdf_import');
 /*!40000 ALTER TABLE `budget_monthly_snapshots` ENABLE KEYS */;
 UNLOCK TABLES;
 
