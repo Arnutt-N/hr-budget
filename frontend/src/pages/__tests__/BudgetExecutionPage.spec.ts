@@ -33,6 +33,7 @@ const state = {
   isSuperAdmin: ref(true),
   requestedView: null as Ref<BudgetView | null> | null,
   setDefault: vi.fn(),
+  notifySuccess: vi.fn(),
 }
 
 vi.mock('@/queries/useBudgetExecution', () => ({
@@ -50,6 +51,7 @@ vi.mock('@/queries/usePermissions', () => ({
   useMyPermissions: () => ({ data: ref({ is_super_admin: state.isSuperAdmin.value, permissions: [] }) }),
 }))
 vi.mock('@/queries/useOrganizations', () => ({ useOrganizationList: () => ({ data: ref([]), isLoading: ref(false) }) }))
+vi.mock('@/composables/useNotify', () => ({ useNotify: () => ({ success: state.notifySuccess }) }))
 vi.mock('@/queries/useFiscalYears', () => ({
   useSelectedFiscalYearReady: () => ({ current: ref(2569), selected: ref(2569), year: ref(2569) }),
 }))
@@ -80,6 +82,8 @@ function render() {
 
 describe('BudgetExecutionPage views', () => {
   beforeEach(() => {
+    localStorage.clear()
+    state.notifySuccess.mockReset()
     state.data.value = report()
     state.isSuperAdmin.value = true
     state.setDefault.mockReset()
@@ -122,13 +126,40 @@ describe('BudgetExecutionPage views', () => {
     expect(wrapper.find('[data-column="โอนเปลี่ยนแปลง"]').text()).toContain('250')
   })
 
-  it('lets only an admin make the current view the default', async () => {
-    const label = '[data-label="ใช้มุมมองนี้เป็นค่าเริ่มต้นของทุกคน"]'
-    await render().find(label).trigger('click')
-    expect(state.setDefault).toHaveBeenCalledWith('spender')
+  it('opens with the view the user picked last time, not the default', async () => {
+    await render().find('[data-view="owner"]').trigger('click')
+    render()
+    expect(state.requestedView?.value).toBe('owner')
 
+    localStorage.setItem('budget-execution-view', 'something else')
+    render()
+    expect(state.requestedView?.value).toBeNull()
+  })
+
+  it('lets only an admin make the current view the default, and says that it is saved', async () => {
+    const label = '[data-label="ตั้งเป็นค่าเริ่มต้นของทุกคน"]'
+    state.setDefault.mockImplementation((_view: BudgetView, options: { onSuccess: () => void }) => options.onSuccess())
+    await render().find(label).trigger('click')
+    expect(state.setDefault.mock.calls[0][0]).toBe('spender')
+    expect(state.notifySuccess).toHaveBeenCalledWith('ตั้ง "ตามผู้ใช้เงิน" เป็นค่าเริ่มต้นของทุกคนแล้ว')
+
+    state.data.value = report({ default_view: 'spender' })
+    const wrapper = render()
+    expect(wrapper.find(label).exists()).toBe(false)
+    expect(wrapper.text()).toContain('ค่าเริ่มต้นของทุกคน')
+
+    state.data.value = report()
     state.isSuperAdmin.value = false
     expect(render().find(label).exists()).toBe(false)
+  })
+
+  it('shows the budget under the act only for years with monthly reports', () => {
+    const labels = () => render().findAll('.stat-card-container').map((card) => card.find('p').text())
+
+    expect(labels()).toEqual(['งบตาม พ.ร.บ.', 'งบสุทธิ', 'ใช้ไปแล้ว', 'คงเหลือ', 'อัตราการใช้จ่าย'])
+
+    state.data.value = report({ data_source: 'tracking' })
+    expect(labels()).toEqual(['งบสุทธิ', 'ใช้ไปแล้ว', 'คงเหลือ', 'อัตราการใช้จ่าย'])
   })
 
   it('tells an office without its own budget where its money is', () => {

@@ -23,6 +23,7 @@ import {
   ClipboardList,
   HeartHandshake,
   Calculator,
+  Split,
   Plane,
   Bell,
   FolderArchive,
@@ -288,6 +289,11 @@ function onLogout(): void {
           <RouterLink to="/categories" class="nav-link" :aria-current="isCurrent('/categories') ? 'page' : undefined" @click="sidebarOpen = false">
             <List aria-hidden="true" class="h-5 w-5" />
             <span class="ml-3">ประเภทรายจ่าย</span>
+          </RouterLink>
+
+          <RouterLink to="/capital-items" class="nav-link" :aria-current="isCurrent('/capital-items') ? 'page' : undefined" @click="sidebarOpen = false">
+            <Split aria-hidden="true" class="h-5 w-5" />
+            <span class="ml-3">รายจ่ายประจำ/ลงทุน</span>
           </RouterLink>
 
           <!-- Phase 9: อัตรากำลังและงบบุคลากร -->

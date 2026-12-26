@@ -8,7 +8,6 @@ import {
   fetchCommitment,
   fetchCommitmentSummary,
   fetchCommitments,
-  fetchExpenditureNature,
   fetchMtefByAgency,
   fetchMtefSummary,
   fetchNonBudgetaryFunds,
@@ -269,26 +268,6 @@ export function useStrategicLinks(
     queryFn: async () => {
       const res = await fetchStrategicLinks(fiscalYear.value as number, orgId.value)
       return requireData(res, 'โหลดความเชื่อมโยงยุทธศาสตร์ไม่สำเร็จ')
-    },
-    enabled: computed(() => (fiscalYear.value ?? 0) > 0 && (active?.value ?? true)),
-  })
-}
-
-export function useExpenditureNature(
-  fiscalYear: Ref<number | undefined>,
-  orgId: Ref<number | null>,
-  active?: Ref<boolean>,
-) {
-  return useQuery({
-    queryKey: computed(() => [
-      ...QUERY_KEY,
-      'expenditure-nature',
-      fiscalYear.value,
-      orgId.value,
-    ]),
-    queryFn: async () => {
-      const res = await fetchExpenditureNature(fiscalYear.value as number, orgId.value)
-      return requireData(res, 'โหลดข้อมูลลักษณะรายจ่ายไม่สำเร็จ')
     },
     enabled: computed(() => (fiscalYear.value ?? 0) > 0 && (active?.value ?? true)),
   })

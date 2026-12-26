@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Landmark, Banknote, Wallet, Percent, Inbox, Download, Upload } from '@lucide/vue'
+import { Landmark, Banknote, Wallet, Percent, Inbox, Download, Scale, Upload } from '@lucide/vue'
 import Button from 'primevue/button'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import Select from 'primevue/select'
@@ -8,6 +8,7 @@ import SelectButton from 'primevue/selectbutton'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import StatCard from '@/components/StatCard.vue'
+import NetBudgetBreakdown from '@/components/NetBudgetBreakdown.vue'
 import HorizontalBarChart from '@/components/HorizontalBarChart.vue'
 import BudgetSnapshotImportDialog from '@/components/BudgetSnapshotImportDialog.vue'
 import { useExecutionReport, useExecutionYears, useUpdateDefaultBudgetView } from '@/queries/useBudgetExecution'
@@ -20,12 +21,21 @@ import type { BudgetView, ExecutionProject } from '@/types/budget-execution'
 import { numberFormats } from '@/lib/format'
 import { queryClient } from '@/lib/queryClient'
 import { formatThaiDate } from '@/lib/date'
+import { useNotify } from '@/composables/useNotify'
 
 const { current: currentFiscalYear, selected: selectedYear, year: readyYear } = useSelectedFiscalYearReady()
 const selectedOrg = ref<number | null>(null)
 const selectedAsOfDate = ref<string | null>(null)
-// null = the default view the server applies.
-const selectedView = ref<BudgetView | null>(null)
+// The view this browser picked last; null = the default view the server applies.
+const VIEW_STORAGE_KEY = 'budget-execution-view'
+const storedView = localStorage.getItem(VIEW_STORAGE_KEY)
+const selectedView = ref<BudgetView | null>(
+  storedView === 'owner' || storedView === 'spender' ? storedView : null,
+)
+function pickView(next: BudgetView): void {
+  selectedView.value = next
+  localStorage.setItem(VIEW_STORAGE_KEY, next)
+}
 const importDialogVisible = ref(false)
 
 const yearsQuery = useExecutionYears()
@@ -68,11 +78,34 @@ function formatPercent(value: number, status?: string): string {
   return `${value}%`
 }
 
+function usedPercentClass(value: number): string {
+  if (value > 100) return 'bg-red-500/15 text-red-400'
+  if (value >= 90) return 'bg-emerald-500/15 text-emerald-400'
+  if (value >= 50) return 'bg-amber-500/15 text-amber-400'
+  return 'bg-slate-500/15 text-slate-300'
+}
+
 const cards = computed(() => {
   const s = stats.value
   if (!s) return []
   return [
-    { label: 'งบสุทธิ', value: baht.format(s.total_budget), accent: 'sky' as const, hero: true, icon: Landmark },
+    // Rows typed in by month have no figure under the act.
+    ...(isSnapshot.value
+      ? [{ label: 'งบตาม พ.ร.บ.', value: baht.format(s.allocated_pba), accent: 'sky' as const, hero: true, icon: Landmark }]
+      : []),
+    {
+      label: 'งบสุทธิ',
+      value: baht.format(s.total_budget),
+      accent: 'cyan' as const,
+      icon: Scale,
+      netBudget: {
+        allocatedPba: isSnapshot.value ? s.allocated_pba : null,
+        allocatedReceived: s.allocated,
+        actReturned: s.act_returned,
+        transfer: s.transfer,
+        totalBudget: s.total_budget,
+      },
+    },
     {
       label: 'ใช้ไปแล้ว',
       value: baht.format(s.total_used),
@@ -133,12 +166,17 @@ watch(
 const view = computed<BudgetView>(() => reportQuery.data.value?.view ?? selectedView.value ?? 'owner')
 const viewText = computed(() => VIEW_TEXT[view.value])
 const defaultViewMutation = useUpdateDefaultBudgetView()
+const notify = useNotify()
 const canSetDefaultView = computed(
-  () =>
-    can('masterdata.manage')
-    && reportQuery.data.value?.default_view != null
-    && reportQuery.data.value.default_view !== view.value,
+  () => can('masterdata.manage') && reportQuery.data.value?.default_view != null,
 )
+const isDefaultView = computed(() => reportQuery.data.value?.default_view === view.value)
+function saveDefaultView(): void {
+  const label = VIEW_OPTIONS.find((option) => option.value === view.value)?.label
+  defaultViewMutation.mutate(view.value, {
+    onSuccess: () => notify.success(`ตั้ง "${label}" เป็นค่าเริ่มต้นของทุกคนแล้ว`),
+  })
+}
 
 // งบตาม พ.ร.บ. exists only on the snapshot path; tracking rows keep '-'.
 function formatPba(value: number | null): string {
@@ -159,6 +197,7 @@ function onImported(): void {
     ['analytics'],
     ['plan-vs-actual'],
     ['budget-documents'],
+    ['capital-items'],
   ]) {
     void queryClient.invalidateQueries({ queryKey })
   }
@@ -272,18 +311,21 @@ watch(selectedYear, () => {
         option-value="value"
         :allow-empty="false"
         aria-label="เลือกมุมมองรายงาน"
-        @update:model-value="selectedView = $event"
+        @update:model-value="pickView"
       />
       <span class="text-dark-muted">{{ viewText.note }}</span>
       <Button
-        v-if="canSetDefaultView"
-        label="ใช้มุมมองนี้เป็นค่าเริ่มต้นของทุกคน"
+        v-if="canSetDefaultView && !isDefaultView"
+        label="ตั้งเป็นค่าเริ่มต้นของทุกคน"
         severity="secondary"
-        text
+        outlined
         size="small"
         :loading="defaultViewMutation.isPending.value"
-        @click="defaultViewMutation.mutate(view)"
+        @click="saveDefaultView"
       />
+      <span v-else-if="canSetDefaultView" class="rounded-full border border-dark-border px-3 py-1 text-xs text-slate-300">
+        ค่าเริ่มต้นของทุกคน
+      </span>
       <span v-if="defaultViewMutation.isError.value" role="alert" class="text-red-300">
         {{ defaultViewMutation.error.value?.message }}
       </span>
@@ -292,15 +334,17 @@ watch(selectedYear, () => {
     <QueryErrorState v-if="reportQuery.isError.value" :error="reportQuery.error.value" :retry="() => reportQuery.refetch()" />
 
     <!-- KPI cards -->
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2" :class="cards.length === 4 ? 'xl:grid-cols-4' : 'xl:grid-cols-5'">
       <template v-if="reportQuery.isLoading.value">
         <div
-          v-for="n in 4"
+          v-for="n in 5"
           :key="n"
           class="h-36 animate-pulse rounded-xl border border-dark-border bg-dark-card"
         />
       </template>
-      <StatCard v-for="c in cards" v-else :key="c.label" v-bind="c" />
+      <StatCard v-for="{ netBudget, ...card } in cards" v-else :key="card.label" v-bind="card">
+        <template v-if="netBudget" #details><NetBudgetBreakdown v-bind="netBudget" /></template>
+      </StatCard>
     </div>
 
     <!-- Empty state -->
@@ -398,11 +442,7 @@ watch(selectedYear, () => {
             <template #body="{ data }">
               <span
                 class="rounded px-2 py-0.5 text-xs font-medium"
-                :class="data.used_percent >= 90
-                  ? 'bg-emerald-500/15 text-emerald-400'
-                  : data.used_percent >= 50
-                    ? 'bg-amber-500/15 text-amber-400'
-                    : 'bg-slate-500/15 text-slate-300'"
+                :class="usedPercentClass(data.used_percent)"
               >
                 {{ formatPercent(data.used_percent, data.used_percent_status) }}
               </span>

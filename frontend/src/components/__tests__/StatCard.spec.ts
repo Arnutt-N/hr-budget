@@ -118,4 +118,33 @@ describe('StatCard', () => {
     expect(valueEl.classes()).toContain('text-cyan-400')
     expect(valueEl.classes()).not.toContain('text-sky-400')
   })
+
+  it('opens its details for the mouse and the keyboard, and closes them with Escape', async () => {
+    const wrapper = mount(StatCard, {
+      props: { label: 'งบสุทธิ', value: '1,000.00' },
+      slots: { details: 'ที่มาของยอด' },
+    })
+    const isOpen = () => wrapper.find('[role="tooltip"]').exists()
+    const button = wrapper.get('button')
+    expect(isOpen()).toBe(false)
+
+    await wrapper.trigger('mouseenter')
+    expect(wrapper.get('[role="tooltip"]').text()).toBe('ที่มาของยอด')
+    await wrapper.trigger('mouseleave')
+    expect(isOpen()).toBe(false)
+
+    await button.trigger('focus')
+    expect(button.attributes('aria-describedby')).toBe(wrapper.get('[role="tooltip"]').attributes('id'))
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await wrapper.vm.$nextTick()
+    expect(isOpen()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('has nothing to open without details', async () => {
+    const wrapper = mount(StatCard, { props: { label: 'คงเหลือ', value: '1,000.00' } })
+    await wrapper.trigger('mouseenter')
+    expect(wrapper.find('[role="tooltip"]').exists()).toBe(false)
+    expect(wrapper.find('button').exists()).toBe(false)
+  })
 })

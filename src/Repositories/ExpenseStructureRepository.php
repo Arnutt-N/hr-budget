@@ -13,6 +13,17 @@ use App\Core\Database;
 class ExpenseStructureRepository
 {
     /**
+     * Every expense type with its recurring/capital nature, inactive ones included:
+     * reports of earlier years may still name them.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function natures(): array
+    {
+        return Database::query('SELECT id, code, name_th, expenditure_nature FROM expense_types');
+    }
+
+    /**
      * Active expense_types, each with active groups, each with active leaf items.
      *
      * Assembled from exactly 3 flat queries (types, groups, items) joined in PHP

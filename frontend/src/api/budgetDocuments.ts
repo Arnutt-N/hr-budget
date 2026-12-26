@@ -11,9 +11,6 @@ import type {
   CommitmentStatus,
   CommitmentSummary,
   ExecutionStatus,
-  ExpenditureNature,
-  ExpenditureNatureRow,
-  ExpenditureNatureTotals,
   FundMetric,
   FundPlan,
   FundPlanList,
@@ -294,35 +291,6 @@ function toStrategicLinks(raw: Wire): StrategicLinks {
   }
 }
 
-function toExpenditureNatureRow(raw: Wire): ExpenditureNatureRow {
-  return {
-    expenditure_nature: raw.expenditure_nature === 'capital' ? 'capital' : 'recurring',
-    total_allocated: num(raw.total_allocated),
-    manual_allocated: num(raw.manual_allocated),
-    computed_allocated: num(raw.computed_allocated),
-    line_count: num(raw.line_count),
-  }
-}
-
-function toExpenditureNatureTotals(raw: Wire): ExpenditureNatureTotals {
-  return {
-    total_allocated: num(raw.total_allocated),
-    manual_allocated: num(raw.manual_allocated),
-    computed_allocated: num(raw.computed_allocated),
-    line_count: num(raw.line_count),
-  }
-}
-
-function toExpenditureNature(raw: Wire): ExpenditureNature {
-  const rows = Array.isArray(raw.rows) ? (raw.rows as Wire[]) : []
-  return {
-    fiscal_year: num(raw.fiscal_year),
-    organization_id: numOrNull(raw.organization_id),
-    rows: rows.map(toExpenditureNatureRow),
-    totals: toExpenditureNatureTotals((raw.totals ?? {}) as Wire),
-  }
-}
-
 interface FiscalOrgParams {
   fiscal_year: number
   org_id?: number | null
@@ -478,15 +446,4 @@ export async function fetchStrategicLinks(
   return res.success && res.data
     ? { ...res, data: toStrategicLinks(res.data) }
     : (res as unknown as ApiResponse<StrategicLinks>)
-}
-
-export async function fetchExpenditureNature(
-  fiscalYear: number,
-  orgId?: number | null,
-): Promise<ApiResponse<ExpenditureNature>> {
-  const search = fiscalOrgQuery({ fiscal_year: fiscalYear, org_id: orgId })
-  const res = await apiFetch<Wire>(`/reports/expenditure-nature?${search.toString()}`)
-  return res.success && res.data
-    ? { ...res, data: toExpenditureNature(res.data) }
-    : (res as unknown as ApiResponse<ExpenditureNature>)
 }

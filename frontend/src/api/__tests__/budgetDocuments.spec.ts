@@ -8,7 +8,6 @@ import {
   fetchCommitment,
   fetchCommitmentSummary,
   fetchCommitments,
-  fetchExpenditureNature,
   fetchMtefByAgency,
   fetchMtefSummary,
   fetchNonBudgetaryFunds,
@@ -214,12 +213,6 @@ describe('budget document api request shapes', () => {
     stubFetch(200, { success: true, data: { nodes: [], links: [] } })
     await fetchStrategicLinks(2569, 7)
     expect(lastCall()[0]).toBe('/api/v1/strategic-links?fiscal_year=2569&org_id=7')
-  })
-
-  test('fetchExpenditureNature GETs the report path', async () => {
-    stubFetch(200, { success: true, data: { rows: [], totals: {} } })
-    await fetchExpenditureNature(2569, 7)
-    expect(lastCall()[0]).toBe('/api/v1/reports/expenditure-nature?fiscal_year=2569&org_id=7')
   })
 
   test('maps DECIMAL strings to numbers at the boundary', async () => {

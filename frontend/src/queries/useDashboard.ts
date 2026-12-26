@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/vue-query'
 import { computed, type Ref } from 'vue'
-import { fetchDashboardSummary, fetchMonthlyChart } from '@/api/dashboard'
+import { fetchDashboardSummary, fetchExpenseTypes, fetchMonthlyChart } from '@/api/dashboard'
 import { requireData } from '@/composables/useApi'
 import type { BudgetDataSource } from '@/types/budget-snapshot'
 
@@ -43,5 +43,16 @@ export function useMonthlyChart(
       const res = await fetchMonthlyChart(year?.value, source?.value, orgId?.value)
       return requireData(res, 'โหลดข้อมูลกราฟไม่สำเร็จ')
     },
+  })
+}
+
+export function useExpenseTypes(year: Ref<number | undefined>, orgId: Ref<number | null>) {
+  return useQuery({
+    queryKey: computed(() => [...QUERY_KEY, 'expense-types', year.value ?? null, orgId.value]),
+    queryFn: async () => {
+      const res = await fetchExpenseTypes(year.value as number, orgId.value)
+      return requireData(res, 'โหลดข้อมูลแยกประเภทงบไม่สำเร็จ')
+    },
+    enabled: computed(() => (year.value ?? 0) > 0),
   })
 }

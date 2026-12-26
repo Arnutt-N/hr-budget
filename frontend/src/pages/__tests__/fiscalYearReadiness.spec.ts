@@ -16,7 +16,7 @@ const api = vi.hoisted(() => ({
   fetchQuarterlyVsActual: vi.fn(),
   fetchDashboardSummary: vi.fn(),
   fetchMonthlyChart: vi.fn(),
-  fetchExpenditureNature: vi.fn(),
+  fetchExpenseTypes: vi.fn(),
   fetchMyPermissions: vi.fn(),
 }))
 
@@ -35,12 +35,12 @@ vi.mock('@/api/budgetDocuments', async (importOriginal) => ({
   fetchNonBudgetaryFunds: api.fetchNonBudgetaryFunds,
   fetchStrategicLinks: api.fetchStrategicLinks,
   fetchQuarterlyVsActual: api.fetchQuarterlyVsActual,
-  fetchExpenditureNature: api.fetchExpenditureNature,
 }))
 vi.mock('@/api/dashboard', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/dashboard')>()),
   fetchDashboardSummary: api.fetchDashboardSummary,
   fetchMonthlyChart: api.fetchMonthlyChart,
+  fetchExpenseTypes: api.fetchExpenseTypes,
 }))
 vi.mock('@/api/rbac', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/rbac')>()),
@@ -114,9 +114,9 @@ beforeEach(() => {
       success: true,
       data: { labels: [], data: [], cumulative_data: [], unclassified_count: 0, unclassified_amount: 0, data_source: 'tracking', as_of_date: null },
     })
-    api.fetchExpenditureNature.mockResolvedValue({
+    api.fetchExpenseTypes.mockResolvedValue({
       success: true,
-      data: { fiscal_year: DB_YEAR, organization_id: null, rows: [], totals: { total_allocated: 0, manual_allocated: 0, computed_allocated: 0, line_count: 0 } },
+      data: { fiscal_year: DB_YEAR, data_source: 'tracking', as_of_date: null, types: [], unspecified: null },
     })
     api.fetchQuarterlyVsActual.mockResolvedValue({
       success: true,

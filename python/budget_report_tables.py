@@ -39,6 +39,9 @@ COLUMNS_RETURNED = (
 )
 COLUMNS_PLAIN = tuple(c for c in COLUMNS_RETURNED if c != "act_returned")
 MONEY = COLUMNS_RETURNED[:10]
+DERIVED = ("net_budget", "total_used", "remaining")
+# Columns a row states itself; complete() works out the others.
+MEASURES = tuple(c for c in MONEY if c not in DERIVED)
 
 UNIT_TITLE = "รายละเอียดงบประมาณที่ได้รับจัดสรร"
 UNIT_TOTAL = "รวมงบประมาณทั้งสิ้น"
@@ -229,13 +232,29 @@ def complete(amounts: Amounts) -> Amounts:
     return full
 
 
+def measures(amounts: Amounts) -> Amounts:
+    return {field: round(amounts.get(field, 0.0), 2) for field in MEASURES}
+
+
+def plus(left: Amounts, right: Amounts, sign: int = 1) -> Amounts:
+    return {field: round(left[field] + sign * right[field], 2) for field in MEASURES}
+
+
+def is_zero(amounts: Amounts) -> bool:
+    return all(abs(value) <= TOLERANCE for value in amounts.values())
+
+
+def is_plan(row: Row | Line) -> bool:
+    return bool(PLAN_RE.match(squeeze(row.name)))
+
+
 def identity_error(amounts: Amounts, may_be_blank: tuple[str, ...]) -> str | None:
     """Why the printed row cannot be trusted, or None."""
     missing = [c for c in MONEY if c not in amounts and c not in may_be_blank]
     if missing:
         return f"อ่านไม่ได้ {', '.join(missing)}"
     full = complete(amounts)
-    for column in ("net_budget", "total_used", "remaining"):
+    for column in DERIVED:
         printed = amounts.get(column, 0.0)
         if abs(abs(printed) - abs(full[column])) > TOLERANCE:
             return f"{column} ในเอกสาร {printed:,.2f} คำนวณได้ {full[column]:,.2f}"
@@ -267,7 +286,7 @@ def _total_row(page: Page, is_unit: bool) -> Row | None:
 def _first_plan_amounts(page: Page, edges: dict[bool, list[float]]) -> Amounts | None:
     """Amounts of the plan that opens a page, when the page opens with a plan."""
     body = [row for row in page.rows if row.name or row.cells]
-    start = next((i for i, row in enumerate(body) if PLAN_RE.match(squeeze(row.name))), None)
+    start = next((i for i, row in enumerate(body) if is_plan(row)), None)
     if start is None:
         return None
     before = [row for row in body[:start] if read_amounts(page, row, edges).get("allocated_pba")]
@@ -284,7 +303,7 @@ def _plan_sum(table: Table) -> float:
     """พ.ร.บ. of the plan rows of a table."""
     return round(sum(
         line.amounts.get("allocated_pba", 0.0)
-        for line in table.lines if PLAN_RE.match(squeeze(line.name))
+        for line in table.lines if is_plan(line)
     ), 2)
 
 

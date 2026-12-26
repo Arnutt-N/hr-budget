@@ -4,23 +4,30 @@
 Outputs:
 
   * SQL (default)            idempotent UPSERT into budget_monthly_snapshots
-                             (needs migrations 103 and 129), closed by a check query.
+                             (needs migrations 103, 129, 131 and 132), closed by a check query.
   * --output-json PATH       {"rows": [...]} for POST /api/v1/budget-snapshots/import,
                              with organization ids supplied by --org-ids.
   * --check                  assertion gate: OPS-HR at 2025-09-30 must match the
                              published งบตาม พ.ร.บ. / โอน / เบิกจ่ายสะสม figures.
 
 One PDF is one snapshot date. budget_report_tables reads the tables; this file maps
-them to organizations, in two scopes:
+them to organizations, in four scopes:
 
   * org_total            what a unit holds and spends itself;
   * transfer_recipient   what it moved to provincial offices, and what they spent.
                          The report often names no province: code is None then.
+  * expense_type         the budget of an owner once more, split by งบบุคลากร,
+                         งบดำเนินงาน and so on. The types add up to the two scopes
+                         above, except for money the report gives no type.
+  * report_line          named rows of the owner's table: the items an admin can count
+                         as capital spending, and (without a type) the integrated plans.
+                         They repeat money and overlap; they are never added up.
 
 No output is written unless every table was read, every total row adds up, transfers
 cancel out inside each report, and พ.ร.บ. is the same in every report of a year. A
 figure the document itself prints wrong is replaced through --corrections, which
-needs the printed value and a reason; the reason travels with the row.
+needs the printed value and a reason; the reason travels with the row. When the row of
+an expense type carries the same mistake, the correction names that type as well.
 """
 import argparse
 import datetime
@@ -34,6 +41,8 @@ from dataclasses import dataclass, field, replace
 from multiprocessing import Pool, cpu_count
 
 import budget_report_tables as report
+from budget_expense_types import TYPE_BY_HEADING, split_by_type
+from budget_report_lines import ReportLine, integrated_plans, item_lines
 from budget_report_tables import norm, squeeze
 from province_offices import code_for
 
@@ -44,7 +53,7 @@ OUT_SQL = os.path.join(ROOT, "python", "import_budget_snapshots.sql")
 
 # PR-03 (R03): content hash binds a batch to file+parser+year+org. Bump on any
 # parser change that can alter row values; same hash == same file re-import.
-PARSER_VERSION = "2"
+PARSER_VERSION = "3"
 BATCH_META_SCHEMA = "pr03-batch-v2"
 # 24 monthly close-of-period points: 2 fiscal years x 12 months.
 EXPECTED_PERIOD_COUNT = 24
@@ -130,21 +139,33 @@ BLOCKED_ACTIVITY_ITEM = (
 
 @dataclass(frozen=True)
 class Key:
-    """One stored row. holder and channel are set for transfer_recipient only."""
+    """One stored row. holder and channel are set for transfer_recipient only,
+    expense_type for expense_type and report_line, line for report_line only."""
     code: str | None
     fiscal_year: int
     snapshot_date: str
     holder: str | None = None
     channel: str | None = None
+    expense_type: int | None = None
+    line: str = ""
+
+    @property
+    def repeats_money(self) -> bool:
+        return self.scope in ("expense_type", "report_line")
 
     @property
     def scope(self) -> str:
+        if self.line:
+            return "report_line"
+        if self.expense_type:
+            return "expense_type"
         return "transfer_recipient" if self.holder else "org_total"
 
     @property
     def order(self) -> tuple:
         return (self.fiscal_year, self.snapshot_date, self.scope,
-                self.holder or "", self.channel or "", self.code or "")
+                self.holder or "", self.channel or "", self.code or "", self.expense_type or 0,
+                self.line)
 
 
 @dataclass(frozen=True)
@@ -152,6 +173,7 @@ class Entry:
     key: Key
     amounts: dict[str, float]
     note: str = ""
+    line_group: str = ""
 
 
 @dataclass(frozen=True)
@@ -163,6 +185,7 @@ class Correction:
     printed: float
     value: float
     reason: str
+    expense_type: str = ""  # heading of the type whose row has the same mistake
 
 
 @dataclass(frozen=True)
@@ -172,6 +195,7 @@ class FileResult:
     issues: list[str] = field(default_factory=list)
     unmatched: list[str] = field(default_factory=list)
     applied: list[Correction] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
 
 
 def parse_date(filename):
@@ -251,6 +275,58 @@ def _apply_corrections(
     return table, applied
 
 
+def type_entries(
+    table: report.Table, code: str, fiscal_year: int, snapshot_date: str,
+    corrected: list[Correction],
+) -> tuple[list[Entry], str | None, str | None]:
+    """The table once more, per expense type of its owner; then a problem and a note."""
+    split = split_by_type(table, {
+        TYPE_BY_HEADING[item.expense_type]: {item.field: round(item.value - item.printed, 2)}
+        for item in corrected if item.expense_type
+    })
+    note = None
+    if split.untyped:
+        note = f"เอกสารไม่ระบุประเภทงบ: งบสุทธิ {split.untyped['net_budget']:,.2f}"
+    return [
+        Entry(Key(code, fiscal_year, snapshot_date, expense_type=type_id),
+              {f: amounts[f] for f in AMOUNT_FIELDS})
+        for type_id, amounts in split.by_type.items()
+    ], split.problem, note
+
+
+def line_entries(
+    lines: list[tuple[str, ReportLine]], fiscal_year: int, snapshot_date: str
+) -> list[Entry]:
+    """One entry per owner, type and name: the spaces inside a name mean nothing."""
+    merged: dict[tuple, Entry] = {}
+    for code, line in lines:
+        identity = (code, line.type_id, squeeze(line.name))
+        held = merged.get(identity) or Entry(
+            Key(code, fiscal_year, snapshot_date, expense_type=line.type_id, line=line.name),
+            {}, line_group=line.parent)
+        merged[identity] = replace(held, amounts=_add(held.amounts, report.complete(line.amounts)))
+    return list(merged.values())
+
+
+def _plans_of_owners(
+    own: list[tuple[str, ReportLine]], moved: list[tuple[str, ReportLine]]
+) -> tuple[list[tuple[str, ReportLine]], list[str]]:
+    """Integrated plans with the money their owner moved to other units.
+
+    The transfer tables keep plan names of earlier years: a plan that its owner's own
+    table does not call integrated is not one, whatever the transfer table says.
+    """
+    known = {(code, squeeze(line.name)) for code, line in own}
+    kept, ignored = list(own), set()
+    for code, line in moved:
+        if (code, squeeze(line.name)) in known:
+            kept.append((code, line))
+        else:
+            ignored.add(f"{code} {line.name}")
+    return kept, [f"ชื่อแผนในตารางโอนไม่ตรงกับแผนบูรณาการของเจ้าของงบ ไม่นับเป็นงบบูรณาการ: {name}"
+                  for name in sorted(ignored)]
+
+
 def entries_from_pages(
     name: str, pages: list[report.Page], corrections: list[Correction]
 ) -> FileResult:
@@ -263,6 +339,10 @@ def entries_from_pages(
     entries: list[Entry] = []
     unmatched: list[str] = []
     applied: list[Correction] = []
+    notes: list[str] = []
+    items: list[tuple[str, ReportLine]] = []
+    own_plans: list[tuple[str, ReportLine]] = []
+    moved_plans: list[tuple[str, ReportLine]] = []
 
     for previous, table in zip([None, *tables], tables):
         where = f"หน้า {table.pages[0]} ({table.unit[:50]})"
@@ -275,26 +355,40 @@ def entries_from_pages(
         if table.problem:
             issues.append(f"{where}: {table.problem}")
             continue
+        types, problem, note = type_entries(table, code, fiscal_year, snapshot_date, corrected)
+        if problem:
+            issues.append(f"{where}: {problem}")
+        if note:
+            notes.append(f"{where}: {note}")
+        entries.extend(types)
         total = table.total
         # The personnel tables use the unit title for the provincial part too.
         is_provincial = not total["allocated_pba"] and not total["allocated_received"] \
             and bool(_offices(table))
+        plans = [(code, plan) for plan in integrated_plans(table)]
         if table.channel or is_provincial:
+            moved_plans.extend(plans)
             rows, problem = recipient_entries(
                 table, code, table.channel or "allocate", fiscal_year, snapshot_date)
             if problem:
                 issues.append(f"{where}: {problem}")
             entries.extend(rows)
             continue
+        own_plans.extend(plans)
+        items.extend((code, item) for item in item_lines(table))
         entries.append(Entry(
             Key(code, fiscal_year, snapshot_date), {f: total[f] for f in AMOUNT_FIELDS},
             "; ".join(item.reason for item in corrected)))
 
-    moved = round(sum(entry.amounts["transfer"] for entry in entries), 2)
+    plans, ignored = _plans_of_owners(own_plans, moved_plans)
+    notes.extend(ignored)
+    entries.extend(line_entries([*items, *plans], fiscal_year, snapshot_date))
+    stock = [entry for entry in entries if not entry.key.repeats_money]
+    moved = round(sum(entry.amounts["transfer"] for entry in stock), 2)
     # A single-unit file cannot show the other side of its transfers.
-    if len({entry.key.code for entry in entries}) > 1 and abs(moved) > report.TOLERANCE:
+    if len({entry.key.code for entry in stock}) > 1 and abs(moved) > report.TOLERANCE:
         issues.append(f"ยอดโอนภายในรวมทั้งรายงานได้ {moved:,.2f} ต้องเป็น 0")
-    return FileResult(name, entries, issues, unmatched, applied)
+    return FileResult(name, entries, issues, unmatched, applied, notes)
 
 
 def process_file(job: tuple[str, list[Correction]]) -> FileResult:
@@ -322,7 +416,8 @@ def aggregate(results: list[FileResult]) -> dict[Key, Entry]:
             held = total.get(entry.key)
             note = "; ".join(filter(None, (held.note if held else "", entry.note)))
             total[entry.key] = Entry(
-                entry.key, _add(held.amounts if held else None, entry.amounts), note)
+                entry.key, _add(held.amounts if held else None, entry.amounts), note,
+                entry.line_group)
     return total
 
 
@@ -341,6 +436,8 @@ def year_issues(agg: dict[Key, Entry], expected_pba: dict[int, float]) -> list[s
     """พ.ร.บ. never changes inside a year; it must also match the plan book if given."""
     sums: dict[int, dict[str, float]] = {}
     for entry in agg.values():
+        if entry.key.repeats_money:
+            continue
         dates = sums.setdefault(entry.key.fiscal_year, {})
         date = entry.key.snapshot_date
         dates[date] = round(dates.get(date, 0.0) + entry.amounts["allocated_pba"], 2)
@@ -356,13 +453,19 @@ def year_issues(agg: dict[Key, Entry], expected_pba: dict[int, float]) -> list[s
     return issues
 
 
+def _sql_text(text: str) -> str:
+    return "'" + text.replace("\\", "\\\\").replace("'", "''") + "'"
+
+
 def _sql_row(entry: Entry) -> str:
     key, columns = entry.key, ", ".join(STORED_FIELDS)
     values = ", ".join(f"{entry.amounts[f]:.2f}" for f in STORED_FIELDS)
     updates = ", ".join(f"{f}=VALUES({f})" for f in STORED_FIELDS)
     unit = "NULL" if key.code is None else "o.id"
     grain = [f"{key.fiscal_year}", f"'{key.scope}'", f"COALESCE({unit}, -1)",
-             f"'{key.snapshot_date}'", *["-1"] * 6]
+             f"'{key.snapshot_date}'", *["-1"] * 4, str(key.expense_type or -1), "-1"]
+    if key.line:  # the same hash as BudgetSnapshotRepository::grainKey()
+        grain.append(f"'{hashlib.sha1(squeeze(key.line).encode('utf-8')).hexdigest()}'")
     if key.holder:
         grain += ["h.id", f"'{key.channel}'"]
         join = f" JOIN organizations o ON o.code='{key.code}'" if key.code else ""
@@ -370,11 +473,14 @@ def _sql_row(entry: Entry) -> str:
     else:
         source = f"organizations o WHERE o.code='{key.code}'"
     holder = f"h.id, '{key.channel}'" if key.holder else "NULL, NULL"
+    line = f"{_sql_text(key.line)}, {_sql_text(entry.line_group)}" if key.line else "NULL, NULL"
     return (
         "INSERT INTO budget_monthly_snapshots\n"
-        "  (organization_id, holder_organization_id, transfer_channel, fiscal_year, snapshot_scope,\n"
-        f"   snapshot_date, fiscal_month, {columns}, source, grain_key)\n"
-        f"SELECT {unit}, {holder}, {key.fiscal_year}, '{key.scope}', '{key.snapshot_date}',\n"
+        "  (organization_id, holder_organization_id, transfer_channel, expense_type_id,\n"
+        "   line_name, line_group, fiscal_year,\n"
+        f"   snapshot_scope, snapshot_date, fiscal_month, {columns}, source, grain_key)\n"
+        f"SELECT {unit}, {holder}, {key.expense_type or 'NULL'}, {line}, {key.fiscal_year},\n"
+        f"       '{key.scope}', '{key.snapshot_date}',\n"
         f"       {int(key.snapshot_date[5:7])}, {values}, 'pdf_import',\n"
         f"       CONCAT_WS('|', {', '.join(grain)})\n"
         f"FROM {source}\n"
@@ -390,9 +496,9 @@ def _owner_ids_sql(entries: list[Entry]) -> str:
 def write_sql(agg: dict[Key, Entry], path: str) -> None:
     """UPSERT of every row, then one line per date that says PASS or FAIL.
 
-    The provincial rows of an owner are replaced as a set for each date: one that a new
-    reading no longer has would otherwise stay and be counted twice. Units that are not
-    in these files are left alone. net_budget is derived, not a column."""
+    The provincial rows, types and lines of an owner are replaced as a set for each date:
+    one that a new reading no longer has would otherwise stay. Units that are not in
+    these files are left alone. net_budget is derived, not a column."""
     entries = sorted(agg.values(), key=lambda e: e.key.order)
     dates = sorted({(e.key.fiscal_year, e.key.snapshot_date) for e in entries})
     checks = []
@@ -406,7 +512,7 @@ def write_sql(agg: dict[Key, Entry], path: str) -> None:
             f"  IF(COUNT(*)={count} AND ABS(COALESCE(SUM(disbursed),0)-{spent:.2f})<0.01\n"
             f"     AND ABS(COALESCE(SUM(allocated_pba),0)-{pba:.2f})<0.01, 'PASS', 'FAIL') AS result\n"
             f"FROM budget_monthly_snapshots WHERE fiscal_year={year} AND snapshot_date='{date}'\n"
-            "  AND snapshot_scope IN ('org_total','transfer_recipient')\n"
+            "  AND snapshot_scope IN ('org_total','transfer_recipient','expense_type','report_line')\n"
             f"  AND COALESCE(holder_organization_id, organization_id) IN ({owners})"
         )
     tmp_path = path + ".tmp"
@@ -414,11 +520,14 @@ def write_sql(agg: dict[Key, Entry], path: str) -> None:
         fh.write("SET NAMES utf8mb4;\nSTART TRANSACTION;\n")
         for year, date in dates:
             owners = _owner_ids_sql([e for e in entries if e.key.snapshot_date == date])
-            fh.write(
-                "DELETE FROM budget_monthly_snapshots WHERE snapshot_scope='transfer_recipient'"
-                f" AND fiscal_year={year} AND snapshot_date='{date}'"
-                f"\n  AND holder_organization_id IN ({owners});\n"
-            )
+            for scope, owner in (("transfer_recipient", "holder_organization_id"),
+                                 ("expense_type", "organization_id"),
+                                 ("report_line", "organization_id")):
+                fh.write(
+                    f"DELETE FROM budget_monthly_snapshots WHERE snapshot_scope='{scope}'"
+                    f" AND fiscal_year={year} AND snapshot_date='{date}'"
+                    f"\n  AND {owner} IN ({owners});\n"
+                )
         fh.writelines(_sql_row(entry) for entry in entries)
         fh.write("COMMIT;\n" + "\nUNION ALL\n".join(checks) + "\nORDER BY snapshot_date;\n")
     os.replace(tmp_path, path)
@@ -430,15 +539,16 @@ def dedupe_by_org_period(
     """Collapse rows on (org, period): PDF 24 point + markdown twin = one point.
 
     Key is (organization_id, fiscal_year, snapshot_date), plus the holder and the
-    channel of a transfer_recipient row. Identical twins
-    collapse silently; conflicting twins keep the first and are reported so
-    the caller can refuse rather than guess. Returns (kept, conflicts).
+    channel of a transfer_recipient row, the type of an expense_type row and the name of
+    a report_line row. Identical twins collapse silently; conflicting twins keep the first
+    and are reported so the caller can refuse rather than guess. Returns (kept, conflicts).
     """
     kept: list[dict] = {}
     conflicts: list[tuple[int | str, int, str]] = []
     for row in rows:
         point = (row["organization_id"], row["fiscal_year"], row["snapshot_date"])
-        key = (*point, row.get("holder_organization_id"), row.get("transfer_channel"))
+        key = (*point, row.get("holder_organization_id"), row.get("transfer_channel"),
+               row.get("expense_type_id"), row.get("line_name"))
         if key in kept:
             if kept[key] != row:
                 conflicts.append(point)
@@ -479,6 +589,8 @@ def canonical_batch_hash(
                 str(r["snapshot_scope"]),
                 int(r.get("holder_organization_id") or 0),
                 str(r.get("transfer_channel") or ""),
+                int(r.get("expense_type_id") or 0),
+                str(r.get("line_name") or ""),
             ),
         ),
     }
@@ -531,11 +643,14 @@ def load_corrections(path: str) -> list[Correction]:
         try:
             correction = Correction(
                 str(item["snapshot_date"]), str(item["code"]), str(item["field"]),
-                float(item["printed"]), float(item["value"]), str(item["reason"]).strip())
+                float(item["printed"]), float(item["value"]), str(item["reason"]).strip(),
+                str(item.get("expense_type", "")))
         except (KeyError, TypeError, ValueError) as error:
             raise ValueError(f"รายการแก้ที่ {number} ไม่ครบ: {error}") from None
         if correction.field not in STORED_FIELDS or not correction.reason:
             raise ValueError(f"รายการแก้ที่ {number}: field ไม่ถูกต้อง หรือไม่มีเหตุผล")
+        if correction.expense_type and correction.expense_type not in TYPE_BY_HEADING:
+            raise ValueError(f"รายการแก้ที่ {number}: ไม่รู้จักประเภทงบ")
         corrections.append(correction)
     return corrections
 
@@ -552,6 +667,11 @@ def _json_row(entry: Entry, org_ids: dict[str, int]) -> dict:
     if key.holder:
         row["holder_organization_id"] = org_ids[key.holder]
         row["transfer_channel"] = key.channel
+    if key.expense_type:
+        row["expense_type_id"] = key.expense_type
+    if key.line:
+        row["line_name"] = key.line
+        row["line_group"] = entry.line_group
     if entry.note:
         row["note"] = entry.note
     return row
@@ -690,6 +810,10 @@ def main(argv=None):
             print(f"ERROR {issue}", flush=True)
         print(f"Aborting: no output written ({len(issues)} problems above).", flush=True)
         return 2
+
+    for result in results:
+        for note in result.notes:
+            print(f"NOTE {result.name}: {note}", flush=True)
 
     if args.check and not run_check(agg):
         print("Aborting: no output written (--check failed).", flush=True)

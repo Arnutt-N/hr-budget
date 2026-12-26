@@ -84,6 +84,8 @@ final class BudgetSnapshotService
                 'pending' => 0.0,
                 'po' => 0.0,
                 'total_budget' => 0.0,
+                'moved_allocate' => 0.0,
+                'moved_on_behalf' => 0.0,
                 'total_used' => 0.0,
                 'remaining' => 0.0,
                 'used_percent' => 0.0,
@@ -118,6 +120,9 @@ final class BudgetSnapshotService
             'pending' => $pending,
             'po' => $po,
             'total_budget' => $totalBudget,
+            // Part of total_budget that other units spend for the owners.
+            'moved_allocate' => $row['moved_allocate'],
+            'moved_on_behalf' => $row['moved_on_behalf'],
             'total_used' => $totalUsed,
             'remaining' => $remaining,
             'used_percent' => round($usedPercent, 1),
@@ -184,7 +189,8 @@ final class BudgetSnapshotService
             $actReturned = self::scaleStatic($row['act_returned'] ?? '0');
             // Hashed only when present: a file from before the column existed keeps
             // the hash (= batch id) it was imported under.
-            $canonical[] = ($actReturned === '0.00' ? [] : ['act_returned' => $actReturned]) + [
+            $canonical[] = ($actReturned === '0.00' ? [] : ['act_returned' => $actReturned])
+                + (isset($row['line_group']) ? ['line_group' => (string) $row['line_group']] : []) + [
                 'organization_id' => (int) ($row['organization_id'] ?? 0),
                 'fiscal_year' => (int) ($row['fiscal_year'] ?? 0),
                 'snapshot_scope' => (string) ($row['snapshot_scope'] ?? 'org_total'),
@@ -373,7 +379,7 @@ final class BudgetSnapshotService
             ...array_map('intval', array_column($rows, 'organization_id')),
             ...array_map('intval', array_column($rows, 'holder_organization_id')),
         ])));
-        $transferErrors = $this->transferErrors(array_values($rows));
+        $detailErrors = $this->detailErrors(array_values($rows));
         $allowed = $allowedOrgIds === null
             ? null
             : array_fill_keys(array_map('intval', $allowedOrgIds), true);
@@ -393,7 +399,7 @@ final class BudgetSnapshotService
 
         foreach (array_values($rows) as $index => $row) {
             $rowErrors = $this->reconcile($row, $knownOrgs, $allowed, $knownDimensions)
-                + ($transferErrors[$index] ?? []);
+                + ($detailErrors[$index] ?? []);
             if ($rowErrors !== []) {
                 foreach ($rowErrors as $field => $message) {
                     $errors[] = ['index' => $index, 'field' => $field, 'message' => $message];
@@ -683,48 +689,48 @@ final class BudgetSnapshotService
     }
 
     /**
-     * Rows that would make an owner's money count twice. An owner's own row leaves out
-     * what it moved to other units, so the two kinds of row are only right together:
-     * a transfer needs its owner's row of the same report in the same file, and no
-     * transfer of that report may stay behind from an earlier file.
+     * Detail rows that do not belong to a report of the same file. An owner's own row
+     * leaves out what it moved to other units, so a transfer without that row would count
+     * money twice; a split by expense type only describes the report it came with. Both
+     * need their owner's row of the same report in the same file, and none of that report
+     * may stay behind from an earlier file.
      *
      * @param list<array<string,mixed>> $rows
      * @return array<int,array<string,string>> row index => field => Thai message
      */
-    private function transferErrors(array $rows): array
+    private function detailErrors(array $rows): array
     {
         $ownerRowIndex = [];
-        $transferIndexes = [];
+        $detailIndexes = [];
         $years = [];
         foreach ($rows as $index => $row) {
             $scope = (string) ($row['snapshot_scope'] ?? 'org_total');
             if ($scope === 'activity_item') {
                 continue;
             }
-            $isRecipient = $scope === 'transfer_recipient';
-            $owner = (int) ($row[$isRecipient ? 'holder_organization_id' : 'organization_id'] ?? 0);
-            $report = $owner . '|' . ($row['snapshot_date'] ?? '');
+            $ownerField = $scope === 'transfer_recipient' ? 'holder_organization_id' : 'organization_id';
+            $report = (int) ($row[$ownerField] ?? 0) . '|' . ($row['snapshot_date'] ?? '');
             $years[(int) ($row['fiscal_year'] ?? 0)] = true;
-            if ($isRecipient) {
-                $transferIndexes[$report][] = $index;
-            } else {
+            if ($scope === 'org_total') {
                 $ownerRowIndex[$report] = $index;
+            } else {
+                $detailIndexes[$report][$index] = $ownerField;
             }
         }
 
         $errors = [];
-        foreach (array_diff_key($transferIndexes, $ownerRowIndex) as $indexes) {
-            foreach ($indexes as $index) {
-                $errors[$index]['holder_organization_id'] = 'ไฟล์ต้องมีแถวของหน่วยเจ้าของงบในวันที่เดียวกันด้วย';
+        foreach (array_diff_key($detailIndexes, $ownerRowIndex) as $indexes) {
+            foreach ($indexes as $index => $ownerField) {
+                $errors[$index][$ownerField] = 'ไฟล์ต้องมีแถวของหน่วยเจ้าของงบในวันที่เดียวกันด้วย';
             }
         }
 
         $grains = array_fill_keys(array_column($rows, 'grain_key'), true);
         foreach (array_keys($years) as $year) {
-            foreach ($this->repo->recipientGrains($year) as $stored) {
-                $index = $ownerRowIndex[$stored['holder_organization_id'] . '|' . $stored['snapshot_date']] ?? null;
+            foreach ($this->repo->detailGrains($year) as $stored) {
+                $index = $ownerRowIndex[$stored['owner_id'] . '|' . $stored['snapshot_date']] ?? null;
                 if ($index !== null && !isset($grains[$stored['grain_key']])) {
-                    $errors[$index]['snapshot_date'] = 'มีแถวผู้รับโอนของงวดนี้จากไฟล์เดิมที่ไม่อยู่ในไฟล์นี้'
+                    $errors[$index]['snapshot_date'] = 'มีแถวผู้รับโอน แถวแยกประเภทงบ หรือแถวรายการของงวดนี้จากไฟล์เดิมที่ไม่อยู่ในไฟล์นี้'
                         . ' ให้ย้อนชุดข้อมูลเดิมก่อนนำเข้า';
                 }
             }
@@ -738,7 +744,7 @@ final class BudgetSnapshotService
      *
      * @param array<string,mixed> $row
      */
-    private function netBudget(array $row): string
+    public function netBudget(array $row): string
     {
         return bcadd(
             bcadd(

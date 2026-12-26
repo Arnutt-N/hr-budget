@@ -254,26 +254,3 @@ export interface StrategicLinks {
   nodes: StrategicNode[]
   links: StrategicLink[]
 }
-
-
-export interface ExpenditureNatureRow {
-  expenditure_nature: 'recurring' | 'capital'
-  total_allocated: number
-  manual_allocated: number
-  computed_allocated: number
-  line_count: number
-}
-
-export interface ExpenditureNatureTotals {
-  total_allocated: number
-  manual_allocated: number
-  computed_allocated: number
-  line_count: number
-}
-
-export interface ExpenditureNature {
-  fiscal_year: number
-  organization_id: number | null
-  rows: ExpenditureNatureRow[]
-  totals: ExpenditureNatureTotals
-}

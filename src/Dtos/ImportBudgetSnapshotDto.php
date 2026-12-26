@@ -15,10 +15,11 @@ use App\Repositories\BudgetSnapshotRepository;
  */
 final class ImportBudgetSnapshotDto
 {
-    public const VALID_SCOPES = ['org_total', 'activity_item', 'transfer_recipient'];
+    public const VALID_SCOPES = ['org_total', 'activity_item', 'transfer_recipient', 'expense_type', 'report_line'];
     public const VALID_CHANNELS = ['allocate', 'on_behalf'];
     private const DIMENSIONS = ['plan_id', 'project_id', 'activity_id', 'expense_type_id', 'expense_item_id'];
     private const NOTE_MAX_LENGTH = 500;
+    private const LINE_MAX_LENGTH = 255;
 
     private const MAX_INTEGER_DIGITS = 13;
     private const FY_MIN = 2500;
@@ -154,6 +155,8 @@ final class ImportBudgetSnapshotDto
             'net_budget' => self::coerce($rawRow['net_budget'] ?? null),
             'holder_organization_id' => self::intOrNull($rawRow['holder_organization_id'] ?? null),
             'transfer_channel' => self::textOrNull($rawRow['transfer_channel'] ?? null),
+            'line_name' => self::textOrNull($rawRow['line_name'] ?? null),
+            'line_group' => self::textOrNull($rawRow['line_group'] ?? null),
         ];
         // Why a figure differs from the printed one; kept in the batch manifest only.
         $note = self::textOrNull($rawRow['note'] ?? null);
@@ -175,6 +178,7 @@ final class ImportBudgetSnapshotDto
             $row['expense_item_id'],
             $row['holder_organization_id'],
             $row['transfer_channel'],
+            $row['line_name'],
         );
 
         return $row;
@@ -220,14 +224,20 @@ final class ImportBudgetSnapshotDto
         // An org_total or transfer_recipient row is the whole organization's figure; carrying a
         // plan/activity/expense dimension would land a second row on the same
         // org+date and be summed into the headline. Dimensions belong to
-        // activity_item rows only.
-        if ((string) $row['snapshot_scope'] !== 'activity_item') {
+        // activity_item rows only; an expense_type or report_line row carries just its type.
+        $scope = (string) $row['snapshot_scope'];
+        if ($scope !== 'activity_item') {
+            $hasType = in_array($scope, ['expense_type', 'report_line'], true);
             foreach (self::DIMENSIONS as $dim) {
-                if ($row[$dim] !== null) {
+                if ($row[$dim] !== null && !($hasType && $dim === 'expense_type_id')) {
                     $errors[$dim] = 'แถวระดับหน่วยงานต้องไม่ระบุรหัสแผน/โครงการ/กิจกรรม/หมวดรายจ่าย';
                 }
             }
+            if ($scope === 'expense_type' && $row['expense_type_id'] === null) {
+                $errors['expense_type_id'] = 'แถวแยกประเภทงบต้องระบุรหัสประเภทงบ';
+            }
         }
+        $errors += self::validateLine($row, $scope === 'report_line');
 
         // Columns that are inherently signed in the source PDF: a transfer can
         // be a negative movement and remaining goes negative when spending
@@ -294,6 +304,29 @@ final class ImportBudgetSnapshotDto
             if (is_numeric($row[$field]) && (float) $row[$field] !== 0.0) {
                 $errors[$field] = 'แถวผู้รับโอนต้องไม่มีงบตาม พ.ร.บ. หรืองบที่ได้รับจัดสรร';
             }
+        }
+
+        return $errors;
+    }
+
+    /**
+     * The name of a report line; no other row has one.
+     *
+     * @param array<string,mixed> $row
+     * @return array<string,string>
+     */
+    private static function validateLine(array $row, bool $isLine): array
+    {
+        $errors = [];
+        foreach (['line_name', 'line_group'] as $field) {
+            if (!$isLine && $row[$field] !== null) {
+                $errors[$field] = 'ระบุได้เฉพาะแถวรายการของรายงาน';
+            } elseif (mb_strlen((string) $row[$field]) > self::LINE_MAX_LENGTH) {
+                $errors[$field] = 'ชื่อรายการยาวเกินไป';
+            }
+        }
+        if ($isLine && $row['line_name'] === null) {
+            $errors['line_name'] = 'แถวรายการของรายงานต้องระบุชื่อรายการ';
         }
 
         return $errors;

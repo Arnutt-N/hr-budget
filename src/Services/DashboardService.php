@@ -31,7 +31,7 @@ final class DashboardService
      * @return array{
      *   fiscal_year:int, allocated:float, allocated_pba:?float,
      *   allocated_received:float, transfer:float, total_budget:float,
-     *   disbursed:float, pending:float, po:float, total_used:float,
+     *   moved_allocate:float, moved_on_behalf:float, disbursed:float, pending:float, po:float, total_used:float,
      *   remaining:float, used_percent:float, used_percent_status:string,
      *   remaining_negative:bool, as_of_date:?string, data_source:string,
      *   grain:string
@@ -89,6 +89,8 @@ final class DashboardService
             'act_returned' => 0.0,
             'transfer'     => $transfer,
             'total_budget' => $totalBudget,
+            'moved_allocate' => 0.0,
+            'moved_on_behalf' => 0.0,
             'disbursed'    => $disbursed,
             'pending'      => $pending,
             'po'           => $po,
