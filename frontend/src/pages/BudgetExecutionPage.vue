@@ -198,6 +198,7 @@ function onImported(): void {
     ['plan-vs-actual'],
     ['budget-documents'],
     ['capital-items'],
+    ['disbursement-kpi'],
   ]) {
     void queryClient.invalidateQueries({ queryKey })
   }

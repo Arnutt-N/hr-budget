@@ -72,6 +72,8 @@ vi.mock('@/queries/useFiscalYears', () => ({
     year: ref(2568),
   }),
 }))
+const role = vi.hoisted(() => ({ value: 'viewer' }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { role: role.value } }) }))
 vi.mock('@/queries/useOrganizations', () => ({
   useOrganizationList: () => ({ data: ref([]) }),
 }))
@@ -92,6 +94,10 @@ function mountPage() {
           props: ['label', 'value', 'sub', 'tooltips'],
           template: `<div class="card" :data-label="label">{{ label }}:{{ value }}<span v-if="sub">{{ sub }}</span>
             <div class="details"><slot name="details" /></div></div>`,
+        },
+        DisbursementKpiSection: {
+          props: ['year', 'orgId', 'isPartial', 'canConfigure'],
+          template: '<div class="kpi">{{ year }}|{{ orgId }}|{{ isPartial }}|{{ canConfigure }}</div>',
         },
         BudgetExpenseTypeSection: {
           props: ['year', 'orgId'],
@@ -114,6 +120,13 @@ describe('DashboardPage', () => {
     const wrapper = mountPage()
     expect(wrapper.text()).toContain('2 รายการที่ไม่ระบุเดือนหรือระบุเดือนไม่ถูกต้อง')
     expect(wrapper.text()).toContain('30.00 จึงไม่แสดงในกราฟ')
+  })
+
+  it('tells the KPI section that a limited user sees only some units, and who may set targets', () => {
+    expect(mountPage().get('.kpi').text()).toBe('2568||true|false')
+    role.value = 'admin'
+    expect(mountPage().get('.kpi').text()).toBe('2568||true|true')
+    role.value = 'viewer'
   })
 
   it('shows the snapshot badge and source label', () => {

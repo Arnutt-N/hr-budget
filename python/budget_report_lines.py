@@ -18,7 +18,8 @@ from dataclasses import dataclass, replace
 
 from budget_expense_types import OPERATIONS, OTHER, SUBSIDY, owning_types, type_of
 from budget_report_tables import (
-    HEADER_ROWS, UNIT_TITLE, Amounts, Line, Table, is_plan, is_zero, measures, norm, plus, squeeze,
+    HEADER_ROWS, NOTES, UNIT_TITLE, Amounts, Line, Table, is_note, is_plan, is_zero, measures,
+    norm, plus, squeeze,
 )
 
 # งบบุคลากร is always recurring and งบลงทุน always capital: their items are not needed.
@@ -28,7 +29,6 @@ MARKER_RE = re.compile(r"^\s*(?:[-–•]\s*|\d+[.)]\s*)+")
 NUMBERS_ONLY_RE = re.compile(r"^[\d,.()\-–\s]+$")
 # The last rows of the column header; one page may lack either.
 HEADER_ENDS = ("แผนงาน/", "ตามพรบ")
-NOTES = "หมายเหตุ"
 INTEGRATED_RE = re.compile(r"^แผนงาน:?บูรณา")
 BELOW_PLAN_RE = re.compile(r"^(โครงการ|ผลผลิต|กิจกรรม|แผนงาน)")
 
@@ -123,14 +123,14 @@ def _block_lines(type_id: int, rows: list[_Row]) -> list[ReportLine]:
     return found
 
 
-def item_lines(table: Table) -> list[ReportLine]:
+def item_lines(table: Table, corrected: dict[int, Amounts] | None = None) -> list[ReportLine]:
     """Rows with an act budget under the types whose items can be capital spending."""
     found: list[ReportLine] = []
-    owners = iter(owning_types(table.lines))
+    owners = iter(owning_types(table, corrected))
     type_id, block = None, []
     for line in [*_body(table.lines), Line(NOTES, {})]:
         is_heading = type_of(line.name) is not None
-        if not (is_heading or is_plan(line) or squeeze(line.name).startswith(NOTES)):
+        if not (is_heading or is_plan(line) or is_note(line)):
             block.append(line)
             continue
         if type_id in ITEM_TYPES:

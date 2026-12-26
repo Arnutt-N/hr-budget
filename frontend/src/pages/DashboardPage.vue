@@ -6,6 +6,7 @@ import SelectButton from 'primevue/selectbutton'
 import StatCard from '@/components/StatCard.vue'
 import NetBudgetBreakdown from '@/components/NetBudgetBreakdown.vue'
 import BudgetExpenseTypeSection from '@/components/BudgetExpenseTypeSection.vue'
+import DisbursementKpiSection from '@/components/DisbursementKpiSection.vue'
 import MonthlyExpenditureChart from '@/components/MonthlyExpenditureChart.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
@@ -14,6 +15,7 @@ import { useQuarterlyVsActual } from '@/queries/useBudgetDocuments'
 import { useSelectedFiscalYearReady } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
 import { useMyPermissions } from '@/queries/usePermissions'
+import { useAuthStore } from '@/stores/auth'
 import { numberFormats } from '@/lib/format'
 import { formatThaiDate } from '@/lib/date'
 
@@ -28,6 +30,9 @@ const canPickOrg = computed(
   () =>
     permissions.value?.is_super_admin === true || permissions.value?.has_all_orgs === true,
 )
+// The router lets only this role open the settings page.
+const auth = useAuthStore()
+const canConfigure = computed(() => auth.user?.role === 'admin')
 const { data: organizations } = useOrganizationList(canPickOrg)
 const orgOptions = computed(() => [
   { label: 'ทุกหน่วยงาน', value: null },
@@ -196,6 +201,13 @@ const chartCaption = computed(() =>
         <template v-if="netBudget" #details><NetBudgetBreakdown v-bind="netBudget" /></template>
       </StatCard>
     </div>
+
+    <DisbursementKpiSection
+      :year="readyYear"
+      :org-id="selectedOrg"
+      :is-partial="selectedOrg !== null || !canPickOrg"
+      :can-configure="canConfigure"
+    />
 
     <BudgetExpenseTypeSection :year="readyYear" :org-id="selectedOrg" />
 

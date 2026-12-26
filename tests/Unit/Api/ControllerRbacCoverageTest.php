@@ -36,7 +36,7 @@ final class ControllerRbacCoverageTest extends TestCase
         'StrategicController' => ['strategicLinks', 'expenditureNature'],
         'BudgetSnapshotController' => ['dates', 'latest'],
         'BudgetRequestController' => ['list', 'create', 'show', 'update', 'delete', 'submit', 'approve', 'reject'],
-        'DashboardController' => ['summary', 'chartData', 'expenseTypes'],
+        'DashboardController' => ['summary', 'chartData', 'expenseTypes', 'disbursementKpi'],
         'DisbursementRecordController' => ['create', 'show', 'update', 'expenseStructure'],
         'DisbursementSessionController' => ['list', 'create', 'show', 'delete', 'activities'],
         'FileController' => ['upload', 'list', 'download', 'delete'],

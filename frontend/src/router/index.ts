@@ -193,6 +193,12 @@ const routes: RouteRecordRaw[] = [
         meta: { requiresAdmin: true, title: 'รายจ่ายประจำ/ลงทุนรายปี' },
       },
       {
+        path: 'disbursement-kpi',
+        name: 'disbursement-kpi',
+        component: () => import('@/pages/DisbursementKpiPage.vue'),
+        meta: { requiresAdmin: true, title: 'เป้าหมายการเบิกจ่ายรายปี' },
+      },
+      {
         path: 'plans',
         name: 'plans',
         component: () => import('@/pages/PlanListPage.vue'),

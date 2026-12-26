@@ -17,6 +17,7 @@ const api = vi.hoisted(() => ({
   fetchDashboardSummary: vi.fn(),
   fetchMonthlyChart: vi.fn(),
   fetchExpenseTypes: vi.fn(),
+  fetchDisbursementKpi: vi.fn(),
   fetchMyPermissions: vi.fn(),
 }))
 
@@ -42,6 +43,11 @@ vi.mock('@/api/dashboard', async (importOriginal) => ({
   fetchMonthlyChart: api.fetchMonthlyChart,
   fetchExpenseTypes: api.fetchExpenseTypes,
 }))
+vi.mock('@/api/disbursementKpi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/disbursementKpi')>()),
+  fetchDisbursementKpi: api.fetchDisbursementKpi,
+}))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { role: 'viewer' } }) }))
 vi.mock('@/api/rbac', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/rbac')>()),
   fetchMyPermissions: api.fetchMyPermissions,
@@ -113,6 +119,10 @@ beforeEach(() => {
     api.fetchMonthlyChart.mockResolvedValue({
       success: true,
       data: { labels: [], data: [], cumulative_data: [], unclassified_count: 0, unclassified_amount: 0, data_source: 'tracking', as_of_date: null },
+    })
+    api.fetchDisbursementKpi.mockResolvedValue({
+      success: true,
+      data: { fiscal_year: DB_YEAR, is_configured: false, deduct_act_returned: false, rounds: [] },
     })
     api.fetchExpenseTypes.mockResolvedValue({
       success: true,

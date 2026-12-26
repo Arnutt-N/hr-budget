@@ -24,6 +24,7 @@ import {
   HeartHandshake,
   Calculator,
   Split,
+  Percent,
   Plane,
   Bell,
   FolderArchive,
@@ -294,6 +295,11 @@ function onLogout(): void {
           <RouterLink to="/capital-items" class="nav-link" :aria-current="isCurrent('/capital-items') ? 'page' : undefined" @click="sidebarOpen = false">
             <Split aria-hidden="true" class="h-5 w-5" />
             <span class="ml-3">รายจ่ายประจำ/ลงทุน</span>
+          </RouterLink>
+
+          <RouterLink to="/disbursement-kpi" class="nav-link" :aria-current="isCurrent('/disbursement-kpi') ? 'page' : undefined" @click="sidebarOpen = false">
+            <Percent aria-hidden="true" class="h-5 w-5" />
+            <span class="ml-3">เป้าหมายการเบิกจ่าย</span>
           </RouterLink>
 
           <!-- Phase 9: อัตรากำลังและงบบุคลากร -->
