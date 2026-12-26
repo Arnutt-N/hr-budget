@@ -187,6 +187,12 @@ const routes: RouteRecordRaw[] = [
         meta: { requiresAdmin: true, title: 'จัดการสำนัก/กอง' },
       },
       {
+        path: 'capital-items',
+        name: 'capital-items',
+        component: () => import('@/pages/CapitalItemPage.vue'),
+        meta: { requiresAdmin: true, title: 'รายจ่ายประจำ/ลงทุนรายปี' },
+      },
+      {
         path: 'plans',
         name: 'plans',
         component: () => import('@/pages/PlanListPage.vue'),

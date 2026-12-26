@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Landmark, Banknote, Wallet, Percent, Inbox } from '@lucide/vue'
+import { Landmark, Banknote, Wallet, Percent, Inbox, Scale } from '@lucide/vue'
 import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import StatCard from '@/components/StatCard.vue'
+import NetBudgetBreakdown from '@/components/NetBudgetBreakdown.vue'
+import BudgetExpenseTypeSection from '@/components/BudgetExpenseTypeSection.vue'
 import MonthlyExpenditureChart from '@/components/MonthlyExpenditureChart.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import { useDashboardSummary, useMonthlyChart } from '@/queries/useDashboard'
-import { useExpenditureNature, useQuarterlyVsActual } from '@/queries/useBudgetDocuments'
+import { useQuarterlyVsActual } from '@/queries/useBudgetDocuments'
 import { useSelectedFiscalYearReady } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
 import { useMyPermissions } from '@/queries/usePermissions'
@@ -38,7 +40,6 @@ const canViewReports = computed(
     (permissions.value?.permissions.includes('report.view') ?? false),
 )
 const permissionsLoaded = computed(() => permissions.value !== undefined)
-const natureQuery = useExpenditureNature(readyYear, selectedOrg)
 const vsQuery = useQuarterlyVsActual(readyYear, selectedOrg, canViewReports)
 
 const pageSubtitle = computed(() =>
@@ -52,33 +53,33 @@ const { baht } = numberFormats
 const source = computed(() => summaryQuery.data.value?.data_source)
 const asOfDate = computed(() => summaryQuery.data.value?.as_of_date ?? null)
 
-const natureAmounts = computed(() => {
-  let recurring = 0
-  let capital = 0
-  for (const row of natureQuery.data.value?.rows ?? []) {
-    if (row.expenditure_nature === 'capital') capital += row.total_allocated
-    else recurring += row.total_allocated
-  }
-  const total = recurring + capital
-  const pct = (value: number) => (total > 0 ? Math.round((value / total) * 1000) / 10 : 0)
-  return { recurring, capital, recurringPct: pct(recurring), capitalPct: pct(capital) }
-})
-
 const cards = computed(() => {
   const s = summaryQuery.data.value
   if (!s) return []
-  const nature = natureQuery.data.value
-  const n = natureAmounts.value
   return [
     {
       label: 'งบประมาณทั้งหมด',
-      value: baht.format(s.total_budget),
+      value: baht.format(s.allocated_pba ?? s.allocated),
       accent: 'sky' as const,
       hero: true,
       icon: Landmark,
-      sub: s.allocated_pba != null
-        ? `งบตาม พ.ร.บ. ${baht.format(s.allocated_pba)} · จัดสรร ${baht.format(s.allocated_received)}${s.act_returned ? ` · พ.ร.บ. โอนกลับ ${baht.format(s.act_returned)}` : ''} · โอน ${baht.format(s.transfer)}`
-        : undefined,
+      sub: s.allocated_pba === null ? undefined : 'ตาม พ.ร.บ. งบประมาณรายจ่าย',
+      tooltips: false,
+    },
+    {
+      label: 'งบสุทธิ',
+      value: baht.format(s.total_budget),
+      accent: 'cyan' as const,
+      icon: Scale,
+      netBudget: {
+        allocatedPba: s.allocated_pba,
+        allocatedReceived: s.allocated_received,
+        actReturned: s.act_returned,
+        transfer: s.transfer,
+        totalBudget: s.total_budget,
+        movedAllocate: s.moved_allocate,
+        movedOnBehalf: s.moved_on_behalf,
+      },
     },
     {
       label: 'เบิกจ่ายแล้ว',
@@ -96,17 +97,6 @@ const cards = computed(() => {
       sub: s.remaining < 0 ? 'คงเหลือติดลบ (เกินวงเงินที่ได้รับ)' : undefined,
     },
     { label: 'อัตราการใช้จ่าย', value: `${s.used_percent}%`, accent: 'violet' as const, icon: Percent },
-    ...(nature
-      ? [
-          {
-            label: 'รายจ่ายประจำ vs รายจ่ายลงทุน',
-            value: `${baht.format(n.recurring)} (${n.recurringPct}%)`,
-            accent: 'cyan' as const,
-            icon: Percent,
-            sub: `รายจ่ายประจำ · รายจ่ายลงทุน ${baht.format(n.capital)} (${n.capitalPct}%)`,
-          },
-        ]
-      : []),
   ]
 })
 
@@ -202,8 +192,12 @@ const chartCaption = computed(() =>
           class="h-36 animate-pulse rounded-xl border border-dark-border bg-dark-card"
         />
       </template>
-      <StatCard v-for="c in cards" v-else :key="c.label" v-bind="c" />
+      <StatCard v-for="{ netBudget, ...card } in cards" v-else :key="card.label" v-bind="card">
+        <template v-if="netBudget" #details><NetBudgetBreakdown v-bind="netBudget" /></template>
+      </StatCard>
     </div>
+
+    <BudgetExpenseTypeSection :year="readyYear" :org-id="selectedOrg" />
 
     <!-- Monthly expenditure chart -->
     <section class="rounded-xl border border-dark-border bg-dark-card p-5 shadow-sm">

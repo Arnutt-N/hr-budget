@@ -363,7 +363,7 @@ supported surface.
 
 - **No migration framework.** Files in `database/migrations/` are hand-written SQL applied via
   the runners in that directory (`run_migrations.bat` / `run_migrations.sh`, shell out to
-  `mysql` CLI). Range currently `001`–`126` in the manifest (112 entries; migration 111 is gated).
+  `mysql` CLI). Range currently `001`–`132` in the manifest (118 entries; migration 111 is gated).
 - **`organizations` is the single unit tree** (ministry level 0, department 1, สำนัก/กอง and
   สำนักงานจังหวัด 2, sub-units 3–4). `OrganizationHierarchy` decides what may sit where, and
   closing a สำนัก/กอง or sub-unit closes everything under it. The หน่วยงาน menu edits the top two
@@ -405,7 +405,18 @@ supported surface.
   office) and is only right together with the holder's own `org_total` row of the same date.
   Every org-level read must therefore count both scopes: by owner (dashboards,
   plan-vs-actual) or through `BudgetSnapshotViews`, whose owner and spender views always have
-  equal grand totals. The report's first view is `report_settings.budget_view`.
+  equal grand totals. The report's first view is the one the browser picked last, else
+  `report_settings.budget_view`.
+- **`expense_type` rows repeat that money by budget type (migration 131).** One row per owner,
+  report date and `expense_type_id`, what the owner moved to other units included. Never add
+  them to the other two scopes. `BudgetExpenseTypeService` (`GET /api/v1/dashboard/expense-types`)
+  reads them; what they leave of the headline figure is shown as "ไม่ระบุประเภท".
+- **Recurring or capital spending is decided per item and per year (migration 132).** Only the
+  plan book of a year says which items of งบดำเนินงาน count as รายจ่ายลงทุน, so an admin picks
+  them on `/capital-items` (`capital_line_items`; the plan book total is
+  `report_settings.plan_capital_<year>`). They are picked from `report_line` rows: the items
+  named in a report, and, without an `expense_type_id`, the แผนงานบูรณาการ. These rows overlap
+  each other and repeat the other scopes; never add them up. Names match without spaces.
 - **`python/import_budget_snapshots.py` writes nothing when a check fails** (row arithmetic,
   transfers netting to zero, a constant act budget, unknown units). Reviewed document errors
   go in a local `--corrections` file, never in the code: the repo is public.

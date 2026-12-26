@@ -7,6 +7,7 @@ Run from the repo root:
 The pages are built from words with positions, the shape PyMuPDF returns, so no PDF
 and no real amount is needed.
 """
+import hashlib
 import os
 import sys
 import tempfile
@@ -132,7 +133,8 @@ class NothingIsSkippedTests(unittest.TestCase):
                 total(pba=1000), ("แผนงาน : พื้นฐาน", cells(pba=700))]),
             page(2, UNIT_TITLE, LAW, [("แผนงาน : บูรณาการรัฐบาลดิจิทัล", cells(pba=300))]),
         )
-        self.assertEqual(1000, sum(e.amounts["allocated_pba"] for e in result.entries))
+        self.assertEqual(1000, sum(
+            e.amounts["allocated_pba"] for e in result.entries if not e.key.repeats_money))
 
     def test_unreadable_tables_are_reported(self):
         cases = {
@@ -248,6 +250,197 @@ class CorrectionTests(unittest.TestCase):
         self.assertEqual([], ibs.unused_corrections([result], [used]))
 
 
+class ExpenseTypeTests(unittest.TestCase):
+    """The same budget once more, split by the type headings of the table."""
+
+    def types(self, rows, corrections=(), **totals):
+        result = read(page(1, UNIT_TITLE, LAW, [total(**totals), *rows]), corrections=corrections)
+        return result, {
+            e.key.expense_type: e.amounts for e in result.entries if e.key.expense_type}
+
+    def test_every_heading_keeps_its_own_columns(self):
+        result, types = self.types([
+            ("งบดำเนินงาน", cells(pba=600, transfer=-100, disbursed=300)),
+            ("- งบลงทุน (ครุภัณฑ์)", cells(pba=0, transfer=100, po=40)),
+            ("งบเงินอุหนุน", cells(pba=400, received=0)),
+        ], pba=1000, received=600, disbursed=300, po=40)
+        self.assertEqual([], result.issues)
+        self.assertEqual({2, 3, 5}, set(types))
+        self.assertEqual((600, 500, 300, 200), tuple(types[2][f] for f in (
+            "allocated_pba", "net_budget", "disbursed", "remaining")))
+        self.assertEqual((100, 40, 60), tuple(types[3][f] for f in (
+            "net_budget", "po_commitment", "remaining")))
+        self.assertEqual((400, 0), (types[5]["allocated_pba"], types[5]["net_budget"]))
+
+    def test_types_do_not_count_again_in_the_checks_of_the_report(self):
+        result = read(*TransferTests().tables())
+        with_types = read(
+            page(1, UNIT_TITLE, PROV, [
+                total(pba=1000, transfer=-500, disbursed=100),
+                ("งบรายจ่ายอื่น", cells(pba=1000, transfer=-500, disbursed=100))]),
+            page(2, ALLOCATE_TITLE, PROV, [
+                ("รวมงบที่โอนจัดสรรทั้งสิ้น", cells(transfer=500, disbursed=30)),
+                ("งบรายจ่ายอื่น", cells(transfer=500, disbursed=30))]))
+        self.assertEqual([], result.issues + with_types.issues)
+        typed = [e for e in ibs.aggregate([with_types]).values() if e.key.expense_type]
+        # The owner's own table and the money it moved are one row of the owner.
+        self.assertEqual([("OPS-PROV", 4)], [(e.key.code, e.key.expense_type) for e in typed])
+        self.assertEqual((0, 130), (typed[0].amounts["transfer"], typed[0].amounts["disbursed"]))
+
+    def test_heading_without_amounts_takes_what_the_others_leave(self):
+        item = ("- โครงการ", cells(pba=300, disbursed=10))
+        _, types = self.types([
+            ("งบดำเนินงาน", cells(pba=700)), ("งบรายจ่ายอื่น", None), item,
+        ], pba=1000, disbursed=10)
+        self.assertEqual((300, 10), (types[4]["allocated_pba"], types[4]["disbursed"]))
+
+    def test_printed_zeros_above_amounts_are_not_believed(self):
+        _, types = self.types([
+            ("งบดำเนินงาน", cells()), ("- จังหวัด", cells(pba=1000)), ("งบลงทุน", cells()),
+        ], pba=1000)
+        self.assertEqual({2}, set(types))
+
+    def test_activity_parts_and_breakdowns_are_not_counted_twice(self):
+        _, parts = self.types([
+            ("งบรายจ่ายอื่น", cells(pba=1000)), ("งบรายจ่ายอื่น (กิจกรรมที่ 2)", cells(pba=400)),
+        ], pba=1000)
+        self.assertEqual(1000, parts[4]["allocated_pba"])
+        _, alone = self.types([
+            ("งบรายจ่ายอื่น (กิจกรรมที่ 1)", cells(pba=600)),
+            ("งบรายจ่ายอื่น (กิจกรรมที่ 4)", cells(pba=400)),
+        ], pba=1000)
+        self.assertEqual(1000, alone[4]["allocated_pba"])
+        _, nested = self.types([
+            ("งบรายจ่ายอื่น โครงการพิเศษ", cells(pba=1000)),
+            ("งบดำเนินงาน", cells(pba=900)), ("งบรายจ่ายอื่น", cells(pba=100)),
+        ], pba=1000)
+        self.assertEqual({4}, set(nested))
+
+    def test_plan_without_any_type_is_noted_not_guessed(self):
+        result, types = self.types([
+            ("งบดำเนินงาน", cells(pba=1000)),
+            ("แผนงานยุทธศาสตร์", cells(transfer=50, po=50)), ("- โครงการศึกษา", cells(transfer=50, po=50)),
+        ], pba=1000, transfer=50, po=50)
+        self.assertEqual(([], 1), (result.issues, len(result.notes)))
+        self.assertEqual({2: 1000}, {k: v["net_budget"] for k, v in types.items()})
+
+    def test_types_that_do_not_reach_the_total_are_reported(self):
+        result, types = self.types([("งบดำเนินงาน", cells(pba=900))], pba=1000)
+        self.assertEqual((1, {}), (len(result.issues), types))
+        result, _ = self.types([
+            ("งบดำเนินงาน", cells(pba=1100)), ("งบรายจ่ายอื่น", None), ("- รายการ", cells(pba=9)),
+        ], pba=1000)
+        self.assertEqual(1, len(result.issues))
+
+    def test_correction_of_the_total_also_corrects_the_type_it_names(self):
+        wrong = cells(pba=1000, received=1000)
+        wrong[4] = wrong[9] = "600.00"
+        rows = [("รวมงบประมาณทั้งสิ้น", wrong), ("งบดำเนินงาน", wrong)]
+        fix = ibs.Correction(
+            DATE, "OPS-LAW", "allocated_received", 1000.0, 600.0, "รวมผิด", "งบดำเนินงาน")
+        result = read(page(1, UNIT_TITLE, LAW, rows), corrections=[fix])
+        self.assertEqual([], result.issues)
+        self.assertEqual([600, 600], [e.amounts["allocated_received"] for e in result.entries])
+
+
+class LineTests(unittest.TestCase):
+    """Named rows of a report: items under a type, and integrated plans."""
+
+    def lines(self, *pages):
+        result = read(*pages)
+        self.assertEqual([], result.issues)
+        return result, {
+            (e.key.code, e.key.expense_type, e.key.line): (e.amounts["allocated_pba"], e.line_group)
+            for e in result.entries if e.key.line}
+
+    def law(self, rows, **totals):
+        return self.lines(page(1, UNIT_TITLE, LAW, [total(**totals), *rows]))
+
+    def test_items_with_an_act_budget_are_named_with_their_group(self):
+        _, lines = self.law([
+            ("งบดำเนินงาน", cells(pba=1000)),
+            ("ค่าใช้สอย", cells(pba=1000)),
+            ("- ค่าบำรุงรักษาระบบ", cells(pba=700)),
+            ("- โครงการหนึ่ง", cells(pba=300)), ("- โครงการสอง", cells(pba=400)),
+            ("- ค่าเช่ารถ", cells(pba=300)), ("- รับโอนมา", cells()),
+        ], pba=1000)
+        self.assertEqual({
+            ("OPS-LAW", 2, "ค่าใช้สอย"): (1000, ""),
+            ("OPS-LAW", 2, "ค่าบำรุงรักษาระบบ"): (700, "ค่าใช้สอย"),
+            ("OPS-LAW", 2, "โครงการหนึ่ง"): (300, "ค่าบำรุงรักษาระบบ"),
+            ("OPS-LAW", 2, "โครงการสอง"): (400, "ค่าบำรุงรักษาระบบ"),
+            ("OPS-LAW", 2, "ค่าเช่ารถ"): (300, "ค่าใช้สอย"),
+        }, lines)
+
+    def test_equal_items_side_by_side_are_not_a_group(self):
+        _, lines = self.law([
+            ("งบดำเนินงาน", cells(pba=600)),
+            ("- ค่าเช่ารถคันแรก", cells(pba=300)), ("- ค่าเช่ารถคันที่สอง", cells(pba=300)),
+        ], pba=600)
+        self.assertEqual({(300, "")}, set(lines.values()))
+
+    def test_personnel_and_investment_items_and_notes_are_left_out(self):
+        _, lines = self.law([
+            ("งบบุคลากร", cells(pba=100)), ("- เงินเดือน", cells(pba=100)),
+            ("งบลงทุน", cells(pba=200)), ("- อาคาร", cells(pba=200)),
+            ("งบรายจ่ายอื่น", cells(pba=300)), ("- การประชุม", cells(pba=300)),
+            ("หมายเหตุ เป้าหมาย", None), ("- ไตรมาสที่ 1", cells(pba=300)),
+        ], pba=600)
+        self.assertEqual({("OPS-LAW", 4, "การประชุม")}, set(lines))
+
+    def test_a_name_over_several_rows_is_one_name(self):
+        _, lines = self.law([
+            ("งบเงินอุดหนุน", cells(pba=1000)),
+            ("- เงินอุดหนุนองค์การ", None), ("", cells(pba=600)), ("ระหว่างประเทศ", None),
+            ("- โครงการที่มีชื่อ", cells(pba=400)), ("ยาวมาก", None),
+        ], pba=1000)
+        self.assertEqual(
+            ["เงินอุดหนุนองค์การ ระหว่างประเทศ", "โครงการที่มีชื่อ ยาวมาก"], [k[2] for k in lines])
+
+    def test_the_same_name_in_two_places_is_one_line(self):
+        _, lines = self.law([
+            ("แผนงานพื้นฐาน", cells(pba=300)),
+            ("งบดำเนินงาน", cells(pba=300)), ("- ค่าเบี้ยเลี้ยง ค่าที่พัก", cells(pba=300)),
+            ("แผนงานยุทธศาสตร์", cells(pba=200)),
+            ("งบดำเนินงาน", cells(pba=200)), ("- ค่าเบี้ยเลี้ยงค่าที่พัก", cells(pba=200)),
+        ], pba=500)
+        self.assertEqual({("OPS-LAW", 2, "ค่าเบี้ยเลี้ยง ค่าที่พัก"): (500, "")}, lines)
+        _, lines = self.law([
+            ("งบรายจ่ายอื่น", cells(pba=300)),
+            ("โครงการหนึ่ง", cells(pba=300)), ("- โครงการหนึ่ง", cells(pba=300)),
+        ], pba=300)
+        self.assertEqual({("OPS-LAW", 4, "โครงการหนึ่ง"): (300, "")}, lines)
+
+    def test_items_of_a_nested_heading_belong_to_the_type_that_counts_them(self):
+        _, lines = self.law([
+            ("งบรายจ่ายอื่น โครงการพิเศษ", cells(pba=1000)),
+            ("งบดำเนินงาน", cells(pba=900)), ("- ค่าจ้าง", cells(pba=900)),
+            ("งบรายจ่ายอื่น", cells(pba=100)), ("- ค่าใช้จ่าย", cells(pba=100)),
+        ], pba=1000)
+        self.assertEqual({4}, {type_id for _, type_id, _ in lines})
+
+    def test_integrated_plan_counts_what_its_owner_moved_away(self):
+        result, _ = self.lines(
+            page(1, UNIT_TITLE, PROV, [
+                total(pba=1000, transfer=-900),
+                ("แผนงานพื้นฐาน", cells(pba=700, transfer=-600)),
+                ("งบรายจ่ายอื่น", cells(pba=700, transfer=-600)),
+                ("แผนงาน : บูรณาการรัฐบาลดิจิตอล", cells(pba=300, transfer=-300)),
+                ("โครงการยกระดับทักษะ", None),
+                ("งบรายจ่ายอื่น", cells(pba=300, transfer=-300))]),
+            page(2, ALLOCATE_TITLE, PROV, [
+                ("รวมงบที่โอนจัดสรรทั้งสิ้น", cells(transfer=900, disbursed=280)),
+                ("แผนงานบูรณาการรัฐบาลดิจิทัล", None),
+                ("งบรายจ่ายอื่น", cells(transfer=300, disbursed=250)),
+                ("แผนงานบูรณาการของปีก่อน", None),
+                ("งบรายจ่ายอื่น", cells(transfer=600, disbursed=30))]))
+        plans = [e for e in result.entries if e.key.line and not e.key.expense_type]
+        self.assertEqual(["แผนงานบูรณาการรัฐบาลดิจิทัล"], [e.key.line for e in plans])
+        self.assertEqual((300, 300, 250), tuple(plans[0].amounts[f] for f in (
+            "allocated_pba", "net_budget", "disbursed")))
+        self.assertEqual(1, len([note for note in result.notes if "ของปีก่อน" in note]))
+
+
 class YearTests(unittest.TestCase):
     def agg(self, second):
         out = {}
@@ -273,11 +466,18 @@ class SqlTests(unittest.TestCase):
         self.assertLess(sql.index("DELETE FROM"), sql.index("INSERT INTO"))
         self.assertIn("snapshot_scope='transfer_recipient'", sql)
         # Only the owners in the files: a partial set must not remove other units' rows.
-        self.assertEqual(2, sql.count("SELECT id FROM organizations WHERE code IN ('OPS-"))
+        self.assertEqual(4, sql.count("SELECT id FROM organizations WHERE code IN ('OPS-"))
         self.assertIn("AND holder_organization_id IN (SELECT id", sql)
         self.assertEqual(3, sql.count("INSERT INTO"))
         self.assertIn("3 AS expected_rows", sql)
+        self.assertIn("snapshot_scope='expense_type'", sql)
         self.assertIn("'PASS', 'FAIL'", sql)
+
+    def test_a_line_keeps_its_name_and_gets_the_hash_php_computes(self):
+        key = ibs.Key("OPS-LAW", 2569, DATE, expense_type=2, line="ค่า 'เช่า' รถ")
+        sql = ibs._sql_row(ibs.Entry(key, ibs._add(None, dict.fromkeys(ibs.AMOUNT_FIELDS, 0.0)), "", "หมวด"))
+        self.assertIn("'ค่า ''เช่า'' รถ', 'หมวด', 2569", sql)
+        self.assertIn(hashlib.sha1("ค่า'เช่า'รถ".encode("utf-8")).hexdigest(), sql)
 
 
 if __name__ == "__main__":

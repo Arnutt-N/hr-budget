@@ -245,7 +245,6 @@ export function useComputePersonnelBudget() {
     onSuccess: (data, vars) => {
       if (!vars.dryRun && !data.requires_confirmation) {
         void qc.invalidateQueries({ queryKey: ['plan-vs-actual'] })
-        void qc.invalidateQueries({ queryKey: ['budget-documents', 'expenditure-nature'] })
         void qc.invalidateQueries({ queryKey: ['fiscal-code-reports'] })
       }
     },

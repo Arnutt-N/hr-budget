@@ -89,7 +89,6 @@ function invalidateDisbursementDependents(qc: ReturnType<typeof useQueryClient>)
   void qc.invalidateQueries({ queryKey: ['analytics'] })
   void qc.invalidateQueries({ queryKey: ['budget-execution'] })
   void qc.invalidateQueries({ queryKey: ['plan-vs-actual'] })
-  void qc.invalidateQueries({ queryKey: ['budget-documents', 'expenditure-nature'] })
   void qc.invalidateQueries({ queryKey: ['kpi'] })
 }
 

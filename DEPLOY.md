@@ -179,11 +179,52 @@ Money moved to other units appears only after the reports of that year are impor
 -- One row per report date. A year imported again has transfer_total = 0 on every date.
 SELECT fiscal_year, snapshot_date, SUM(snapshot_scope = 'transfer_recipient') AS recipient_rows,
        SUM(allocated_pba) AS act_budget, SUM(act_returned) AS returned, SUM(transfer) AS transfer_total
-  FROM budget_monthly_snapshots WHERE snapshot_scope <> 'activity_item'
+  FROM budget_monthly_snapshots WHERE snapshot_scope IN ('org_total', 'transfer_recipient')
  GROUP BY fiscal_year, snapshot_date ORDER BY snapshot_date;
 ```
 
 The rollback of 129 deletes the `transfer_recipient` rows, so keep the import file.
+
+### Checks around migration 131
+
+131 only widens the `snapshot_scope` list and changes no figure. The dashboard shows the split by
+expense type after the year is imported again with a file that has `expense_type` rows; until then
+the section says that the year has no split. Compare the split with the totals it repeats:
+
+```sql
+-- untyped_net is what the reports give no type; every other gap means a wrong import.
+SELECT snapshot_date,
+       SUM(IF(snapshot_scope = 'expense_type', 0, net)) AS total_net,
+       SUM(IF(snapshot_scope = 'expense_type', net, 0)) AS typed_net,
+       SUM(IF(snapshot_scope = 'expense_type', -net, net)) AS untyped_net
+  FROM (SELECT snapshot_date, snapshot_scope, allocated_received + act_returned + transfer AS net
+          FROM budget_monthly_snapshots
+         WHERE fiscal_year = 2569
+           AND snapshot_scope IN ('org_total', 'transfer_recipient', 'expense_type')) report
+ GROUP BY snapshot_date ORDER BY snapshot_date;
+```
+
+The rollback of 131 deletes the `expense_type` rows.
+
+### Checks around migration 132
+
+132 adds two name columns and the table `capital_line_items`, and changes no figure. Run it before
+the new code is pulled: the dashboard reads the new columns. Then, for each fiscal year:
+
+1. Import the year again with a file that has `report_line` rows. A full year is about 6,000 rows
+   and takes over 45 seconds in one request, so use one file per three months.
+2. On รายจ่ายประจำ/ลงทุน (`/capital-items`) pick the items the plan book counts as capital
+   spending and enter its total. The page says "ตรงกับเล่มแผน" when nothing is missing. Until then
+   the dashboard counts only งบลงทุน and says so.
+
+```sql
+-- Items to pick from, integrated plans and choices of each year.
+SELECT s.fiscal_year, SUM(s.expense_type_id IS NOT NULL) AS item_rows, SUM(s.expense_type_id IS NULL) AS plan_rows,
+       (SELECT COUNT(*) FROM capital_line_items c WHERE c.fiscal_year = s.fiscal_year) AS chosen
+  FROM budget_monthly_snapshots s WHERE s.snapshot_scope = 'report_line' GROUP BY s.fiscal_year;
+```
+
+The rollback of 132 deletes the `report_line` rows and the choices of every year.
 
 ### Vault access rollout
 

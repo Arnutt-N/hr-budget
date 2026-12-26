@@ -60,7 +60,7 @@ __pycache__/
 *.bak
 *.backup
 *.sql
-!database/*.sql
+!database/hr_budget_only.sql
 !database/migrations/*.sql
 !tests/ci/*.sql
 !tests/e2e/fixtures/*.sql
@@ -80,8 +80,9 @@ archives/data/*.sql
 /python/extract_docs_output.txt
 /python/summary_budget_docs.txt
 
-# Full local data dump (overrides the !database/*.sql exception above — data, not schema)
-/database/hr_budget.sql
+# Any other .sql directly in database/ (local or production exports with real data and
+# password hashes) stays ignored by the *.sql rule above. Only the shipped snapshot,
+# hr_budget_only.sql, and the migrations are exceptions.
 
 # Crash dumps & one-shot debug scratchpads
 *.stackdump

@@ -27,7 +27,7 @@ trait BudgetSnapshotFixture
                 snapshot_scope TEXT NOT NULL DEFAULT 'org_total',
                 snapshot_date TEXT NOT NULL, fiscal_month INTEGER,
                 plan_id INTEGER, project_id INTEGER, activity_id INTEGER,
-                expense_type_id INTEGER, expense_item_id INTEGER,
+                expense_type_id INTEGER, expense_item_id INTEGER, line_name TEXT, line_group TEXT,
                 import_batch_id TEXT, updated_at TEXT,
                 allocated_pba REAL DEFAULT 0, allocated_received REAL DEFAULT 0,
                 transfer REAL DEFAULT 0, disbursed REAL DEFAULT 0, pending REAL DEFAULT 0,
@@ -62,6 +62,7 @@ trait BudgetSnapshotFixture
             $row['expense_item_id'],
             $row['holder_organization_id'] ?? null,
             $row['transfer_channel'] ?? null,
+            $row['line_name'] ?? null,
         );
         $cols = implode(', ', array_keys($row));
         $ph = implode(', ', array_fill(0, count($row), '?'));

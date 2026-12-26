@@ -36,6 +36,7 @@ use App\Api\Controllers\DivisionController as ApiDivisionController;
 use App\Api\Controllers\PlanController as ApiPlanController;
 use App\Api\Controllers\TargetTypeController as ApiTargetTypeController;
 use App\Api\Controllers\BudgetTargetController as ApiBudgetTargetController;
+use App\Api\Controllers\CapitalItemController as ApiCapitalItemController;
 use App\Api\Controllers\DashboardController as ApiDashboardController;
 use App\Api\Controllers\BudgetExecutionController as ApiBudgetExecutionController;
 use App\Api\Controllers\PlanVsActualController as ApiPlanVsActualController;
@@ -230,6 +231,11 @@ Router::delete('/api/v1/targets/{id}', [ApiBudgetTargetController::class, 'delet
 // Dashboard (read-only, any authenticated user)
 Router::get('/api/v1/dashboard/summary', [ApiDashboardController::class, 'summary']);
 Router::get('/api/v1/dashboard/chart-data', [ApiDashboardController::class, 'chartData']);
+Router::get('/api/v1/dashboard/expense-types', [ApiDashboardController::class, 'expenseTypes']);
+
+// Budget items a fiscal year counts as capital spending (admin setting)
+Router::get('/api/v1/capital-items', [ApiCapitalItemController::class, 'show']);
+Router::put('/api/v1/capital-items', [ApiCapitalItemController::class, 'update']);
 
 // Budget Execution reporting (read-only, any authenticated user)
 Router::get('/api/v1/budget-execution/years', [ApiBudgetExecutionController::class, 'years']);

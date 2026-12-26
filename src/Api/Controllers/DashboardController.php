@@ -7,6 +7,7 @@ namespace App\Api\Controllers;
 use App\Api\Middleware\AuthMiddleware;
 use App\Api\Responses\ApiResponse;
 use App\Services\AccessScopeResolver;
+use App\Services\BudgetExpenseTypeService;
 use App\Services\DashboardService;
 
 /**
@@ -18,6 +19,7 @@ final class DashboardController
     public function __construct(
         private readonly DashboardService $service = new DashboardService(),
         private readonly AccessScopeResolver $resolver = new AccessScopeResolver(),
+        private readonly BudgetExpenseTypeService $expenseTypes = new BudgetExpenseTypeService(),
     ) {}
 
     public function summary(): void
@@ -52,6 +54,25 @@ final class DashboardController
             ApiResponse::ok($this->service->monthlyExpenditure($fiscalYear, $orgIds, $this->resolveSource()));
         } catch (\Throwable $e) {
             error_log("[DashboardController::chartData] {$e->getMessage()}");
+            ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);
+        }
+    }
+
+    /** The year's budget split by expense type. */
+    public function expenseTypes(): void
+    {
+        $user = AuthMiddleware::require();
+
+        try {
+            $fiscalYear = $this->resolveFiscalYear();
+            $orgIds = $this->resolveOrgIds($user);
+            if ($orgIds === false) {
+                ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงหน่วยงานนี้');
+                return;
+            }
+            ApiResponse::ok($this->expenseTypes->breakdown($fiscalYear, $orgIds, $this->resolveSource()));
+        } catch (\Throwable $e) {
+            error_log("[DashboardController::expenseTypes] {$e->getMessage()}");
             ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);
         }
     }

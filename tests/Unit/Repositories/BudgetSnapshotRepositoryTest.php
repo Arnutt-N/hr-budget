@@ -38,7 +38,7 @@ final class BudgetSnapshotRepositoryTest extends TestCase
                 snapshot_date TEXT NOT NULL,
                 fiscal_month INTEGER,
                 plan_id INTEGER, project_id INTEGER, activity_id INTEGER,
-                expense_type_id INTEGER, expense_item_id INTEGER,
+                expense_type_id INTEGER, expense_item_id INTEGER, line_name TEXT, line_group TEXT,
                 import_batch_id TEXT, updated_at TEXT,
                 allocated_pba REAL DEFAULT 0,
                 allocated_received REAL DEFAULT 0,
