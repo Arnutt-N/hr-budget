@@ -22,11 +22,22 @@ use App\Services\AccessScopeResolver;
 class BudgetSnapshotRepository
 {
     /** Amount columns summed into every read shape. */
-    private const AMOUNT_COLUMNS = [
-        'allocated_pba', 'allocated_received', 'transfer', 'disbursed', 'pending', 'po_commitment', 'remaining',
+    public const AMOUNT_COLUMNS = [
+        'allocated_pba', 'allocated_received', 'act_returned', 'transfer', 'disbursed', 'pending',
+        'po_commitment', 'remaining',
     ];
 
-    private const FISCAL_START_MONTH = 10; // October
+    /**
+     * An organization's budget is its own row plus the money it moved to provincial
+     * offices, so org-level totals read both scopes and count a transfer_recipient
+     * row for its holder. Two grains of one report date, never of two dates.
+     */
+    private const ORG_SCOPES_SQL = "snapshot_scope IN ('org_total', 'transfer_recipient')";
+    private const OWNER_SQL = 'COALESCE(holder_organization_id, organization_id)';
+    /** The same rule for a query that reads the table as `s`. */
+    private const OWNER_SQL_S = 'COALESCE(s.holder_organization_id, s.organization_id)';
+
+    public const FISCAL_START_MONTH = 10; // October
 
     /**
      * The '|' encoding migration 103 backfills. Missing dimensions collapse to
@@ -43,8 +54,10 @@ class BudgetSnapshotRepository
         ?int $activityId = null,
         ?int $expenseTypeId = null,
         ?int $expenseItemId = null,
+        ?int $holderOrganizationId = null,
+        ?string $transferChannel = null,
     ): string {
-        return implode('|', [
+        $key = implode('|', [
             $fiscalYear,
             $scope,
             $organizationId ?? -1,
@@ -56,6 +69,11 @@ class BudgetSnapshotRepository
             $expenseTypeId ?? -1,
             $expenseItemId ?? -1,
         ]);
+
+        // Only this scope has the two extra parts, so older keys stay valid.
+        return $scope === 'transfer_recipient'
+            ? $key . '|' . ($holderOrganizationId ?? -1) . '|' . ($transferChannel ?? '')
+            : $key;
     }
 
     /** @var array<string,bool> P3: per-request memo keyed by year+scope+orgs. */
@@ -139,37 +157,43 @@ class BudgetSnapshotRepository
         return array_map(static fn (array $r): int => (int) $r['fiscal_year'], $rows);
     }
 
-    /** @return list<string> */
-    public function availableDates(int $fiscalYear, ?array $orgIds, string $scope = 'org_total'): array
+    /**
+     * Report dates with a row of the caller's units: their own budget, or money another
+     * unit moved to them.
+     *
+     * @param list<int>|null $orgIds
+     * @return list<string>
+     */
+    public function availableDates(int $fiscalYear, ?array $orgIds): array
     {
         [$scopeSql, $scopeParams] = AccessScopeResolver::appendFilter($orgIds);
         $rows = Database::query(
-            "SELECT DISTINCT snapshot_date FROM budget_monthly_snapshots
-             WHERE fiscal_year = ? AND snapshot_scope = ?" . $this->readableGrainSql($scope) . $this->activeOrgSql() . "{$scopeSql}
+            'SELECT DISTINCT snapshot_date FROM budget_monthly_snapshots
+             WHERE fiscal_year = ? AND ' . self::ORG_SCOPES_SQL . $this->readableGrainSql('org_total')
+            . $this->activeOrgSql() . "{$scopeSql}
              ORDER BY snapshot_date",
-            array_merge([$fiscalYear, $scope], $scopeParams)
+            array_merge([$fiscalYear], $scopeParams)
         );
 
         return array_map(static fn (array $r): string => (string) $r['snapshot_date'], $rows);
     }
 
     /**
-     * Sum of each organization's latest snapshot row (org_total grain).
+     * Sum of the rows of each owner's latest report: what it holds and what it moved.
      *
      * @param list<int>|null $orgIds
      * @return array{
-     *   allocated_pba:float, allocated_received:float, transfer:float, disbursed:float,
+     *   allocated_pba:float, allocated_received:float, act_returned:float, transfer:float, disbursed:float,
      *   pending:float, po:float, remaining:float, as_of_date:?string
      * }
      */
     public function latestOrgSummary(int $fiscalYear, ?array $orgIds, ?string $asOfDate = null): array
     {
-        [$scopeSql, $scopeParams] = AccessScopeResolver::appendFilter($orgIds);
-        // The joined subquery also carries organization_id, so the outer
-        // fragment must be qualified or the column is ambiguous.
-        [$outerScopeSql, $outerScopeParams] = AccessScopeResolver::appendFilter($orgIds, 's.organization_id');
-        $bounded = "fiscal_year = ? AND snapshot_scope = 'org_total'
-                    AND (? IS NULL OR snapshot_date <= ?)";
+        [$scopeSql, $scopeParams] = AccessScopeResolver::appendFilter($orgIds, self::OWNER_SQL);
+        // The outer fragment is qualified; the subquery exposes owner_id only.
+        [$outerScopeSql, $outerScopeParams] = AccessScopeResolver::appendFilter($orgIds, self::OWNER_SQL_S);
+        $bounded = 'fiscal_year = ? AND ' . self::ORG_SCOPES_SQL . '
+                    AND (? IS NULL OR snapshot_date <= ?)';
         // An org_total row must carry no dimension ids. Without this predicate
         // a dim-bearing row that shares the org's latest date (insertable today
         // because the DTO accepts dims on any scope) is summed into the headline.
@@ -185,25 +209,17 @@ class BudgetSnapshotRepository
         );
 
         $row = Database::queryOne(
-            "SELECT
-                COALESCE(SUM(s.allocated_pba), 0)      AS allocated_pba,
-                COALESCE(SUM(s.allocated_received), 0) AS allocated_received,
-                COALESCE(SUM(s.transfer), 0)           AS transfer,
-                COALESCE(SUM(s.disbursed), 0)          AS disbursed,
-                COALESCE(SUM(s.pending), 0)            AS pending,
-                COALESCE(SUM(s.po_commitment), 0)      AS po_commitment,
-                COALESCE(SUM(s.remaining), 0)          AS remaining,
-                MAX(s.snapshot_date)                   AS as_of_date
-             FROM budget_monthly_snapshots s
+            'SELECT MAX(s.snapshot_date) AS as_of_date' . $this->amountSums()
+            . ' FROM budget_monthly_snapshots s
              INNER JOIN (
-                 SELECT organization_id, MAX(snapshot_date) AS max_date
+                 SELECT ' . self::OWNER_SQL . " AS owner_id, MAX(snapshot_date) AS max_date
                  FROM budget_monthly_snapshots
-                 WHERE {$bounded}{$scopeSql}{$dimensionlessSql}" . $this->activeOrgSql() . "
-                 GROUP BY organization_id
+                 WHERE {$bounded}{$scopeSql}{$dimensionlessSql}" . $this->activeOrgSql(self::OWNER_SQL) . "
+                 GROUP BY " . self::OWNER_SQL . "
              ) latest
-               ON latest.organization_id = s.organization_id
+               ON latest.owner_id = " . self::OWNER_SQL_S . "
               AND latest.max_date = s.snapshot_date
-             WHERE s.{$bounded}{$outerScopeSql}{$outerDimensionlessSql}" . $this->activeOrgSql('s.organization_id'),
+             WHERE s.{$bounded}{$outerScopeSql}{$outerDimensionlessSql}" . $this->activeOrgSql(self::OWNER_SQL_S),
             $params
         ) ?? [];
 
@@ -218,9 +234,9 @@ class BudgetSnapshotRepository
     }
 
     /**
-     * YTD amounts per calendar month: each organization's latest row within
-     * that month, carried forward from earlier months, summed across
-     * organizations.
+     * YTD amounts per calendar month: each owner's latest report within that
+     * month (its rows summed), carried forward from earlier months, summed
+     * across owners.
      *
      * fiscal_month is derived in PHP from snapshot_date, so a NULL column
      * (legacy rows) and both drivers agree. Rows whose date cannot be parsed
@@ -237,15 +253,16 @@ class BudgetSnapshotRepository
      */
     public function monthlyOrgSeries(int $fiscalYear, ?array $orgIds, ?string $asOfDate = null): array
     {
-        [$scopeSql, $scopeParams] = AccessScopeResolver::appendFilter($orgIds);
+        [$scopeSql, $scopeParams] = AccessScopeResolver::appendFilter($orgIds, self::OWNER_SQL);
         $rows = Database::query(
-            "SELECT organization_id, snapshot_date" . $this->amountSelect()
-            . " FROM budget_monthly_snapshots
-             WHERE fiscal_year = ? AND snapshot_scope = 'org_total'
-               AND organization_id IS NOT NULL
+            'SELECT ' . self::OWNER_SQL . ' AS organization_id, snapshot_date' . $this->amountSums()
+            . ' FROM budget_monthly_snapshots
+             WHERE fiscal_year = ? AND ' . self::ORG_SCOPES_SQL . '
+               AND ' . self::OWNER_SQL . ' IS NOT NULL
                AND plan_id IS NULL AND project_id IS NULL AND activity_id IS NULL
                AND expense_type_id IS NULL AND expense_item_id IS NULL
-               AND (? IS NULL OR snapshot_date <= ?)" . $this->activeOrgSql() . "{$scopeSql}",
+               AND (? IS NULL OR snapshot_date <= ?)' . $this->activeOrgSql(self::OWNER_SQL) . "{$scopeSql}
+             GROUP BY " . self::OWNER_SQL . ', snapshot_date',
             array_merge([$fiscalYear, $asOfDate, $asOfDate], $scopeParams)
         );
 
@@ -345,39 +362,72 @@ class BudgetSnapshotRepository
     }
 
     /**
-     * Every dimensionless org_total row for the year (all close-of-period dates)
-     * within scope/asOfDate — feeds the org-level budget-execution fallback.
+     * Every dimensionless org-level row for the year (all close-of-period dates up to
+     * asOfDate): what each owner holds itself, and what it moved to other units.
      *
-     * @param array{sql:string,params:array<int,mixed>}|null $scopeFilter
-     * @return array<int,array<string,mixed>>
+     * Rows are not filtered by organization: which report of an owner is the latest
+     * one can only be decided from all of its rows (see BudgetSnapshotViews).
+     *
+     * @return array<int,array<string,mixed>> amounts plus owner_id, unit_id (null = the
+     *         report names no unit), unit_is_active and snapshot_date
      */
-    public function orgTotalRows(
-        int $fiscalYear,
-        ?int $orgId,
-        ?array $scopeFilter = null,
-        ?string $asOfDate = null,
-    ): array {
-        $sql = "SELECT organization_id, snapshot_date"
+    public function orgLevelRows(int $fiscalYear, ?string $asOfDate = null): array
+    {
+        return Database::query(
+            'SELECT ' . self::OWNER_SQL . ' AS owner_id, organization_id AS unit_id, snapshot_date,
+                    (SELECT _u.is_active FROM organizations _u
+                      WHERE _u.id = budget_monthly_snapshots.organization_id) AS unit_is_active'
             . $this->amountSelect()
-            . " FROM budget_monthly_snapshots
-              WHERE fiscal_year = ? AND snapshot_scope = 'org_total'
-                AND organization_id IS NOT NULL
+            . ' FROM budget_monthly_snapshots
+              WHERE fiscal_year = ? AND ' . self::ORG_SCOPES_SQL . '
+                AND ' . self::OWNER_SQL . ' IS NOT NULL
                 AND plan_id IS NULL AND project_id IS NULL AND activity_id IS NULL
                 AND expense_type_id IS NULL AND expense_item_id IS NULL AND allocation_id IS NULL
-                AND (? IS NULL OR snapshot_date <= ?)" . $this->activeOrgSql();
-        $params = [$fiscalYear, $asOfDate, $asOfDate];
-        if ($orgId !== null) {
-            $sql .= " AND organization_id = ?";
-            $params[] = $orgId;
-        }
-        if ($scopeFilter !== null && $scopeFilter['sql'] !== '1=1') {
-            $sql .= " AND {$scopeFilter['sql']}";
-            foreach ($scopeFilter['params'] as $param) {
-                $params[] = $param;
-            }
-        }
+                AND (? IS NULL OR snapshot_date <= ?)' . $this->activeOrgSql(self::OWNER_SQL),
+            [$fiscalYear, $asOfDate, $asOfDate]
+        );
+    }
 
-        return Database::query($sql, $params);
+    /**
+     * Grain keys of the persisted transfer_recipient rows of one fiscal year.
+     *
+     * @return list<array{grain_key:string,holder_organization_id:int,snapshot_date:string}>
+     */
+    public function recipientGrains(int $fiscalYear): array
+    {
+        return array_map(
+            static fn (array $row): array => [
+                'grain_key' => (string) $row['grain_key'],
+                'holder_organization_id' => (int) $row['holder_organization_id'],
+                'snapshot_date' => (string) $row['snapshot_date'],
+            ],
+            Database::query(
+                "SELECT grain_key, holder_organization_id, snapshot_date FROM budget_monthly_snapshots
+                 WHERE snapshot_scope = 'transfer_recipient' AND fiscal_year = ?",
+                [$fiscalYear]
+            )
+        );
+    }
+
+    /**
+     * True when the year has money moved to other units that the caller may see, as the
+     * owner or as the receiving unit; only then do the two report views differ.
+     *
+     * @param list<int>|null $orgIds
+     */
+    public function hasRecipients(int $fiscalYear, ?array $orgIds): bool
+    {
+        [$unitSql, $unitParams] = AccessScopeResolver::appendFilter($orgIds, 'organization_id');
+        [$holderSql, $holderParams] = AccessScopeResolver::appendFilter($orgIds, 'holder_organization_id');
+        $scopeSql = $orgIds === null ? '' : ' AND ((1=1' . $unitSql . ') OR (1=1' . $holderSql . '))';
+
+        return Database::queryOne(
+            "SELECT 1 AS found FROM budget_monthly_snapshots
+             WHERE fiscal_year = ? AND snapshot_scope = 'transfer_recipient'"
+            . $this->activeOrgSql('holder_organization_id') . "{$scopeSql}
+             LIMIT 1",
+            array_merge([$fiscalYear], $unitParams, $holderParams)
+        ) !== null;
     }
 
     /** @param array<string,mixed> $row */
@@ -453,8 +503,8 @@ class BudgetSnapshotRepository
         $columns = [
             'fiscal_year', 'snapshot_scope', 'organization_id', 'fiscal_month',
             'plan_id', 'project_id', 'activity_id', 'expense_type_id', 'expense_item_id',
-            'snapshot_date', 'allocated_pba', 'allocated_received', 'transfer',
-            'disbursed', 'pending', 'po_commitment', 'remaining', 'import_batch_id', 'grain_key',
+            'holder_organization_id', 'transfer_channel', 'snapshot_date', ...self::AMOUNT_COLUMNS,
+            'import_batch_id', 'grain_key',
         ];
         $placeholders = implode(', ', array_fill(0, count($columns), '?'));
 
@@ -529,7 +579,7 @@ class BudgetSnapshotRepository
             $rows
         );
         $placeholders = implode(',', array_fill(0, count($keys), '?'));
-        // net_budget is derived (allocated_received + transfer), never a
+        // net_budget is derived (received + returned + transfer), never a
         // persisted column, so it cannot diverge once the amounts match.
         $existing = Database::query(
             "SELECT grain_key" . $this->amountSelect()
@@ -550,7 +600,7 @@ class BudgetSnapshotRepository
             }
             $persisted = $byGrain[$grain];
             $changes = [];
-            foreach (['allocated_pba', 'allocated_received', 'transfer', 'disbursed', 'pending', 'po_commitment', 'remaining'] as $column) {
+            foreach (self::AMOUNT_COLUMNS as $column) {
                 $from = self::scale2($persisted[$column] ?? '0');
                 $to = self::scale2($row[$column] ?? '0');
                 if ($from !== $to) {
@@ -610,9 +660,8 @@ class BudgetSnapshotRepository
                 $grain = (string) ($entry['grain_key'] ?? '');
                 $live = Database::queryOne(
                     'SELECT id, grain_key, organization_id, fiscal_year, snapshot_scope,
-                            snapshot_date, allocated_pba, allocated_received, transfer,
-                            disbursed, pending, po_commitment, remaining,
-                            plan_id, project_id, activity_id, expense_type_id, expense_item_id
+                            snapshot_date, plan_id, project_id, activity_id,
+                            expense_type_id, expense_item_id' . $this->amountSelect() . '
                      FROM budget_monthly_snapshots WHERE grain_key = ?',
                     [$grain]
                 );
@@ -704,7 +753,7 @@ class BudgetSnapshotRepository
      */
     private static function rowMatchesImported(array $live, array $imported): bool
     {
-        foreach (['allocated_pba', 'allocated_received', 'transfer', 'disbursed', 'pending', 'po_commitment', 'remaining'] as $column) {
+        foreach (self::AMOUNT_COLUMNS as $column) {
             if (self::scale2($live[$column] ?? '0') !== self::scale2($imported[$column] ?? '0')) {
                 return false;
             }
@@ -791,15 +840,12 @@ class BudgetSnapshotRepository
     /** @param array<string,mixed> $prior */
     private function restorePrior(array $prior): void
     {
-        $columns = [
-            'allocated_pba', 'allocated_received', 'transfer', 'disbursed',
-            'pending', 'po_commitment', 'remaining',
-        ];
         $sets = [];
         $params = [];
-        foreach ($columns as $column) {
+        foreach (self::AMOUNT_COLUMNS as $column) {
             $sets[] = "{$column} = ?";
-            $params[] = $prior[$column] ?? null;
+            // A batch recorded before act_returned existed has no value for it.
+            $params[] = $prior[$column] ?? ($column === 'act_returned' ? '0.00' : null);
         }
         $params[] = $prior['grain_key'] ?? null;
         Database::query(
@@ -853,6 +899,15 @@ class BudgetSnapshotRepository
         }
 
         return $found;
+    }
+
+    /** Select fragment for the summed amount columns, aliased as plain names. */
+    private function amountSums(): string
+    {
+        return implode('', array_map(
+            static fn (string $column): string => ", COALESCE(SUM({$column}), 0) AS {$column}",
+            self::AMOUNT_COLUMNS
+        ));
     }
 
     /** Select fragment for the amount columns, aliased as plain names. */

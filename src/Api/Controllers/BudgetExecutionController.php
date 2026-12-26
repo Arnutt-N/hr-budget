@@ -7,7 +7,9 @@ namespace App\Api\Controllers;
 use App\Api\Middleware\AuthMiddleware;
 use App\Api\Responses\ApiResponse;
 use App\Helpers\ExportProvenance;
+use App\Services\AccessScopeResolver;
 use App\Services\BudgetExecutionService;
+use App\Services\BudgetSnapshotViews;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
@@ -16,15 +18,17 @@ use PhpOffice\PhpSpreadsheet\Style\Fill;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 /**
- * Read-only budget-execution report API. Any authenticated user may read,
+ * Budget-execution report API. Any authenticated user may read,
  * scoped to their RBAC org subtree via AccessScopeResolver (admins / 'all'
  * grants see everything; a foreign ?org= is a 403). Replaces
- * App\Controllers\BudgetExecutionController.
+ * App\Controllers\BudgetExecutionController. The only write is the default view of
+ * the report, for admins.
  */
 final class BudgetExecutionController
 {
     public function __construct(
         private readonly BudgetExecutionService $service = new BudgetExecutionService(),
+        private readonly AccessScopeResolver $resolver = new AccessScopeResolver(),
     ) {}
 
     public function report(bool $exit = true): void
@@ -36,6 +40,11 @@ final class BudgetExecutionController
             ApiResponse::validationFailed(['as_of_date' => $asOfDateError], 'Validation failed', $exit);
             return;
         }
+        [$view, $viewError] = $this->resolveView($_GET['view'] ?? null);
+        if ($viewError !== null) {
+            ApiResponse::validationFailed(['view' => $viewError], 'Validation failed', $exit);
+            return;
+        }
 
         try {
             $result = $this->service->report(
@@ -44,6 +53,7 @@ final class BudgetExecutionController
                 $user,
                 $this->resolveSource(),
                 $asOfDate,
+                $view,
             );
             if ($result === null) {
                 ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงข้อมูลหน่วยงานนี้', $exit);
@@ -53,6 +63,31 @@ final class BudgetExecutionController
         } catch (\Throwable $e) {
             error_log("[BudgetExecutionController::report] {$e->getMessage()}");
             ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500, null, $exit);
+        }
+    }
+
+    /** The view the report opens with, for everyone. */
+    public function updateDefaultView(bool $exit = true): void
+    {
+        $user = AuthMiddleware::require();
+        if (!$this->resolver->can($user, 'masterdata.manage')) {
+            ApiResponse::forbidden('เฉพาะผู้ดูแลระบบเท่านั้นที่ตั้งค่าเริ่มต้นของรายงานได้', $exit);
+            return;
+        }
+
+        $body = json_decode((string) file_get_contents('php://input'), true);
+        [$view, $viewError] = $this->resolveView(is_array($body) ? ($body['view'] ?? null) : null);
+        if ($view === null) {
+            ApiResponse::validationFailed(['view' => $viewError ?? 'กรุณาระบุมุมมอง'], 'Validation failed', $exit);
+            return;
+        }
+
+        try {
+            $this->service->setDefaultView($view, (int) ($user['id'] ?? 0));
+            ApiResponse::ok(['default_view' => $view], [], $exit);
+        } catch (\Throwable $e) {
+            error_log("[BudgetExecutionController::updateDefaultView] {$e->getMessage()}");
+            ApiResponse::error('บันทึกค่าเริ่มต้นไม่สำเร็จ', 500, null, $exit);
         }
     }
 
@@ -77,6 +112,11 @@ final class BudgetExecutionController
             ApiResponse::validationFailed(['as_of_date' => $asOfDateError], 'Validation failed', $exit);
             return;
         }
+        [$view, $viewError] = $this->resolveView($_GET['view'] ?? null);
+        if ($viewError !== null) {
+            ApiResponse::validationFailed(['view' => $viewError], 'Validation failed', $exit);
+            return;
+        }
 
         try {
             $fiscalYear = $this->resolveFiscalYear();
@@ -86,6 +126,7 @@ final class BudgetExecutionController
                 $user,
                 $this->resolveSource(),
                 $asOfDate,
+                $view,
             );
             if ($report === null) {
                 ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงข้อมูลหน่วยงานนี้', $exit);
@@ -96,6 +137,7 @@ final class BudgetExecutionController
                 $fiscalYear,
                 (string) $report['data_source'],
                 $report['as_of_date'],
+                $report['view'],
                 $exit,
             );
         } catch (\Throwable $e) {
@@ -110,9 +152,9 @@ final class BudgetExecutionController
      *
      * @param array<int,array<string,mixed>> $rows
      */
-    private function streamXlsx(array $rows, int $fiscalYear, string $dataSource, ?string $asOfDate, bool $exit = true): void
+    private function streamXlsx(array $rows, int $fiscalYear, string $dataSource, ?string $asOfDate, ?string $view, bool $exit = true): void
     {
-        $spreadsheet = $this->buildSpreadsheet($rows, $fiscalYear, $dataSource, $asOfDate);
+        $spreadsheet = $this->buildSpreadsheet($rows, $fiscalYear, $dataSource, $asOfDate, $view);
         $filename = sprintf('budget_execution_%d.xlsx', $fiscalYear);
         if (!headers_sent()) {
             header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -127,7 +169,7 @@ final class BudgetExecutionController
     }
 
     /** @param array<int,array<string,mixed>> $rows */
-    private function buildSpreadsheet(array $rows, int $fiscalYear, string $dataSource, ?string $asOfDate): Spreadsheet
+    private function buildSpreadsheet(array $rows, int $fiscalYear, string $dataSource, ?string $asOfDate, ?string $view = null): Spreadsheet
     {
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
@@ -138,7 +180,11 @@ final class BudgetExecutionController
 
         // Title row 1 names the data source and close-of-period date; the
         // column headers sit on row 2 and the data starts on row 3.
-        $sheet->setCellValueExplicit('A1', ExportProvenance::line($dataSource, $asOfDate), DataType::TYPE_STRING);
+        $provenance = ExportProvenance::line($dataSource, $asOfDate);
+        if ($view !== null) {
+            $provenance .= ' · มุมมอง: ' . BudgetSnapshotViews::LABELS[$view];
+        }
+        $sheet->setCellValueExplicit('A1', $provenance, DataType::TYPE_STRING);
         $sheet->getStyle('A1')->getFont()->setBold(true);
 
         $headers = [
@@ -148,20 +194,21 @@ final class BudgetExecutionController
             'D' => 'ผลผลิต/โครงการ',
             'E' => 'กิจกรรม',
             'F' => 'งบจัดสรร',
-            'G' => 'โอน/เปลี่ยนแปลง',
-            'H' => 'งบสุทธิ',
-            'I' => 'เบิกจ่าย',
-            'J' => 'PO คงค้าง',
-            'K' => 'รอเบิก',
-            'L' => 'รวมใช้ไป',
-            'M' => 'คงเหลือ',
-            'N' => '% ใช้ไป',
+            'G' => 'พ.ร.บ. โอนกลับ',
+            'H' => 'โอน/เปลี่ยนแปลง',
+            'I' => 'งบสุทธิ',
+            'J' => 'เบิกจ่าย',
+            'K' => 'PO คงค้าง',
+            'L' => 'รอเบิก',
+            'M' => 'รวมใช้ไป',
+            'N' => 'คงเหลือ',
+            'O' => '% ใช้ไป',
         ];
         foreach ($headers as $col => $text) {
             $sheet->setCellValue($col . '2', $text);
             $sheet->getColumnDimension($col)->setAutoSize(true);
         }
-        $sheet->getStyle('A2:N2')->applyFromArray([
+        $sheet->getStyle('A2:O2')->applyFromArray([
             'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
             'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '4B5563']],
             'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER],
@@ -181,14 +228,15 @@ final class BudgetExecutionController
             $sheet->setCellValueExplicit('D' . $rowNum, (string) $r['project_name'], DataType::TYPE_STRING);
             $sheet->setCellValueExplicit('E' . $rowNum, (string) $r['activity_name'], DataType::TYPE_STRING);
             $sheet->setCellValue('F' . $rowNum, $r['allocated']);
-            $sheet->setCellValue('G' . $rowNum, $r['transfer']);
-            $sheet->setCellValue('H' . $rowNum, $r['net_budget']);
-            $sheet->setCellValue('I' . $rowNum, $r['disbursed']);
-            $sheet->setCellValue('J' . $rowNum, $r['po']);
-            $sheet->setCellValue('K' . $rowNum, $r['pending']);
-            $sheet->setCellValue('L' . $rowNum, $r['total_used']);
-            $sheet->setCellValue('M' . $rowNum, $r['balance']);
-            $sheet->setCellValue('N' . $rowNum, ((float) $r['used_percent']) / 100);
+            $sheet->setCellValue('G' . $rowNum, $r['act_returned']);
+            $sheet->setCellValue('H' . $rowNum, $r['transfer']);
+            $sheet->setCellValue('I' . $rowNum, $r['net_budget']);
+            $sheet->setCellValue('J' . $rowNum, $r['disbursed']);
+            $sheet->setCellValue('K' . $rowNum, $r['po']);
+            $sheet->setCellValue('L' . $rowNum, $r['pending']);
+            $sheet->setCellValue('M' . $rowNum, $r['total_used']);
+            $sheet->setCellValue('N' . $rowNum, $r['balance']);
+            $sheet->setCellValue('O' . $rowNum, ((float) $r['used_percent']) / 100);
 
             $rowNum++;
         }
@@ -196,9 +244,9 @@ final class BudgetExecutionController
         $lastRow = $rowNum - 1;
         if ($lastRow >= 3) {
             $sheet->getStyle("B3:B{$lastRow}")->getNumberFormat()->setFormatCode('#,##0.00');
-            $sheet->getStyle("F3:M{$lastRow}")->getNumberFormat()->setFormatCode('#,##0.00');
-            $sheet->getStyle("N3:N{$lastRow}")->getNumberFormat()->setFormatCode('0.0%');
-            $sheet->getStyle("A3:N{$lastRow}")
+            $sheet->getStyle("F3:N{$lastRow}")->getNumberFormat()->setFormatCode('#,##0.00');
+            $sheet->getStyle("O3:O{$lastRow}")->getNumberFormat()->setFormatCode('0.0%');
+            $sheet->getStyle("A3:O{$lastRow}")
                 ->applyFromArray(['borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN]]]);
         }
 
@@ -232,6 +280,20 @@ final class BudgetExecutionController
     private function resolveSource(): ?string
     {
         return is_string($_GET['source'] ?? null) ? $_GET['source'] : null;
+    }
+
+    /**
+     * Owner or spender view; an unknown one is a 422, never a silent default.
+     *
+     * @return array{0:?string,1:?string} [view, Thai error message]
+     */
+    private function resolveView(mixed $value): array
+    {
+        if ($value === null || $value === '') {
+            return [null, null];
+        }
+
+        return in_array($value, BudgetSnapshotViews::ALL, true) ? [$value, null] : [null, 'มุมมองไม่ถูกต้อง'];
     }
 
     /**

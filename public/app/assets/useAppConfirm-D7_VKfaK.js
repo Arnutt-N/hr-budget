@@ -1,1 +1,0 @@
-import{Q as c}from"./index-JdM7lUoL.js";function u(){const n=c();return function({acceptLabel:o="ยืนยัน",rejectLabel:r="ยกเลิก",...i}){const t={acceptLabel:o,rejectLabel:r,...i};n.require(t)}}export{u};

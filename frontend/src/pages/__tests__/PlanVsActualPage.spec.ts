@@ -14,9 +14,11 @@ const summaryData = ref({
   as_of_date: '2026-09-30',
   summary: {
     plan_allocated_pba: 1000,
+    plan_pba_source: 'plan',
     plan_computed_pba: 400,
     plan_manual_pba: 600,
     allocated_received: 900,
+    act_returned: 0,
     transfer: -100,
     disbursed: 500,
     po_commitment: 100,
@@ -137,6 +139,21 @@ describe('PlanVsActualPage', () => {
     const wrapper = mountPage()
     expect(wrapper.text()).toContain('< 0.01%')
   })
+  test('says so when the act budget comes from the monthly report', () => {
+    const original = summaryData.value
+    summaryData.value = {
+      ...original,
+      summary: { ...original.summary, plan_allocated_pba: 8000, plan_pba_source: 'report' },
+    }
+    expect(mountPage().text()).toContain('8,000.00จากรายงานผลเบิกจ่าย (ยังไม่มียอดในแผน)')
+
+    summaryData.value = {
+      ...original,
+      summary: { ...original.summary, plan_pba_source: 'plan' },
+    }
+    expect(mountPage().text()).not.toContain('จากรายงานผลเบิกจ่าย (ยังไม่มียอดในแผน)')
+  })
+
   test('labels the as-of dates in the Buddhist era and keeps the ISO value', () => {
     snapshotDates.value = ['2026-09-30']
     try {

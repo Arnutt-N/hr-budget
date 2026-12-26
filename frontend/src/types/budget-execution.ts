@@ -1,5 +1,8 @@
 import type { BudgetDataSource } from './budget-snapshot'
 
+/** owner = whoever holds the budget; spender = whoever spends money moved to them. */
+export type BudgetView = 'owner' | 'spender'
+
 export type PercentStatus = 'ok' | 'unavailable' | 'below_threshold'
 
 /** Money + quarter figures shared by execution projects and activities. */
@@ -7,6 +10,8 @@ export interface ExecutionMoney {
   allocated: number
   /** งบตาม พ.ร.บ. — null on tracking activity rows. */
   allocated_pba: number | null
+  /** พ.ร.บ. โอนกลับงบประมาณ — zero or negative. */
+  act_returned: number
   transfer: number
   disbursed: number
   po: number
@@ -48,6 +53,7 @@ export interface ExecutionProject extends ExecutionMoney {
 export interface ExecutionStats {
   allocated: number
   allocated_pba: number
+  act_returned: number
   transfer: number
   total_budget: number
   disbursed: number
@@ -73,6 +79,11 @@ export interface ExecutionReport {
   grain?: string
   data_source: BudgetDataSource
   as_of_date: string | null
+  view: BudgetView
+  /** Money was moved between units this year, so the two views differ. */
+  can_switch_view: boolean
+  /** The view the report opens with; null when the year has only one view. */
+  default_view: BudgetView | null
   stats: ExecutionStats
   projects: ExecutionProject[]
   category_chart: RankedChart

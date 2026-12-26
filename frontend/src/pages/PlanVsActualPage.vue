@@ -71,9 +71,16 @@ function formatPercent(value: number, status?: string, suppressed?: boolean): st
 const cards = computed(() => {
   const s = report.value?.summary
   if (!s) return []
-  const net = s.allocated_received + s.transfer
+  const net = s.allocated_received + s.act_returned + s.transfer
   return [
-    { label: 'งบตาม พ.ร.บ.', value: baht.format(s.plan_allocated_pba), accent: 'sky' as const, hero: true, icon: Landmark },
+    {
+      label: 'งบตาม พ.ร.บ.',
+      value: baht.format(s.plan_allocated_pba),
+      accent: 'sky' as const,
+      hero: true,
+      icon: Landmark,
+      sub: s.plan_pba_source === 'report' ? 'จากรายงานผลเบิกจ่าย (ยังไม่มียอดในแผน)' : undefined,
+    },
     { label: 'งบสุทธิที่ได้รับ', value: baht.format(net), accent: 'emerald' as const, icon: Banknote },
     {
       label: 'เบิกจ่าย + PO',
@@ -124,6 +131,7 @@ function totalsOf(node: PlanVsActualNodeTotals): PlanVsActualNodeTotals {
     plan_computed_pba,
     plan_manual_pba,
     allocated_received,
+    act_returned,
     transfer,
     disbursed,
     po_commitment,
@@ -145,6 +153,7 @@ function totalsOf(node: PlanVsActualNodeTotals): PlanVsActualNodeTotals {
     plan_computed_pba,
     plan_manual_pba,
     allocated_received,
+    act_returned,
     transfer,
     disbursed,
     po_commitment,

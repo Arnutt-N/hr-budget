@@ -22,7 +22,7 @@ final class BudgetExecutionExportTest extends TestCase
             'as_of_date' => '',
             'project_name' => '+SUM(1,1)',
             'activity_name' => "@cmd",
-            'allocated' => 1.0, 'transfer' => 0.0, 'net_budget' => 1.0,
+            'allocated' => 1.0, 'act_returned' => 0.0, 'transfer' => 0.0, 'net_budget' => 1.0,
             'disbursed' => 0.0, 'po' => 0.0, 'pending' => 0.0,
             'total_used' => 0.0, 'balance' => 1.0, 'used_percent' => 0.0,
         ]];
@@ -43,7 +43,7 @@ final class BudgetExecutionExportTest extends TestCase
         $rows = [[
             'org_name' => 'Org', 'allocated_pba' => 900.0, 'as_of_date' => '2025-09-30',
             'project_name' => 'Proj', 'activity_name' => 'Act',
-            'allocated' => 100.5, 'transfer' => 1.5, 'net_budget' => 99.0,
+            'allocated' => 100.5, 'act_returned' => -3.0, 'transfer' => 1.5, 'net_budget' => 99.0,
             'disbursed' => 10.0, 'po' => 0.0, 'pending' => 0.0,
             'total_used' => 10.0, 'balance' => 89.0, 'used_percent' => 10.0,
         ]];
@@ -52,7 +52,9 @@ final class BudgetExecutionExportTest extends TestCase
 
         $this->assertSame(900.0, $sheet->getCell('B3')->getValue());
         $this->assertSame(100.5, $sheet->getCell('F3')->getValue());
-        $this->assertSame(0.1, $sheet->getCell('N3')->getValue());
+        $this->assertSame(-3.0, $sheet->getCell('G3')->getValue());
+        $this->assertSame(1.5, $sheet->getCell('H3')->getValue());
+        $this->assertSame(0.1, $sheet->getCell('O3')->getValue());
     }
 
     public function test_snapshot_export_names_the_source_and_as_of_date(): void
@@ -84,11 +86,18 @@ final class BudgetExecutionExportTest extends TestCase
         );
     }
 
+    public function test_export_names_the_view_when_the_year_has_two(): void
+    {
+        $title = (string) $this->buildSheet([], 'snapshot', '2027-09-30', 'spender')->getCell('A1')->getValue();
+
+        $this->assertStringEndsWith('มุมมอง: ตามผู้ใช้เงิน', $title);
+    }
+
     /** @param array<int,array<string,mixed>> $rows */
-    private function buildSheet(array $rows, string $dataSource = 'snapshot', ?string $asOfDate = null): \PhpOffice\PhpSpreadsheet\Worksheet\Worksheet
+    private function buildSheet(array $rows, string $dataSource = 'snapshot', ?string $asOfDate = null, ?string $view = null): \PhpOffice\PhpSpreadsheet\Worksheet\Worksheet
     {
         $method = new \ReflectionMethod(BudgetExecutionController::class, 'buildSpreadsheet');
-        $spreadsheet = $method->invoke(new BudgetExecutionController(), $rows, 2569, $dataSource, $asOfDate);
+        $spreadsheet = $method->invoke(new BudgetExecutionController(), $rows, 2569, $dataSource, $asOfDate, $view);
         return $spreadsheet->getActiveSheet();
     }
 }

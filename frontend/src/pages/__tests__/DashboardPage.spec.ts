@@ -10,6 +10,7 @@ vi.mock('@/queries/useDashboard', () => ({
       allocated: 246684200,
       allocated_pba: 246684200,
       allocated_received: 246684200,
+      act_returned: 0,
       transfer: -2905649.94,
       total_budget: 243778550.06,
       disbursed: 247771011.08,

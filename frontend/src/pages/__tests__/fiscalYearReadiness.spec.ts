@@ -97,6 +97,7 @@ beforeEach(() => {
         allocated: 0,
         allocated_pba: 0,
         allocated_received: 0,
+        act_returned: 0,
         transfer: 0,
         total_budget: 0,
         disbursed: 0,

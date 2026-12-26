@@ -96,9 +96,10 @@ final class ExportTotalsMatchReportTest extends TestCase
                 'organization_id' => 1, 'fiscal_year' => 2570, 'snapshot_scope' => 'activity_item',
                 'snapshot_date' => $date, 'fiscal_month' => (int) substr($date, 5, 2),
                 'plan_id' => 1, 'project_id' => 1, 'activity_id' => 1, 'expense_type_id' => 1,
-                'allocated_pba' => 900, 'allocated_received' => 1000, 'transfer' => 100,
+                'allocated_pba' => 900, 'allocated_received' => 1000,
+                'act_returned' => -20, 'transfer' => 100,
                 'disbursed' => $disbursed, 'po_commitment' => 50, 'pending' => 10,
-                'remaining' => 1000 + 100 - $disbursed - 60,
+                'remaining' => 1000 - 20 + 100 - $disbursed - 60,
             ]);
         }
     }
@@ -115,13 +116,15 @@ final class ExportTotalsMatchReportTest extends TestCase
 
         $sheet = $this->budgetExecutionSheet(2570, null);
         $totals = $this->sumColumns($sheet, [
-            'B' => 'allocated_pba', 'F' => 'allocated', 'G' => 'transfer',
-            'H' => 'total_budget', 'I' => 'disbursed', 'J' => 'po',
-            'K' => 'pending', 'L' => 'total_used', 'M' => 'remaining',
+            'B' => 'allocated_pba', 'F' => 'allocated', 'G' => 'act_returned', 'H' => 'transfer',
+            'I' => 'total_budget', 'J' => 'disbursed', 'K' => 'po',
+            'L' => 'pending', 'M' => 'total_used', 'N' => 'remaining',
         ]);
         $stats = $report['stats'];
 
         $this->assertEqualsWithDelta($stats['allocated_pba'], $totals['allocated_pba'], 1e-6);
+        $this->assertNotSame(0.0, $stats['act_returned']);
+        $this->assertEqualsWithDelta($stats['act_returned'], $totals['act_returned'], 1e-6);
         $this->assertEqualsWithDelta($stats['allocated'], $totals['allocated'], 1e-6);
         $this->assertEqualsWithDelta($stats['transfer'], $totals['transfer'], 1e-6);
         $this->assertEqualsWithDelta($stats['total_budget'], $totals['total_budget'], 1e-6);
@@ -143,9 +146,9 @@ final class ExportTotalsMatchReportTest extends TestCase
 
         $sheet = $this->budgetExecutionSheet(2569, null);
         $totals = $this->sumColumns($sheet, [
-            'F' => 'allocated', 'G' => 'transfer', 'H' => 'total_budget',
-            'I' => 'disbursed', 'J' => 'po', 'K' => 'pending',
-            'L' => 'total_used', 'M' => 'remaining',
+            'F' => 'allocated', 'H' => 'transfer', 'I' => 'total_budget',
+            'J' => 'disbursed', 'K' => 'po', 'L' => 'pending',
+            'M' => 'total_used', 'N' => 'remaining',
         ]);
         $stats = $report['stats'];
 

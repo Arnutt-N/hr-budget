@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Repositories\BudgetExecutionRepository;
+use App\Repositories\ReportSettingRepository;
 use App\Services\AccessScopeResolver;
 
 /**
@@ -33,13 +34,17 @@ final class BudgetExecutionService
 
     /** Money + quarter columns accumulated from activity rows up to the project. */
     private const SUM_KEYS = [
-        'allocated', 'allocated_pba', 'transfer', 'disbursed', 'po', 'pending', 'q1', 'q2', 'q3', 'q4',
+        'allocated', 'allocated_pba', 'act_returned', 'transfer', 'disbursed', 'po', 'pending',
+        'q1', 'q2', 'q3', 'q4',
     ];
+
+    private const DEFAULT_VIEW_SETTING = 'budget_view';
 
     public function __construct(
         private readonly BudgetExecutionRepository $repo = new BudgetExecutionRepository(),
         private readonly AccessScopeResolver $scopeResolver = new AccessScopeResolver(),
         private readonly BudgetExecutionSnapshotBuilder $snapshotBuilder = new BudgetExecutionSnapshotBuilder(),
+        private readonly ReportSettingRepository $settings = new ReportSettingRepository(),
     ) {}
 
     /**
@@ -55,6 +60,10 @@ final class BudgetExecutionService
      * cumulative rows (quarter splits from quarter-end deltas); otherwise the
      * tracking chain is unchanged. ?source=tracking forces the tracking path.
      *
+     * $view (BudgetSnapshotViews) decides where money moved between units is shown.
+     * It only matters for a year whose reports have such rows; null means the
+     * default an admin has set.
+     *
      * @return array|null null = caller denied (org outside scope / no scope)
      */
     public function report(
@@ -63,6 +72,7 @@ final class BudgetExecutionService
         ?array $user = null,
         ?string $source = null,
         ?string $asOfDate = null,
+        ?string $view = null,
     ): ?array {
         $scope = $this->scopeResolver->resolveReportScope($user, $orgId, 'ds.organization_id');
         if ($scope['denied']) {
@@ -76,15 +86,21 @@ final class BudgetExecutionService
             // unrestricted caller.
             $orgIds = [$orgId];
         }
+        $canSwitchView = $this->snapshotBuilder->canSwitchView($fiscalYear, $orgIds, $source);
+        $defaultView = $canSwitchView ? $this->defaultView() : null;
+        $view = $defaultView === null
+            ? BudgetSnapshotViews::OWNER
+            : $view ?? $this->initialView($fiscalYear, $orgIds, $defaultView);
+
         // Prefer activity_item snapshots; fall back to org_total snapshots when
         // no activity_item rows exist; otherwise use the tracking path.
         // F6: an explicit as_of_date pins the source to snapshots (the
         // builder decides; before the first snapshot its rows are empty).
-        $snapshotScope = $this->snapshotBuilder->resolveScope($fiscalYear, $orgIds, $source, $asOfDate);
+        $snapshotScope = $this->snapshotBuilder->resolveScope($fiscalYear, $orgIds, $source, $asOfDate, $view);
         $useSnapshots = $snapshotScope !== null;
 
         $rows = $snapshotScope !== null
-            ? $this->snapshotBuilder->breakdownRows($fiscalYear, $orgId, AccessScopeResolver::idsFilter($orgIds), $asOfDate, $snapshotScope)
+            ? $this->snapshotBuilder->breakdownRows($fiscalYear, $orgIds, $asOfDate, $snapshotScope, $view)
             : $this->repo->breakdownRows($fiscalYear, $orgId, $filter);
 
         $grouped = [];
@@ -124,7 +140,9 @@ final class BudgetExecutionService
         }
 
         $projects = array_map([$this, 'finalizeProject'], array_values($grouped));
-        usort($projects, static fn (array $a, array $b): int => $b['allocated'] <=> $a['allocated']);
+        // A unit that only spends transferred money was allocated nothing itself.
+        $rankKey = $view === BudgetSnapshotViews::SPENDER ? 'net_budget' : 'allocated';
+        usort($projects, static fn (array $a, array $b): int => $b[$rankKey] <=> $a[$rankKey]);
 
         $organizationLabel = $orgId !== null
             ? $this->organizationLabel($projects, $orgId)
@@ -136,16 +154,62 @@ final class BudgetExecutionService
             'organization_label' => $organizationLabel,
             'grain' => $snapshotScope ?? 'activity',
             'data_source' => $useSnapshots ? 'snapshot' : 'tracking',
-            'as_of_date' => $snapshotScope !== null
-                ? $this->snapshotBuilder->latestDate($fiscalYear, $orgIds, $asOfDate, $snapshotScope)
-                : null,
+            'as_of_date' => $this->reportDate($rows, $snapshotScope, $fiscalYear, $orgIds, $asOfDate),
+            'view' => $view,
+            'can_switch_view' => $canSwitchView,
+            'default_view' => $defaultView,
             'stats' => $this->grandTotals($projects),
             'projects' => $projects,
-            'category_chart' => $this->categoryChart($projects),
+            'category_chart' => $this->categoryChart($projects, $rankKey),
             // Derived from the same rows as the table for a snapshot year, so
             // the chart can never disagree with (or empty out ahead of) it.
-            'org_chart' => $useSnapshots ? $this->snapshotBuilder->orgChart($rows) : $this->orgChart($fiscalYear, $orgId, $filter),
+            'org_chart' => $useSnapshots ? $this->snapshotBuilder->orgChart($rows, $view) : $this->orgChart($fiscalYear, $orgId, $filter),
         ];
+    }
+
+    /** The view the report opens with; an unknown stored value falls back to the owner. */
+    public function defaultView(): string
+    {
+        $stored = $this->settings->get(self::DEFAULT_VIEW_SETTING);
+
+        return in_array($stored, BudgetSnapshotViews::ALL, true) ? (string) $stored : BudgetSnapshotViews::OWNER;
+    }
+
+    public function setDefaultView(string $view, int $userId): void
+    {
+        if (!in_array($view, BudgetSnapshotViews::ALL, true)) {
+            throw new \InvalidArgumentException('Unknown budget view');
+        }
+        $this->settings->set(self::DEFAULT_VIEW_SETTING, $view, $userId);
+    }
+
+    /**
+     * Units that own no budget (provincial offices) would open an empty report in the
+     * owner view, so they start with the spender view.
+     *
+     * @param list<int>|null $orgIds
+     */
+    private function initialView(int $fiscalYear, ?array $orgIds, string $defaultView): string
+    {
+        return $this->snapshotBuilder->ownsBudget($fiscalYear, $orgIds)
+            ? $defaultView
+            : BudgetSnapshotViews::SPENDER;
+    }
+
+    /**
+     * @param array<int,array<string,mixed>> $rows
+     * @param list<int>|null $orgIds
+     */
+    private function reportDate(array $rows, ?string $scope, int $fiscalYear, ?array $orgIds, ?string $asOfDate): ?string
+    {
+        if ($scope === null) {
+            return null;
+        }
+        if ($scope === 'org_total' && $rows !== []) {
+            return (string) max(array_column($rows, 'as_of_date'));
+        }
+
+        return $this->snapshotBuilder->latestDate($fiscalYear, $orgIds, $asOfDate, $scope);
     }
 
     /** Distinct fiscal years that have disbursement data, newest first. */
@@ -163,7 +227,8 @@ final class BudgetExecutionService
      * Tracking rows export '' for allocated_pba and as_of_date (no such
      * figures exist for monthly flows).
      *
-     * @return array{rows:array<int,array<string,mixed>>,data_source:string,as_of_date:?string}|null null = caller denied
+     * @return array{rows:array<int,array<string,mixed>>,data_source:string,as_of_date:?string,view:?string}|null
+     *         null = caller denied; view null = the year has only one view
      */
     public function exportReport(
         int $fiscalYear,
@@ -171,8 +236,9 @@ final class BudgetExecutionService
         ?array $user = null,
         ?string $source = null,
         ?string $asOfDate = null,
+        ?string $view = null,
     ): ?array {
-        $report = $this->report($fiscalYear, $orgId, $user, $source, $asOfDate);
+        $report = $this->report($fiscalYear, $orgId, $user, $source, $asOfDate, $view);
         if ($report === null) {
             return null;
         }
@@ -189,6 +255,7 @@ final class BudgetExecutionService
                     'project_name' => $project['project_name'],
                     'activity_name' => $activity['activity_name'],
                     'allocated' => $activity['allocated'],
+                    'act_returned' => $activity['act_returned'],
                     'transfer' => $activity['transfer'],
                     'net_budget' => $activity['net_budget'],
                     'disbursed' => $activity['disbursed'],
@@ -208,6 +275,7 @@ final class BudgetExecutionService
             'rows' => $rows,
             'data_source' => (string) $report['data_source'],
             'as_of_date' => $report['as_of_date'],
+            'view' => $report['can_switch_view'] ? (string) $report['view'] : null,
         ];
     }
 
@@ -278,6 +346,8 @@ final class BudgetExecutionService
         return [
             'allocated' => (float) $row['allocated'],
             'allocated_pba' => (float) ($row['allocated_pba'] ?? 0),
+            // Tracking rows have no such column.
+            'act_returned' => (float) ($row['act_returned'] ?? 0),
             'transfer' => (float) $row['transfer'],
             'disbursed' => (float) $row['disbursed'],
             'po' => (float) $row['po'],
@@ -293,11 +363,11 @@ final class BudgetExecutionService
      * Derive net budget / used / balance / used% from raw money components.
      *
      * @param array<string,float> $m
-     * @return array{net_budget:float,total_used:float,balance:float,used_percent:float,used_percent_status:string,balance_negative:bool}
+     * @return array{net_budget:float,total_used:float,balance:float,used_percent:float,used_percent_status:string,balance_negative:bool,remaining_negative:bool}
      */
     private function derive(array $m): array
     {
-        $net = $m['allocated'] + $m['transfer'];
+        $net = $m['allocated'] + $m['act_returned'] + $m['transfer'];
         $used = $m['disbursed'] + $m['po'] + $m['pending'];
         $balance = $net - $used;
 
@@ -341,43 +411,32 @@ final class BudgetExecutionService
     /** @param array<int,array<string,mixed>> $projects */
     private function grandTotals(array $projects): array
     {
-        $allocated = $allocatedPba = $transfer = $disbursed = $po = $pending = 0.0;
-        foreach ($projects as $p) {
-            $allocated += $p['allocated'];
-            $allocatedPba += $p['allocated_pba'];
-            $transfer += $p['transfer'];
-            $disbursed += $p['disbursed'];
-            $po += $p['po'];
-            $pending += $p['pending'];
+        // Rounded because summing floats leaves dust: transfers that cancel out must
+        // read 0, not -0.00.
+        $money = [];
+        foreach (['allocated', 'allocated_pba', 'act_returned', 'transfer', 'disbursed', 'pending', 'po'] as $key) {
+            $money[$key] = round(array_sum(array_column($projects, $key)), 2) + 0.0;
         }
+        $derived = $this->derive($money);
 
-        $net = $allocated + $transfer;
-        $used = $disbursed + $po + $pending;
-
-        return [
-            'allocated' => $allocated,
-            'allocated_pba' => $allocatedPba,
-            'transfer' => $transfer,
-            'total_budget' => $net,
-            'disbursed' => $disbursed,
-            'pending' => $pending,
-            'po' => $po,
-            'total_used' => $used,
-            'remaining' => $net - $used,
-            'remaining_negative' => ($net - $used) < 0,
-            'used_percent' => $net > 0 ? round($used / $net * 100, 1) : 0.0,
-            'used_percent_status' => self::percentStatus($net, $used),
+        return $money + [
+            'total_budget' => $derived['net_budget'],
+            'total_used' => $derived['total_used'],
+            'remaining' => $derived['balance'],
+            'remaining_negative' => $derived['remaining_negative'],
+            'used_percent' => $derived['used_percent'],
+            'used_percent_status' => $derived['used_percent_status'],
         ];
     }
 
     /**
-     * Top-N projects by allocated + an "อื่นๆ" bucket for the remainder.
-     * Expects $projects already sorted by allocated DESC.
+     * Top-N projects by $rankKey + an "อื่นๆ" bucket for the remainder.
+     * Expects $projects already sorted by $rankKey DESC.
      *
      * @param array<int,array<string,mixed>> $projects
      * @return array{labels:list<string>,values:list<float>}
      */
-    private function categoryChart(array $projects): array
+    private function categoryChart(array $projects, string $rankKey): array
     {
         $top = array_slice($projects, 0, self::CHART_TOP_PROJECTS);
         $rest = array_slice($projects, self::CHART_TOP_PROJECTS);
@@ -386,9 +445,9 @@ final class BudgetExecutionService
             static fn (array $p): string => $p['project_name'] !== '' ? $p['project_name'] : self::UNNAMED_LABEL,
             $top,
         );
-        $values = array_map(static fn (array $p): float => (float) $p['allocated'], $top);
+        $values = array_map(static fn (array $p): float => (float) $p[$rankKey], $top);
 
-        $othersSum = array_reduce($rest, static fn (float $c, array $p): float => $c + (float) $p['allocated'], 0.0);
+        $othersSum = array_reduce($rest, static fn (float $c, array $p): float => $c + (float) $p[$rankKey], 0.0);
         if ($othersSum > 0) {
             $labels[] = self::OTHERS_LABEL;
             $values[] = $othersSum;

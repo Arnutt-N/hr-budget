@@ -15,7 +15,10 @@ use App\Repositories\BudgetSnapshotRepository;
  */
 final class ImportBudgetSnapshotDto
 {
-    public const VALID_SCOPES = ['org_total', 'activity_item'];
+    public const VALID_SCOPES = ['org_total', 'activity_item', 'transfer_recipient'];
+    public const VALID_CHANNELS = ['allocate', 'on_behalf'];
+    private const DIMENSIONS = ['plan_id', 'project_id', 'activity_id', 'expense_type_id', 'expense_item_id'];
+    private const NOTE_MAX_LENGTH = 500;
 
     private const MAX_INTEGER_DIGITS = 13;
     private const FY_MIN = 2500;
@@ -142,13 +145,21 @@ final class ImportBudgetSnapshotDto
             'expense_item_id' => self::intOrNull($rawRow['expense_item_id'] ?? null),
             'allocated_pba' => self::coerce($rawRow['allocated_pba'] ?? null),
             'allocated_received' => self::coerce($rawRow['allocated_received'] ?? null),
+            'act_returned' => self::coerce($rawRow['act_returned'] ?? null),
             'transfer' => self::coerce($rawRow['transfer'] ?? null),
             'disbursed' => self::coerce($rawRow['disbursed'] ?? null),
             'pending' => self::coerce($rawRow['pending'] ?? null),
             'po_commitment' => self::coerce($rawRow['po_commitment'] ?? null),
             'remaining' => self::coerce($rawRow['remaining'] ?? null),
             'net_budget' => self::coerce($rawRow['net_budget'] ?? null),
+            'holder_organization_id' => self::intOrNull($rawRow['holder_organization_id'] ?? null),
+            'transfer_channel' => self::textOrNull($rawRow['transfer_channel'] ?? null),
         ];
+        // Why a figure differs from the printed one; kept in the batch manifest only.
+        $note = self::textOrNull($rawRow['note'] ?? null);
+        if ($note !== null) {
+            $row['note'] = $note;
+        }
 
         $grainProjectId = ($scope === 'activity_item' && $row['activity_id'] !== null) ? null : $row['project_id'];
         $row['grain_key'] = BudgetSnapshotRepository::grainKey(
@@ -162,6 +173,8 @@ final class ImportBudgetSnapshotDto
             $row['activity_id'],
             $row['expense_type_id'],
             $row['expense_item_id'],
+            $row['holder_organization_id'],
+            $row['transfer_channel'],
         );
 
         return $row;
@@ -170,9 +183,12 @@ final class ImportBudgetSnapshotDto
     /** @param array<string,mixed> $row @return array<string,string> */
     private function validateRow(array $row): array
     {
-        $errors = [];
+        $isRecipient = (string) $row['snapshot_scope'] === 'transfer_recipient';
+        $errors = $this->validateTransfer($row, $isRecipient);
 
-        if ((int) $row['organization_id'] <= 0) {
+        // Only a transfer may leave the receiving unit out: some reports do not name it.
+        $mayOmitUnit = $isRecipient && $row['organization_id'] === null;
+        if (!$mayOmitUnit && (int) $row['organization_id'] <= 0) {
             $errors['organization_id'] = 'รหัสหน่วยงานไม่ถูกต้อง';
         }
 
@@ -195,18 +211,18 @@ final class ImportBudgetSnapshotDto
         }
 
         // Dimension ids must be positive when supplied (intOrNull sentinel).
-        foreach (['plan_id', 'project_id', 'activity_id', 'expense_type_id', 'expense_item_id'] as $dim) {
+        foreach (self::DIMENSIONS as $dim) {
             if ($row[$dim] !== null && (int) $row[$dim] <= 0) {
                 $errors[$dim] = 'รหัสแผน/โครงการ/กิจกรรม/หมวดรายจ่ายไม่ถูกต้อง';
             }
         }
 
-        // An org_total row is the whole organization's figure; carrying a
+        // An org_total or transfer_recipient row is the whole organization's figure; carrying a
         // plan/activity/expense dimension would land a second row on the same
         // org+date and be summed into the headline. Dimensions belong to
         // activity_item rows only.
-        if ((string) $row['snapshot_scope'] === 'org_total') {
-            foreach (['plan_id', 'project_id', 'activity_id', 'expense_type_id', 'expense_item_id'] as $dim) {
+        if ((string) $row['snapshot_scope'] !== 'activity_item') {
+            foreach (self::DIMENSIONS as $dim) {
                 if ($row[$dim] !== null) {
                     $errors[$dim] = 'แถวระดับหน่วยงานต้องไม่ระบุรหัสแผน/โครงการ/กิจกรรม/หมวดรายจ่าย';
                 }
@@ -216,11 +232,12 @@ final class ImportBudgetSnapshotDto
         // Columns that are inherently signed in the source PDF: a transfer can
         // be a negative movement and remaining goes negative when spending
         // exceeds the net budget (ก.ย. 68: transfer -2,905,649.94, remaining
-        // -3,992,461.02). The rest are stocks that cannot be negative.
-        $signedFields = ['transfer', 'net_budget', 'remaining'];
+        // -3,992,461.02). Money returned under the act is always a minus. The rest
+        // are stocks that cannot be negative.
+        $signedFields = ['act_returned', 'transfer', 'net_budget', 'remaining'];
 
         foreach ([
-            'allocated_pba', 'allocated_received', 'transfer', 'disbursed',
+            'allocated_pba', 'allocated_received', 'act_returned', 'transfer', 'disbursed',
             'pending', 'po_commitment', 'remaining', 'net_budget',
         ] as $field) {
             $value = (string) $row[$field];
@@ -239,6 +256,60 @@ final class ImportBudgetSnapshotDto
         }
 
         return $errors;
+    }
+
+    /**
+     * The fields that say whose money was moved, and how.
+     *
+     * @param array<string,mixed> $row
+     * @return array<string,string>
+     */
+    private function validateTransfer(array $row, bool $isRecipient): array
+    {
+        $errors = [];
+        if (isset($row['note']) && mb_strlen((string) $row['note']) > self::NOTE_MAX_LENGTH) {
+            $errors['note'] = 'หมายเหตุยาวเกินไป';
+        }
+
+        if (!$isRecipient) {
+            foreach (['holder_organization_id', 'transfer_channel'] as $field) {
+                if ($row[$field] !== null) {
+                    $errors[$field] = 'ระบุได้เฉพาะแถวผู้รับโอน';
+                }
+            }
+
+            return $errors;
+        }
+
+        if ((int) $row['holder_organization_id'] <= 0) {
+            $errors['holder_organization_id'] = 'แถวผู้รับโอนต้องระบุหน่วยเจ้าของงบ';
+        } elseif ($row['holder_organization_id'] === $row['organization_id']) {
+            $errors['holder_organization_id'] = 'หน่วยเจ้าของงบต้องไม่ใช่หน่วยเดียวกับผู้รับโอน';
+        }
+        if (!in_array($row['transfer_channel'], self::VALID_CHANNELS, true)) {
+            $errors['transfer_channel'] = 'วิธีโอนไม่ถูกต้อง';
+        }
+        // The act budget stays with its owner; a second copy would double the totals.
+        foreach (['allocated_pba', 'allocated_received', 'act_returned'] as $field) {
+            if (is_numeric($row[$field]) && (float) $row[$field] !== 0.0) {
+                $errors[$field] = 'แถวผู้รับโอนต้องไม่มีงบตาม พ.ร.บ. หรืองบที่ได้รับจัดสรร';
+            }
+        }
+
+        return $errors;
+    }
+
+    private static function textOrNull(mixed $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+        if (!is_scalar($value)) {
+            return '__invalid__';
+        }
+        $text = trim((string) $value);
+
+        return $text === '' ? null : $text;
     }
 
     private static function coerce(mixed $value): string

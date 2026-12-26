@@ -38,6 +38,15 @@ def _row(org: int, fy: int, date: str, disbursed: str = "10.00") -> dict:
     }
 
 
+def _amounts(pba=0.0, received=0.0, returned=0.0, transfer=0.0, disbursed=0.0, po=0.0) -> dict:
+    net = received + returned + transfer
+    return {
+        "allocated_pba": pba, "allocated_received": received, "act_returned": returned,
+        "transfer": transfer, "disbursed": disbursed, "pending": 0.0, "po_commitment": po,
+        "remaining": net - disbursed - po, "net_budget": net,
+    }
+
+
 def _agg() -> dict:
     """24 points for one org: 2568 (Oct-Sep) + 2569 (Oct-Sep)."""
     agg = {}
@@ -48,11 +57,8 @@ def _agg() -> dict:
          + [f"2026-{m:02d}-28" for m in range(1, 10)]),
     ):
         for d in dates:
-            agg[("OPS-HR", fy, d)] = {
-                "allocated_pba": 100.0, "allocated_received": 100.0,
-                "transfer": 0.0, "disbursed": 10.0, "pending": 0.0,
-                "po_commitment": 0.0, "remaining": 90.0, "net_budget": 100.0,
-            }
+            key = ibs.Key("OPS-HR", fy, d)
+            agg[key] = ibs.Entry(key, _amounts(pba=100.0, received=100.0, disbursed=10.0))
     return agg
 
 

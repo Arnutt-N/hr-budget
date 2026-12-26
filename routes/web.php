@@ -234,6 +234,7 @@ Router::get('/api/v1/dashboard/chart-data', [ApiDashboardController::class, 'cha
 // Budget Execution reporting (read-only, any authenticated user)
 Router::get('/api/v1/budget-execution/years', [ApiBudgetExecutionController::class, 'years']);
 Router::get('/api/v1/budget-execution/export', [ApiBudgetExecutionController::class, 'export']);
+Router::put('/api/v1/budget-execution/default-view', [ApiBudgetExecutionController::class, 'updateDefaultView']);
 Router::get('/api/v1/budget-execution', [ApiBudgetExecutionController::class, 'report']);
 
 // Plan vs Actual reporting (read-only, org-scoped per the caller's RBAC grants)

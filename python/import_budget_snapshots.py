@@ -1,28 +1,26 @@
 # -*- coding: utf-8 -*-
-"""Phase 3 importer: extract per-organization cumulative (YTD) budget snapshots
-from the budget-execution PDFs and emit them three ways:
+"""Import the cumulative (YTD) budget snapshots of the monthly budget-execution PDFs.
 
-  * SQL (default)            idempotent UPSERT into budget_monthly_snapshots,
-                             satisfying migration 103 (snapshot_scope,
-                             fiscal_month, grain_key, net_budget).
+Outputs:
+
+  * SQL (default)            idempotent UPSERT into budget_monthly_snapshots
+                             (needs migrations 103 and 129), closed by a check query.
   * --output-json PATH       {"rows": [...]} for POST /api/v1/budget-snapshots/import,
                              with organization ids supplied by --org-ids.
   * --check                  assertion gate: OPS-HR at 2025-09-30 must match the
                              published งบตาม พ.ร.บ. / โอน / เบิกจ่ายสะสม figures.
 
-Each PDF = one snapshot date; each page = one unit (กอง/ศูนย์/...). We read the
-"รวมงบประมาณทั้งสิ้น" grand-total line per page and map the unit name to an
-organization code.
+One PDF is one snapshot date. budget_report_tables reads the tables; this file maps
+them to organizations, in two scopes:
 
-The amount columns shift between fiscal years (2569 inserts a "พรบ. โอนกลับ"
-column before โอนจัดสรร/โอนเปลี่ยนแปลง), so the row is parsed by its invariants:
-net_budget = allocated_received + transfer, and
-remaining = net_budget - disbursed - pending - po_commitment. Column positions
-are never hardcoded.
+  * org_total            what a unit holds and spends itself;
+  * transfer_recipient   what it moved to provincial offices, and what they spent.
+                         The report often names no province: code is None then.
 
-Uses pypdf + multiprocessing (extraction is CPU-bound). Stdlib only otherwise.
-No Python DB driver required (org id resolved by code in SQL; JSON mode takes an
-explicit code -> id map and refuses to guess).
+No output is written unless every table was read, every total row adds up, transfers
+cancel out inside each report, and พ.ร.บ. is the same in every report of a year. A
+figure the document itself prints wrong is replaced through --corrections, which
+needs the printed value and a reason; the reason travels with the row.
 """
 import argparse
 import datetime
@@ -32,10 +30,12 @@ import json
 import os
 import re
 import sys
-import unicodedata
+from dataclasses import dataclass, field, replace
 from multiprocessing import Pool, cpu_count
 
-from pypdf import PdfReader
+import budget_report_tables as report
+from budget_report_tables import norm, squeeze
+from province_offices import code_for
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS_DIR = os.path.join(ROOT, "secrets", "docs", "ผลเบิกจ่าย")
@@ -44,13 +44,11 @@ OUT_SQL = os.path.join(ROOT, "python", "import_budget_snapshots.sql")
 
 # PR-03 (R03): content hash binds a batch to file+parser+year+org. Bump on any
 # parser change that can alter row values; same hash == same file re-import.
-PARSER_VERSION = "1"
+PARSER_VERSION = "2"
 BATCH_META_SCHEMA = "pr03-batch-v2"
 # 24 monthly close-of-period points: 2 fiscal years x 12 months.
 EXPECTED_PERIOD_COUNT = 24
 
-TITLE_RE = re.compile(r"รายละเอียดงบประมาณที่ได้รับจัดสรร")
-TOTAL_RE = re.compile(r"^รวมงบประมาณทั้งสิ้น")
 # The month token carries Thai vowels/tone marks (มี.ค., เม.ย., มิ.ย.) that a
 # ก-ฮ class misses, so match any non-space, non-digit run instead.
 DATE_RE = re.compile(r"วันที่\s*(\d{1,2})\s*([^\s\d]+?)\s*(\d{4}|\d{2})(?!\d)")
@@ -87,13 +85,30 @@ UNIT_CODE = {
     "เนติบัณฑิตยสภา/สภาทนายความ": "MOJ-EXT-LAW",
 }
 
+UNIT_BY_NAME = {squeeze(name): code for name, code in UNIT_CODE.items()}
+# The ministry building budget is held by the central fund of the finance division.
+HOLDER_BY_NAME = {
+    **UNIT_BY_NAME,
+    squeeze("ค่าใช้จ่ายในการบริหารจัดการอาคารบูรณาการกระทรวงยุติธรรม"): "OPS-FIN-CENTRAL",
+}
+CENTRAL_EXPENSE = "ค่าใช้จ่ายส่วนกลาง"
+# From this year the personnel budget has its own unit; the 2568 files are
+# personnel-only and stay under OPS-HR.
+HR_CODE = "OPS-HR"
+PERSONNEL_CODE = "OPS-HR-PERSONNEL"
+PERSONNEL_FROM_FY = 2569
+PERSONNEL_PLAN = "พัฒนาบุคลากรภาครัฐ"
+# Reports on money carried over from the year before share the folder.
+CARRY_OVER_MARK = "เงินกัน"
+
 AMOUNT_FIELDS = (
-    "allocated_pba", "allocated_received", "transfer", "disbursed",
+    "allocated_pba", "allocated_received", "act_returned", "transfer", "disbursed",
     "pending", "po_commitment", "remaining", "net_budget",
 )
+STORED_FIELDS = AMOUNT_FIELDS[:-1]
 
 # --check gate (PRP-1 §6.3): the published 30 ก.ย. 68 figures for OPS-HR.
-CHECK_CODE = "OPS-HR"
+CHECK_CODE = HR_CODE
 CHECK_DATE = "2025-09-30"
 CHECK_EXPECTED = {
     "allocated_pba": 246684200.00,
@@ -104,8 +119,6 @@ CHECK_TOLERANCE = 0.01
 
 BLOCKED_ACTIVITY_ITEM = (
     "BLOCKED: activity_item snapshots cannot be derived reliably from these PDFs.\n"
-    "  * the extracted page text interleaves header fragments with row values, and the\n"
-    "    column order changes between fiscal years (2569 adds a พรบ. โอนกลับ column);\n"
     "  * activity/item rows carry free-text Thai names but no stable plan/project/\n"
     "    activity/expense-type/expense-item ids;\n"
     "  * inventing ids or name->id guesses would corrupt the per-activity breakdown\n"
@@ -115,10 +128,50 @@ BLOCKED_ACTIVITY_ITEM = (
 )
 
 
-def norm(s):
-    s = s.replace("ํา", "ำ")
-    s = unicodedata.normalize("NFC", s)
-    return re.sub(r"\s+", " ", s).strip()
+@dataclass(frozen=True)
+class Key:
+    """One stored row. holder and channel are set for transfer_recipient only."""
+    code: str | None
+    fiscal_year: int
+    snapshot_date: str
+    holder: str | None = None
+    channel: str | None = None
+
+    @property
+    def scope(self) -> str:
+        return "transfer_recipient" if self.holder else "org_total"
+
+    @property
+    def order(self) -> tuple:
+        return (self.fiscal_year, self.snapshot_date, self.scope,
+                self.holder or "", self.channel or "", self.code or "")
+
+
+@dataclass(frozen=True)
+class Entry:
+    key: Key
+    amounts: dict[str, float]
+    note: str = ""
+
+
+@dataclass(frozen=True)
+class Correction:
+    """A reviewed replacement for one figure the document prints wrong."""
+    snapshot_date: str
+    code: str
+    field: str
+    printed: float
+    value: float
+    reason: str
+
+
+@dataclass(frozen=True)
+class FileResult:
+    name: str
+    entries: list[Entry] = field(default_factory=list)
+    issues: list[str] = field(default_factory=list)
+    unmatched: list[str] = field(default_factory=list)
+    applied: list[Correction] = field(default_factory=list)
 
 
 def parse_date(filename):
@@ -140,205 +193,235 @@ def parse_date(filename):
     return f"{ce_year:04d}-{mon:02d}-{day:02d}", fy
 
 
-def _num(tok):
-    """Numeric token -> float; dash/empty -> None (absent, not zero)."""
-    tok = tok.strip()
-    if tok in ("-", "", "–"):
-        return None
+def _unit_code(table: report.Table, previous_unit: str, fiscal_year: int) -> str | None:
+    names = HOLDER_BY_NAME if table.channel else UNIT_BY_NAME
+    unit = squeeze(table.unit)
+    if unit == CENTRAL_EXPENSE:
+        # Some reports leave the division out of this heading; it is the one before.
+        unit = f"{squeeze(previous_unit)}({CENTRAL_EXPENSE})"
+    code = names.get(unit)
+    is_personnel = any(PERSONNEL_PLAN in squeeze(line.name) for line in table.lines)
+    if code == HR_CODE and fiscal_year >= PERSONNEL_FROM_FY and is_personnel:
+        return PERSONNEL_CODE
+    return code
+
+
+def _offices(table: report.Table) -> dict[str, dict[str, float]]:
+    """Amounts of the rows that name a provincial office, summed per office."""
+    offices: dict[str, dict[str, float]] = {}
+    for line in table.lines:
+        code = code_for(line.name)
+        if code:
+            offices[code] = _add(offices.get(code), report.complete(line.amounts))
+    return offices
+
+
+def _add(left: dict[str, float] | None, right: dict[str, float]) -> dict[str, float]:
+    return {f: round((left or {}).get(f, 0.0) + right[f], 2) for f in AMOUNT_FIELDS}
+
+
+def recipient_entries(
+    table: report.Table, holder: str, channel: str, fiscal_year: int, snapshot_date: str
+) -> tuple[list[Entry], str | None]:
+    """Split a transfer table by office; what names no office keeps code None."""
+    offices = _offices(table)
+    rest = {f: table.total[f] for f in AMOUNT_FIELDS}
+    for amounts in offices.values():
+        rest = {f: round(rest[f] - amounts[f], 2) for f in AMOUNT_FIELDS}
+    if min(rest["disbursed"], rest["po_commitment"], rest["pending"]) < -report.TOLERANCE:
+        return [], "ยอดรายจังหวัดรวมกันมากกว่ายอดรวมของตาราง"
+    split = [*offices.items(), (None, rest)]
+    return [
+        Entry(Key(code, fiscal_year, snapshot_date, holder, channel), amounts)
+        for code, amounts in split if any(amounts.values())
+    ], None
+
+
+def _apply_corrections(
+    table: report.Table, code: str, snapshot_date: str, corrections: list[Correction]
+) -> tuple[report.Table, list[Correction]]:
+    applied = []
+    for item in corrections:
+        if (item.snapshot_date, item.code) != (snapshot_date, code) or table.channel:
+            continue
+        if abs(table.printed.get(item.field, 0.0) - item.printed) > report.TOLERANCE:
+            continue  # another table of the unit, or a document that changed
+        table = replace(table, printed={**table.printed, item.field: item.value})
+        applied.append(item)
+    return table, applied
+
+
+def entries_from_pages(
+    name: str, pages: list[report.Page], corrections: list[Correction]
+) -> FileResult:
+    parsed = parse_date(name)
+    if not parsed:
+        return FileResult(name, issues=[f"unparsable snapshot date in filename: {name}"])
+    snapshot_date, fiscal_year = parsed
+    tables, found = report.read_tables(pages)
+    issues = [f"หน้า {issue.page}: {issue.message}" for issue in found]
+    entries: list[Entry] = []
+    unmatched: list[str] = []
+    applied: list[Correction] = []
+
+    for previous, table in zip([None, *tables], tables):
+        where = f"หน้า {table.pages[0]} ({table.unit[:50]})"
+        code = _unit_code(table, previous.unit if previous else "", fiscal_year)
+        if not code:
+            unmatched.append(table.unit)
+            continue
+        table, corrected = _apply_corrections(table, code, snapshot_date, corrections)
+        applied.extend(corrected)
+        if table.problem:
+            issues.append(f"{where}: {table.problem}")
+            continue
+        total = table.total
+        # The personnel tables use the unit title for the provincial part too.
+        is_provincial = not total["allocated_pba"] and not total["allocated_received"] \
+            and bool(_offices(table))
+        if table.channel or is_provincial:
+            rows, problem = recipient_entries(
+                table, code, table.channel or "allocate", fiscal_year, snapshot_date)
+            if problem:
+                issues.append(f"{where}: {problem}")
+            entries.extend(rows)
+            continue
+        entries.append(Entry(
+            Key(code, fiscal_year, snapshot_date), {f: total[f] for f in AMOUNT_FIELDS},
+            "; ".join(item.reason for item in corrected)))
+
+    moved = round(sum(entry.amounts["transfer"] for entry in entries), 2)
+    # A single-unit file cannot show the other side of its transfers.
+    if len({entry.key.code for entry in entries}) > 1 and abs(moved) > report.TOLERANCE:
+        issues.append(f"ยอดโอนภายในรวมทั้งรายงานได้ {moved:,.2f} ต้องเป็น 0")
+    return FileResult(name, entries, issues, unmatched, applied)
+
+
+def process_file(job: tuple[str, list[Correction]]) -> FileResult:
+    """Pool worker; a PDF that cannot be opened is an issue, not a crash."""
+    path, corrections = job
+    name = os.path.basename(path)
     try:
-        return float(tok.replace(",", ""))
-    except ValueError:
-        return None
+        return entries_from_pages(name, report.read_pages(path), corrections)
+    except Exception as error:  # noqa: BLE001
+        return FileResult(name, issues=[f"{type(error).__name__}: {error}"])
 
 
-def parse_total_line(line):
-    """Grand-total row -> amounts, tolerant of shifted columns and stray dashes.
-
-    Absolute column positions differ between the 2568 and 2569 layouts, so the
-    transfer and net-budget columns are located via the net_budget invariant,
-    and pending/PO are read from the two slots before รวมทั้งสิ้น. remaining is
-    recomputed (the PDF drops the sign on an overspent คงเหลือ).
-    """
-    rest = TOTAL_RE.sub("", line).strip()
-    toks = rest.split()
-    if len(toks) < 8:
-        return None
-
-    pba = _num(toks[0])
-    received = _num(toks[1])
-    if pba is None or received is None:
-        return None
-
-    transfer = None
-    net_index = None
-    for i in (2, 3):
-        if i >= len(toks):
-            break
-        candidate = _num(toks[i])
-        if candidate is None:
-            # A dash in the transfer slot means a zero transfer (the first
-            # month of 2568: received == net_budget, so no movement yet).
-            if toks[i].strip() not in ("-", "–"):
-                continue
-            candidate = 0.0
-        expected = round(received + candidate, 2)
-        for j in range(i + 1, min(i + 4, len(toks))):
-            value = _num(toks[j])
-            if value is not None and abs(value - expected) <= CHECK_TOLERANCE:
-                transfer = candidate
-                net_index = j
-                break
-        if net_index is not None:
-            break
-
-    if transfer is None or net_index is None:
-        return None
-
-    # Positional from net_index: disbursed, pending, po, then total_used.
-    # "-" / en-dash means 0.0 here; hunting for the first numeric token would
-    # skip a zero-disbursement row straight to `remaining` (H7).
-    if net_index + 4 >= len(toks):
-        return None
-
-    def _pos(idx):
-        tok = toks[idx].strip()
-        if tok in ("-", "–"):
-            return 0.0
-        return _num(tok)
-
-    disbursed = _pos(net_index + 1)
-    pending = _pos(net_index + 2)
-    po = _pos(net_index + 3)
-    total_used_tok = _pos(net_index + 4)
-    if disbursed is None or pending is None or po is None or total_used_tok is None:
-        return None
-    if abs((disbursed + pending + po) - total_used_tok) > CHECK_TOLERANCE:
-        raise ValueError(
-            "total_used mismatch: "
-            f"disbursed+pending+po={disbursed + pending + po:.2f} "
-            f"!= toks[net_index+4]={total_used_tok:.2f} in: {line[:120]}"
-        )
-
-    net_budget = round(received + transfer, 2)
-    total_used = round(disbursed + pending + po, 2)
-
-    return {
-        "allocated_pba": pba,
-        "allocated_received": received,
-        "transfer": transfer,
-        "disbursed": disbursed,
-        "pending": pending,
-        "po_commitment": po,
-        "net_budget": net_budget,
-        "remaining": round(net_budget - total_used, 2),
-    }
-
-
-def process_file(path):
-    """Worker: -> (rows, unmatched_names, basename, error).
-
-    ``error`` is None on success; a corrupt PDF or a total_used mismatch
-    returns the exception text so main() can exit non-zero (M10) instead of
-    silently dropping the file and exiting 0.
-    """
-    base = os.path.basename(path)
-    dt = parse_date(base)
-    if not dt:
-        return [], [], base, f"unparsable snapshot date in filename: {base}"
-    snap_date, fy = dt
-    rows, unmatched = [], []
-    try:
-        reader = PdfReader(path)
-        for page in reader.pages:
-            txt = page.extract_text() or ""
-            lines = [l.strip() for l in txt.split("\n") if l.strip()]
-            unit = None
-            for i, l in enumerate(lines):
-                if TITLE_RE.search(l) and i + 1 < len(lines):
-                    unit = norm(lines[i + 1])
-                    break
-            if not unit:
-                continue
-            for l in lines:
-                if TOTAL_RE.match(l):
-                    total = parse_total_line(l)
-                    if total is None:
-                        raise ValueError(f"unparsable total line: {l[:120]}")
-                    break
-            else:
-                continue
-            code = UNIT_CODE.get(unit)
-            if not code:
-                unmatched.append(unit)
-                continue
-            rows.append((code, fy, snap_date, total))
-    except Exception as e:  # noqa: BLE001
-        print(f"ERROR {base}: {e}", flush=True)
-        return [], [], base, f"{base}: {e}"
-    print(f"  done {base}: {len(rows)} rows", flush=True)
-    return rows, unmatched, base, None
-
-
-def pdf_files():
+def pdf_files(docs_dir: str = DOCS_DIR, years: tuple[str, ...] = YEARS) -> list[str]:
     files = []
-    for year in YEARS:
-        files.extend(glob.glob(os.path.join(DOCS_DIR, year, "*.pdf")))
-    return sorted(files)
+    for year in years:
+        files.extend(glob.glob(os.path.join(docs_dir, year, "*.pdf")))
+    return sorted(f for f in files if CARRY_OVER_MARK not in os.path.basename(f))
 
 
-def aggregate(results):
-    """Sum page rows per (code, fiscal_year, date) -> {key: {field: float}}."""
-    agg = {}
-    unmatched = {}
-    for rows, um, _base, _err in results:
-        for u in um:
-            unmatched[u] = unmatched.get(u, 0) + 1
-        for code, fy, snap_date, total in rows:
-            key = (code, fy, snap_date)
-            if key not in agg:
-                agg[key] = {f: 0.0 for f in AMOUNT_FIELDS}
-            for f in AMOUNT_FIELDS:
-                agg[key][f] += total[f]
-    return agg, unmatched
+def aggregate(results: list[FileResult]) -> dict[Key, Entry]:
+    """Sum the tables of each stored row: a unit can have several per report."""
+    total: dict[Key, Entry] = {}
+    for result in results:
+        for entry in result.entries:
+            held = total.get(entry.key)
+            note = "; ".join(filter(None, (held.note if held else "", entry.note)))
+            total[entry.key] = Entry(
+                entry.key, _add(held.amounts if held else None, entry.amounts), note)
+    return total
 
 
-def write_sql(agg):
-    """Migration-103-compliant UPSERT; grain_key has no default, so it is built
-    here from the SELECTed organization id. ON DUPLICATE KEY UPDATE only touches
-    amounts + source, never the grain.
+def unused_corrections(
+    results: list[FileResult], corrections: list[Correction]
+) -> list[str]:
+    """A reviewed correction that met no figure: a typing error, or a changed document."""
+    applied = [item for result in results for item in result.applied]
+    return [
+        f"การแก้ไขที่ไม่ตรงกับเอกสาร: {item.code} {item.snapshot_date} {item.field}"
+        for item in corrections if item not in applied
+    ]
 
-    net_budget is a parse-time invariant, not a column: the shipped schema
-    (database/hr_budget_only.sql, migration 019's table) has no net_budget
-    column, so writing it would fail on every dump-based database."""
-    tmp_path = OUT_SQL + ".tmp"
+
+def year_issues(agg: dict[Key, Entry], expected_pba: dict[int, float]) -> list[str]:
+    """พ.ร.บ. never changes inside a year; it must also match the plan book if given."""
+    sums: dict[int, dict[str, float]] = {}
+    for entry in agg.values():
+        dates = sums.setdefault(entry.key.fiscal_year, {})
+        date = entry.key.snapshot_date
+        dates[date] = round(dates.get(date, 0.0) + entry.amounts["allocated_pba"], 2)
+    issues = []
+    for year, dates in sorted(sums.items()):
+        if len(set(dates.values())) > 1:
+            shown = ", ".join(f"{d} = {v:,.2f}" for d, v in sorted(dates.items()))
+            issues.append(f"พ.ร.บ. ปี {year} ไม่เท่ากันทุกงวด: {shown}")
+        expected = expected_pba.get(year)
+        off = [d for d, v in dates.items() if expected is not None and abs(v - expected) > 0.01]
+        if off:
+            issues.append(f"พ.ร.บ. ปี {year} ไม่ตรงกับเล่มแผนใน {len(off)} งวด")
+    return issues
+
+
+def _sql_row(entry: Entry) -> str:
+    key, columns = entry.key, ", ".join(STORED_FIELDS)
+    values = ", ".join(f"{entry.amounts[f]:.2f}" for f in STORED_FIELDS)
+    updates = ", ".join(f"{f}=VALUES({f})" for f in STORED_FIELDS)
+    unit = "NULL" if key.code is None else "o.id"
+    grain = [f"{key.fiscal_year}", f"'{key.scope}'", f"COALESCE({unit}, -1)",
+             f"'{key.snapshot_date}'", *["-1"] * 6]
+    if key.holder:
+        grain += ["h.id", f"'{key.channel}'"]
+        join = f" JOIN organizations o ON o.code='{key.code}'" if key.code else ""
+        source = f"organizations h{join} WHERE h.code='{key.holder}'"
+    else:
+        source = f"organizations o WHERE o.code='{key.code}'"
+    holder = f"h.id, '{key.channel}'" if key.holder else "NULL, NULL"
+    return (
+        "INSERT INTO budget_monthly_snapshots\n"
+        "  (organization_id, holder_organization_id, transfer_channel, fiscal_year, snapshot_scope,\n"
+        f"   snapshot_date, fiscal_month, {columns}, source, grain_key)\n"
+        f"SELECT {unit}, {holder}, {key.fiscal_year}, '{key.scope}', '{key.snapshot_date}',\n"
+        f"       {int(key.snapshot_date[5:7])}, {values}, 'pdf_import',\n"
+        f"       CONCAT_WS('|', {', '.join(grain)})\n"
+        f"FROM {source}\n"
+        f"ON DUPLICATE KEY UPDATE {updates}, source='pdf_import';\n"
+    )
+
+
+def _owner_ids_sql(entries: list[Entry]) -> str:
+    codes = ", ".join(f"'{code}'" for code in sorted({e.key.holder or e.key.code for e in entries}))
+    return f"SELECT id FROM organizations WHERE code IN ({codes})"
+
+
+def write_sql(agg: dict[Key, Entry], path: str) -> None:
+    """UPSERT of every row, then one line per date that says PASS or FAIL.
+
+    The provincial rows of an owner are replaced as a set for each date: one that a new
+    reading no longer has would otherwise stay and be counted twice. Units that are not
+    in these files are left alone. net_budget is derived, not a column."""
+    entries = sorted(agg.values(), key=lambda e: e.key.order)
+    dates = sorted({(e.key.fiscal_year, e.key.snapshot_date) for e in entries})
+    checks = []
+    for year, date in dates:
+        rows = [e for e in entries if e.key.snapshot_date == date]
+        owners = _owner_ids_sql(rows)
+        count, spent = len(rows), sum(e.amounts["disbursed"] for e in rows)
+        pba = sum(e.amounts["allocated_pba"] for e in rows)
+        checks.append(
+            f"SELECT '{date}' AS snapshot_date, COUNT(*) AS row_count, {count} AS expected_rows,\n"
+            f"  IF(COUNT(*)={count} AND ABS(COALESCE(SUM(disbursed),0)-{spent:.2f})<0.01\n"
+            f"     AND ABS(COALESCE(SUM(allocated_pba),0)-{pba:.2f})<0.01, 'PASS', 'FAIL') AS result\n"
+            f"FROM budget_monthly_snapshots WHERE fiscal_year={year} AND snapshot_date='{date}'\n"
+            "  AND snapshot_scope IN ('org_total','transfer_recipient')\n"
+            f"  AND COALESCE(holder_organization_id, organization_id) IN ({owners})"
+        )
+    tmp_path = path + ".tmp"
     with open(tmp_path, "w", encoding="utf-8") as fh:
         fh.write("SET NAMES utf8mb4;\nSTART TRANSACTION;\n")
-        for (code, fy, snap_date), t in sorted(agg.items()):
-            month = int(snap_date[5:7])
-            grain = (
-                f"CONCAT_WS('|', {fy}, 'org_total', "
-                f"id, '{snap_date}', "
-                "-1, -1, -1, -1, -1, -1)"
-            )
+        for year, date in dates:
+            owners = _owner_ids_sql([e for e in entries if e.key.snapshot_date == date])
             fh.write(
-                "INSERT INTO budget_monthly_snapshots\n"
-                "  (organization_id, fiscal_year, snapshot_scope, snapshot_date, fiscal_month,\n"
-                "   allocated_pba, allocated_received, transfer, disbursed, pending, po_commitment,\n"
-                "   remaining, source, grain_key)\n"
-                f"SELECT id, {fy}, 'org_total', '{snap_date}', {month},\n"
-                f"       {t['allocated_pba']:.2f}, {t['allocated_received']:.2f}, {t['transfer']:.2f},\n"
-                f"       {t['disbursed']:.2f}, {t['pending']:.2f}, {t['po_commitment']:.2f},\n"
-                f"       {t['remaining']:.2f}, 'pdf_import',\n"
-                f"       {grain}\n"
-                f"FROM organizations WHERE code='{code}'\n"
-                "ON DUPLICATE KEY UPDATE allocated_pba=VALUES(allocated_pba), "
-                "allocated_received=VALUES(allocated_received), transfer=VALUES(transfer), "
-                "disbursed=VALUES(disbursed), pending=VALUES(pending), "
-                "po_commitment=VALUES(po_commitment), remaining=VALUES(remaining), "
-                "source='pdf_import';\n"
+                "DELETE FROM budget_monthly_snapshots WHERE snapshot_scope='transfer_recipient'"
+                f" AND fiscal_year={year} AND snapshot_date='{date}'"
+                f"\n  AND holder_organization_id IN ({owners});\n"
             )
-        fh.write("COMMIT;\n")
-    os.replace(tmp_path, OUT_SQL)
+        fh.writelines(_sql_row(entry) for entry in entries)
+        fh.write("COMMIT;\n" + "\nUNION ALL\n".join(checks) + "\nORDER BY snapshot_date;\n")
+    os.replace(tmp_path, path)
 
 
 def dedupe_by_org_period(
@@ -346,17 +429,19 @@ def dedupe_by_org_period(
 ) -> tuple[list[dict], list[tuple[int | str, int, str]]]:
     """Collapse rows on (org, period): PDF 24 point + markdown twin = one point.
 
-    Key is (organization_id, fiscal_year, snapshot_date). Identical twins
+    Key is (organization_id, fiscal_year, snapshot_date), plus the holder and the
+    channel of a transfer_recipient row. Identical twins
     collapse silently; conflicting twins keep the first and are reported so
     the caller can refuse rather than guess. Returns (kept, conflicts).
     """
     kept: list[dict] = {}
     conflicts: list[tuple[int | str, int, str]] = []
     for row in rows:
-        key = (row["organization_id"], row["fiscal_year"], row["snapshot_date"])
+        point = (row["organization_id"], row["fiscal_year"], row["snapshot_date"])
+        key = (*point, row.get("holder_organization_id"), row.get("transfer_channel"))
         if key in kept:
             if kept[key] != row:
-                conflicts.append(key)
+                conflicts.append(point)
             continue
         kept[key] = row
     return list(kept.values()), conflicts
@@ -384,14 +469,16 @@ def canonical_batch_hash(
             for p in sorted(pdf_paths)
         ],
         "years": sorted({int(r["fiscal_year"]) for r in rows}),
-        "orgs": sorted({int(r["organization_id"]) for r in rows}),
+        "orgs": sorted({int(r["organization_id"] or 0) for r in rows}),
         "rows": sorted(
             rows,
             key=lambda r: (
-                int(r["organization_id"]),
+                int(r["organization_id"] or 0),
                 int(r["fiscal_year"]),
                 str(r["snapshot_date"]),
                 str(r["snapshot_scope"]),
+                int(r.get("holder_organization_id") or 0),
+                str(r.get("transfer_channel") or ""),
             ),
         ),
     }
@@ -433,30 +520,55 @@ def load_org_ids(path):
     return org_ids
 
 
-def write_json(agg, path, org_ids, pdf_paths=None):
-    missing = sorted({code for code, _, _ in agg if code not in org_ids})
+def load_corrections(path: str) -> list[Correction]:
+    """Reviewed corrections, a JSON list of objects with the Correction fields."""
+    with open(path, encoding="utf-8") as fh:
+        raw = json.load(fh)
+    if not isinstance(raw, list):
+        raise ValueError("ไฟล์ --corrections ต้องเป็น JSON list")
+    corrections = []
+    for number, item in enumerate(raw, start=1):
+        try:
+            correction = Correction(
+                str(item["snapshot_date"]), str(item["code"]), str(item["field"]),
+                float(item["printed"]), float(item["value"]), str(item["reason"]).strip())
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError(f"รายการแก้ที่ {number} ไม่ครบ: {error}") from None
+        if correction.field not in STORED_FIELDS or not correction.reason:
+            raise ValueError(f"รายการแก้ที่ {number}: field ไม่ถูกต้อง หรือไม่มีเหตุผล")
+        corrections.append(correction)
+    return corrections
+
+
+def _json_row(entry: Entry, org_ids: dict[str, int]) -> dict:
+    key = entry.key
+    row = {
+        "organization_id": org_ids[key.code] if key.code else None,
+        "fiscal_year": key.fiscal_year,
+        "snapshot_scope": key.scope,
+        "snapshot_date": key.snapshot_date,
+        **{f: f"{entry.amounts[f]:.2f}" for f in AMOUNT_FIELDS},
+    }
+    if key.holder:
+        row["holder_organization_id"] = org_ids[key.holder]
+        row["transfer_channel"] = key.channel
+    if entry.note:
+        row["note"] = entry.note
+    return row
+
+
+def write_json(
+    agg: dict[Key, Entry], path: str, org_ids: dict[str, int], pdf_paths: list[str] | None = None
+) -> int:
+    codes = {code for key in agg for code in (key.code, key.holder) if code}
+    missing = sorted(codes - org_ids.keys())
     if missing:
         raise ValueError(
             "ไม่พบ organization id ใน --org-ids สำหรับรหัส: " + ", ".join(missing)
             + "\nเพิ่มรหัสเหล่านี้ลงในไฟล์ map ก่อน (ห้ามเดา id)"
         )
 
-    rows = []
-    for (code, fy, snap_date), t in sorted(agg.items()):
-        rows.append({
-            "organization_id": org_ids[code],
-            "fiscal_year": fy,
-            "snapshot_scope": "org_total",
-            "snapshot_date": snap_date,
-            "allocated_pba": f"{t['allocated_pba']:.2f}",
-            "allocated_received": f"{t['allocated_received']:.2f}",
-            "transfer": f"{t['transfer']:.2f}",
-            "disbursed": f"{t['disbursed']:.2f}",
-            "pending": f"{t['pending']:.2f}",
-            "po_commitment": f"{t['po_commitment']:.2f}",
-            "remaining": f"{t['remaining']:.2f}",
-            "net_budget": f"{t['net_budget']:.2f}",
-        })
+    rows = [_json_row(e, org_ids) for e in sorted(agg.values(), key=lambda e: e.key.order)]
 
     # PR-03: a markdown twin of a PDF contributes the same (org, period) rows.
     # Dedupe before hashing/writing so 24 points, not 48, reach the import.
@@ -484,12 +596,12 @@ def write_json(agg, path, org_ids, pdf_paths=None):
 
 def run_check(agg):
     print(f"\nCHECK {CHECK_CODE} {CHECK_DATE}")
-    key = (CHECK_CODE, 2568, CHECK_DATE)
+    key = Key(CHECK_CODE, 2568, CHECK_DATE)
     if key not in agg:
         print("  FAIL: no OPS-HR snapshot at 2025-09-30 was extracted")
         return False
 
-    values = agg[key]
+    values = agg[key].amounts
     ok = True
     for field, expected in CHECK_EXPECTED.items():
         actual = values[field]
@@ -519,6 +631,17 @@ def main(argv=None):
         default="org_total",
         help="snapshot grain to emit (activity_item is intentionally blocked)",
     )
+    parser.add_argument("--docs-dir", default=DOCS_DIR, help="folder holding one folder per year")
+    parser.add_argument("--years", nargs="+", default=list(YEARS), metavar="YYYY")
+    parser.add_argument("--output-sql", default=OUT_SQL, metavar="PATH")
+    parser.add_argument(
+        "--expect-pba", action="append", default=[], metavar="YYYY=AMOUNT",
+        help="act budget of the plan book for a year; every report must match it",
+    )
+    parser.add_argument(
+        "--corrections", metavar="FILE",
+        help="JSON list of reviewed replacements for figures the documents print wrong",
+    )
     args = parser.parse_args(argv)
 
     if args.scope == "activity_item":
@@ -535,37 +658,37 @@ def main(argv=None):
         )
         return 2
 
-    pdfs = pdf_files()
+    pdfs = pdf_files(args.docs_dir, tuple(args.years))
     if not pdfs:
-        print(f"No PDFs found under {DOCS_DIR}/{{{'|'.join(YEARS)}}}/*.pdf", flush=True)
+        print(f"No PDFs found under {args.docs_dir}/{{{'|'.join(args.years)}}}/*.pdf", flush=True)
         return 2
 
     org_ids = {}
-    if args.org_ids:
-        try:
+    try:
+        if args.org_ids:
             org_ids = load_org_ids(args.org_ids)
-        except (OSError, ValueError) as e:
-            print(f"--org-ids error: {e}", flush=True)
-            return 2
-
-    print(f"Extracting {len(pdfs)} PDFs on {min(8, cpu_count())} workers...", flush=True)
-    with Pool(processes=min(8, cpu_count())) as pool:
-        results = pool.map(process_file, pdfs)
-
-    errors = [err for *_r, err in results if err]
-    if errors:
-        for err in errors:
-            print(f"ERROR {err}", flush=True)
-        print("Aborting: no output written (PDF parse errors above).", flush=True)
+        corrections = load_corrections(args.corrections) if args.corrections else []
+        expected_pba = {int(y): float(v) for y, v in (e.split("=", 1) for e in args.expect_pba)}
+    except (OSError, ValueError) as e:
+        print(f"argument error: {e}", flush=True)
         return 2
 
-    agg, unmatched = aggregate(results)
+    workers = min(4, cpu_count(), len(pdfs))
+    print(f"Extracting {len(pdfs)} PDFs on {workers} workers...", flush=True)
+    with Pool(processes=workers) as pool:
+        results = pool.map(process_file, [(path, corrections) for path in pdfs])
 
-    if unmatched and not args.allow_unmatched:
-        print("UNMATCHED units:")
-        for u, c in sorted(unmatched.items(), key=lambda x: -x[1]):
-            print(f"  [{c}] {u}")
-        print("Aborting: no output written (pass --allow-unmatched to override).", flush=True)
+    agg = aggregate(results)
+    issues = [f"{r.name}: {issue}" for r in results for issue in r.issues]
+    unmatched = sorted({unit for r in results for unit in r.unmatched})
+    if not args.allow_unmatched:
+        issues += [f"UNMATCHED unit: {unit}" for unit in unmatched]
+    issues += unused_corrections(results, corrections)
+    issues += year_issues(agg, expected_pba)
+    if issues:
+        for issue in issues:
+            print(f"ERROR {issue}", flush=True)
+        print(f"Aborting: no output written ({len(issues)} problems above).", flush=True)
         return 2
 
     if args.check and not run_check(agg):
@@ -580,18 +703,9 @@ def main(argv=None):
             return 2
         print(f"JSON: {count} rows -> {args.output_json}", flush=True)
 
-    write_sql(agg)
-    print(
-        f"\nPDFs: {len(pdfs)} | org-date snapshots: {len(agg)} | SQL -> {OUT_SQL}",
-        flush=True,
-    )
-
-    if unmatched:
-        print("UNMATCHED units:")
-        for u, c in sorted(unmatched.items(), key=lambda x: -x[1]):
-            print(f"  [{c}] {u}")
-    else:
-        print("All units matched.")
+    write_sql(agg, args.output_sql)
+    print(f"\nPDFs: {len(pdfs)} | rows: {len(agg)} | SQL -> {args.output_sql}", flush=True)
+    print(f"Units left out: {', '.join(unmatched)}" if unmatched else "All units matched.")
 
     return 0
 

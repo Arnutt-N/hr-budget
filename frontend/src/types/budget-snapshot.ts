@@ -12,6 +12,7 @@ export interface SnapshotSummary {
   allocated: number
   allocated_pba: number | null
   allocated_received: number
+  act_returned: number
   transfer: number
   disbursed: number
   pending: number
