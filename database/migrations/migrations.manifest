@@ -112,3 +112,5 @@
 124_abbreviate_central_units.sql
 125_remap_legacy_organizations.sql
 126_assign_line_item_divisions.sql
+127_remap_legacy_organizations_closed_targets.sql
+128_assign_line_item_divisions_closed_targets.sql
