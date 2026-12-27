@@ -11,13 +11,20 @@ function lines(props: Partial<InstanceType<typeof NetBudgetBreakdown>['$props']>
 }
 
 describe('NetBudgetBreakdown', () => {
-  it('leads from the budget under the act to the net budget', () => {
+  it('sums the allocation received and its transfers to the net budget', () => {
     expect(lines()).toEqual([
       ['งบตาม พ.ร.บ.', '1,000.00'],
-      ['ยังไม่ได้รับจัดสรร', '-100.00'],
+      ['งบที่ได้รับจัดสรร', '900.00'],
       ['พ.ร.บ. โอนกลับงบประมาณ', '-50.00'],
       ['โอนเปลี่ยนแปลง (สุทธิ)', '0.00'],
       ['งบสุทธิ', '850.00'],
+    ])
+  })
+
+  it('shows the allocation received even when it equals the budget under the act', () => {
+    expect(lines({ allocatedReceived: 1000 }).slice(0, 2)).toEqual([
+      ['งบตาม พ.ร.บ.', '1,000.00'],
+      ['งบที่ได้รับจัดสรร', '1,000.00'],
     ])
   })
 
@@ -32,7 +39,7 @@ describe('NetBudgetBreakdown', () => {
 
   it('starts from the allocation when the year has no figure under the act', () => {
     expect(lines({ allocatedPba: null, transfer: 25 })).toEqual([
-      ['งบจัดสรร', '900.00'],
+      ['งบที่ได้รับจัดสรร', '900.00'],
       ['พ.ร.บ. โอนกลับงบประมาณ', '-50.00'],
       ['โอนเปลี่ยนแปลง (สุทธิ)', '+25.00'],
       ['งบสุทธิ', '850.00'],

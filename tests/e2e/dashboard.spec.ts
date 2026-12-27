@@ -28,9 +28,9 @@ test.describe('Dashboard', () => {
         await expect(page.getByRole('heading', { name: /Dashboard/i })).toBeVisible();
 
         // Stat cards from the summary endpoint.
-        await expect(page.getByText('งบประมาณทั้งหมด')).toBeVisible();
-        await expect(page.getByText('เบิกจ่ายแล้ว')).toBeVisible();
-        await expect(page.getByText('อัตราการใช้จ่าย')).toBeVisible();
+        for (const label of ['งบที่ได้รับจัดสรร', 'งบสุทธิ', 'ใช้ไปแล้ว', 'คงเหลือ']) {
+            await expect(page.locator('.stat-card-container').getByText(label, { exact: true })).toBeVisible();
+        }
 
         // Chart section + rendered <canvas> (seed has CE-2026 expenditure data).
         await expect(page.getByRole('heading', { name: 'เบิกจ่ายรายเดือน' })).toBeVisible();

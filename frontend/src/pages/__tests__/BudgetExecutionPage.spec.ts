@@ -119,6 +119,16 @@ describe('BudgetExecutionPage views', () => {
     expect(render().find('[data-test="views"]').exists()).toBe(false)
   })
 
+  it('shows the allocation received next to the budget under the act', () => {
+    const data = report()
+    state.data.value = { ...data, projects: [{ ...data.projects[0], allocated_pba: 900, allocated: 600 }] }
+    const wrapper = render()
+    const headers = wrapper.findAll('[data-column]').map((column) => column.attributes('data-column'))
+
+    expect(headers.slice(headers.indexOf('งบตาม พ.ร.บ.')).slice(0, 2)).toEqual(['งบตาม พ.ร.บ.', 'ได้รับจัดสรร'])
+    expect(wrapper.find('[data-column="ได้รับจัดสรร"]').text()).toContain('600.00')
+  })
+
   it('shows money returned under the act next to transfers', () => {
     const wrapper = render()
 
@@ -156,10 +166,10 @@ describe('BudgetExecutionPage views', () => {
   it('shows the budget under the act only for years with monthly reports', () => {
     const labels = () => render().findAll('.stat-card-container').map((card) => card.find('p').text())
 
-    expect(labels()).toEqual(['งบตาม พ.ร.บ.', 'งบสุทธิ', 'ใช้ไปแล้ว', 'คงเหลือ', 'อัตราการใช้จ่าย'])
+    expect(labels()).toEqual(['งบตาม พ.ร.บ.', 'งบที่ได้รับจัดสรร', 'งบสุทธิ', 'ใช้ไปแล้ว', 'คงเหลือ'])
 
     state.data.value = report({ data_source: 'tracking' })
-    expect(labels()).toEqual(['งบสุทธิ', 'ใช้ไปแล้ว', 'คงเหลือ', 'อัตราการใช้จ่าย'])
+    expect(labels()).toEqual(['งบที่ได้รับจัดสรร', 'งบสุทธิ', 'ใช้ไปแล้ว', 'คงเหลือ'])
   })
 
   it('tells an office without its own budget where its money is', () => {

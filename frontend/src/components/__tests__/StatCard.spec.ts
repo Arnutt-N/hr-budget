@@ -141,6 +141,48 @@ describe('StatCard', () => {
     wrapper.unmount()
   })
 
+  it('puts the details button on the line under the value', () => {
+    const wrapper = mount(StatCard, {
+      props: { label: 'งบสุทธิ', value: '1,000.00', icon: Landmark },
+      slots: { details: 'ที่มาของยอด' },
+    })
+    const button = wrapper.get('button')
+    expect(button.text()).toBe('รายละเอียด')
+    expect(button.find('svg').exists()).toBe(true)
+    expect(button.attributes('aria-label')).toBe('รายละเอียดงบสุทธิ')
+    expect(button.element.previousElementSibling?.textContent).toBe('1,000.00')
+    expect(button.classes()).toEqual(expect.arrayContaining(['justify-between', 'text-xs', 'text-dark-muted']))
+  })
+
+  it('shows a share of the whole as a bar that stops at its end and turns red past it', () => {
+    const progress = (part: number, whole: number) =>
+      mount(StatCard, {
+        props: { label: 'ใช้ไปแล้ว', value: '1.00', accent: 'emerald', progress: { label: 'อัตราการใช้จ่าย', part, whole } },
+      }).get('[data-test="progress"]')
+    const width = (part: number, whole: number) =>
+      progress(part, whole).get('[data-test="progress-fill"]').attributes('style')
+
+    expect(progress(40, 100).text()).toBe('อัตราการใช้จ่าย 40.00%')
+    expect(progress(40, 100).classes()).toContain('text-emerald-400')
+    expect(width(40, 100)).toContain('width: 40%')
+    expect(progress(120, 100).classes()).toContain('text-red-400')
+    expect(width(120, 100)).toContain('width: 100%')
+    expect(width(40, 0)).toContain('width: 0%')
+  })
+
+  it('ends the bar with the details button instead of adding a third line', async () => {
+    const wrapper = mount(StatCard, {
+      props: { label: 'ใช้ไปแล้ว', value: '1.00', progress: { label: 'อัตราการใช้จ่าย', part: 40, whole: 100 } },
+      slots: { details: 'ที่มาของยอด' },
+    })
+    expect(wrapper.findAll('button')).toHaveLength(1)
+    const button = wrapper.get('[data-test="progress"] > button:last-child')
+    expect(button.text()).toBe('')
+    expect(button.attributes('aria-label')).toBe('รายละเอียดใช้ไปแล้ว')
+    await button.trigger('focus')
+    expect(wrapper.get('[role="tooltip"]').text()).toBe('ที่มาของยอด')
+  })
+
   it('has nothing to open without details', async () => {
     const wrapper = mount(StatCard, { props: { label: 'คงเหลือ', value: '1,000.00' } })
     await wrapper.trigger('mouseenter')
