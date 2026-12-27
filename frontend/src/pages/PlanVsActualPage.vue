@@ -81,7 +81,7 @@ const cards = computed(() => {
       icon: Landmark,
       sub: s.plan_pba_source === 'report' ? 'จากรายงานผลเบิกจ่าย (ยังไม่มียอดในแผน)' : undefined,
     },
-    { label: 'งบสุทธิที่ได้รับ', value: baht.format(net), accent: 'emerald' as const, icon: Banknote },
+    { label: 'งบสุทธิ', value: baht.format(net), accent: 'emerald' as const, icon: Banknote },
     {
       label: 'เบิกจ่าย + PO',
       value: baht.format(s.disbursed + s.po_commitment),
@@ -396,10 +396,10 @@ const showFlat = computed(() => treeNodes.value.length === 0 && hasRows.value)
           <Column header="งบตาม พ.ร.บ." class="text-right">
             <template #body="{ node }">{{ num.format(node.data.plan_allocated_pba) }}</template>
           </Column>
-          <Column header="งบที่ได้รับ" class="text-right">
+          <Column header="ได้รับจัดสรร" class="text-right">
             <template #body="{ node }">{{ num.format(node.data.allocated_received) }}</template>
           </Column>
-          <Column header="โอน/เปลี่ยนแปลง" class="text-right">
+          <Column header="โอนเปลี่ยนแปลง" class="text-right">
             <template #body="{ node }">{{ num.format(node.data.transfer) }}</template>
           </Column>
           <Column header="เบิกจ่าย" class="text-right">
@@ -408,7 +408,7 @@ const showFlat = computed(() => treeNodes.value.length === 0 && hasRows.value)
           <Column header="PO คงค้าง" class="text-right">
             <template #body="{ node }">{{ num.format(node.data.po_commitment) }}</template>
           </Column>
-          <Column header="รวมใช้ไป" class="text-right">
+          <Column header="ใช้ไป" class="text-right">
             <template #body="{ node }">{{ num.format(node.data.actual_total_used) }}</template>
           </Column>
           <Column header="ผลต่าง" class="text-right">
@@ -421,7 +421,7 @@ const showFlat = computed(() => treeNodes.value.length === 0 && hasRows.value)
           <Column header="% เทียบ พ.ร.บ." class="text-right">
             <template #body="{ node }">{{ formatPercent(node.data.plan_execution_pct, node.data.plan_execution_pct_status, node.data.rate_suppressed) }}</template>
           </Column>
-          <Column header="% เทียบงบที่ได้รับ" class="text-right">
+          <Column header="% เทียบงบสุทธิ" class="text-right">
             <template #body="{ node }">{{ formatPercent(node.data.net_execution_pct, node.data.net_execution_pct_status, node.data.rate_suppressed) }}</template>
           </Column>
         </TreeTable>
@@ -449,7 +449,7 @@ const showFlat = computed(() => treeNodes.value.length === 0 && hasRows.value)
           <Column header="งบตาม พ.ร.บ." class="text-right">
             <template #body="{ data }">{{ num.format(data.plan_allocated_pba) }}</template>
           </Column>
-          <Column header="งบที่ได้รับ" class="text-right">
+          <Column header="ได้รับจัดสรร" class="text-right">
             <template #body="{ data }">{{ num.format(data.allocated_received) }}</template>
           </Column>
           <Column header="เบิกจ่าย" class="text-right">
@@ -458,7 +458,7 @@ const showFlat = computed(() => treeNodes.value.length === 0 && hasRows.value)
           <Column header="PO คงค้าง" class="text-right">
             <template #body="{ data }">{{ num.format(data.po_commitment) }}</template>
           </Column>
-          <Column header="รวมใช้ไป" class="text-right">
+          <Column header="ใช้ไป" class="text-right">
             <template #body="{ data }">{{ num.format(data.actual_total_used) }}</template>
           </Column>
           <Column header="ผลต่าง" class="text-right">

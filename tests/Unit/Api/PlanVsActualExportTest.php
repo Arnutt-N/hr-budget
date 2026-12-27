@@ -65,13 +65,15 @@ final class PlanVsActualExportTest extends TestCase
         $this->assertEqualsWithDelta(0.31, $sheet->getCell('S3')->getValue(), 1e-9);
     }
 
-    public function test_export_headers_are_thai(): void
+    public function test_column_names_match_the_execution_report(): void
     {
-        $sheet = $this->buildSheet([]);
-
-        $this->assertSame('หน่วยงาน', $sheet->getCell('A2')->getValue());
-        $this->assertSame('งบตาม พ.ร.บ.', $sheet->getCell('H2')->getValue());
-        $this->assertSame('ณ วันที่', $sheet->getCell('T2')->getValue());
+        $this->assertSame(
+            ['หน่วยงาน', 'แผนงาน', 'รหัสกิจกรรม', 'ผลผลิต/โครงการ', 'รหัส พ.ร.บ.', 'กิจกรรม', 'งบรายจ่าย',
+                'งบตาม พ.ร.บ.', 'คำนวณจากอัตรากำลัง', 'พิมพ์มือ', 'ได้รับจัดสรร', 'โอนเปลี่ยนแปลง', 'เบิกจ่าย',
+                'PO คงค้าง', 'ขออนุมัติ', 'ใช้ไป', 'ผลต่าง (ได้รับจัดสรร - พ.ร.บ.)', '% เทียบ พ.ร.บ.',
+                '% เทียบงบสุทธิ', 'ณ วันที่'],
+            $this->buildSheet([])->rangeToArray('A2:T2')[0]
+        );
     }
 
     public function test_snapshot_export_names_the_source_and_as_of_date(): void

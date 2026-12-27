@@ -4,6 +4,7 @@ import { ref } from 'vue'
 import { mount } from '@vue/test-utils'
 
 const snapshotDates = ref<string[]>([])
+const hierarchyData = ref<{ plans: unknown[] } | null>(null)
 
 const summaryData = ref({
   fiscal_year: 2569,
@@ -34,7 +35,7 @@ const summaryData = ref({
     unmatched_actual_count: 0,
     row_count: 1,
   },
-  rows: [],
+  rows: [] as unknown[],
 })
 
 vi.mock('@/queries/useFiscalYears', () => ({
@@ -61,7 +62,7 @@ vi.mock('@/queries/usePlanVsActual', () => ({
     refetch: vi.fn(),
   }),
   usePlanVsActualHierarchy: () => ({
-    data: ref(null),
+    data: hierarchyData,
     isLoading: ref(false),
     isError: ref(false),
     error: ref(null),
@@ -73,7 +74,10 @@ import PlanVsActualPage from '../PlanVsActualPage.vue'
 // Keeps `options` readable, which the default stub does not.
 const SelectStub = { name: 'Select', props: ['options'], template: '<div />' }
 
-function mountPage() {
+const TableStub = { template: '<div><slot /></div>' }
+const ColumnStub = { props: ['header'], template: '<div :data-column="header" />' }
+
+function mountPage(stubs: Record<string, unknown> = {}) {
   return mount(PlanVsActualPage, {
     global: {
       stubs: {
@@ -86,6 +90,7 @@ function mountPage() {
         Select: SelectStub,
         Column: true,
         Tag: true,
+        ...stubs,
       },
     },
   })
@@ -103,7 +108,7 @@ describe('PlanVsActualPage', () => {
     const wrapper = mountPage()
     const text = wrapper.text()
     expect(text).toContain('งบตาม พ.ร.บ.')
-    expect(text).toContain('งบสุทธิที่ได้รับ')
+    expect(text).toContain('งบสุทธิ:')
     expect(text).toContain('เบิกจ่าย + PO')
     // Σ disbursed 500 + PO 100
     expect(text).toContain('600.00')
@@ -152,6 +157,37 @@ describe('PlanVsActualPage', () => {
       summary: { ...original.summary, plan_pba_source: 'plan' },
     }
     expect(mountPage().text()).not.toContain('จากรายงานผลเบิกจ่าย (ยังไม่มียอดในแผน)')
+  })
+
+  test.each([
+    {
+      table: 'tree',
+      plans: [{ plan_id: 1, projects: [] }],
+      columns: [
+        'แผนงาน/โครงการ/กิจกรรม', 'รหัส', 'งบตาม พ.ร.บ.', 'ได้รับจัดสรร', 'โอนเปลี่ยนแปลง', 'เบิกจ่าย',
+        'PO คงค้าง', 'ใช้ไป', 'ผลต่าง', '% เทียบ พ.ร.บ.', '% เทียบงบสุทธิ',
+      ],
+    },
+    {
+      table: 'flat',
+      plans: [],
+      columns: [
+        'หน่วยงาน', 'แผนงาน/ผลผลิต/กิจกรรม', 'รหัส', 'งบตาม พ.ร.บ.', 'ได้รับจัดสรร', 'เบิกจ่าย',
+        'PO คงค้าง', 'ใช้ไป', 'ผลต่าง', '% เทียบ พ.ร.บ.',
+      ],
+    },
+  ])('names the $table table columns like the execution report', ({ plans, columns }) => {
+    const original = summaryData.value
+    summaryData.value = { ...original, rows: [{ organization_id: 1 }] }
+    hierarchyData.value = { plans }
+    try {
+      const wrapper = mountPage({ TreeTable: TableStub, DataTable: TableStub, Column: ColumnStub })
+
+      expect(wrapper.findAll('[data-column]').map((c) => c.attributes('data-column'))).toEqual(columns)
+    } finally {
+      summaryData.value = original
+      hierarchyData.value = null
+    }
   })
 
   test('labels the as-of dates in the Buddhist era and keeps the ISO value', () => {
