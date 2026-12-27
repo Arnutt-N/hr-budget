@@ -290,6 +290,17 @@ class TransferTests(unittest.TestCase):
             ("OPS-JP-CMI", "OPS-HR-PERSONNEL", "allocate"),
         }, set(rows))
 
+    def test_personnel_budget_is_apart_from_the_budget_of_its_division_in_every_year(self):
+        for year in ("68", "69"):
+            with self.subTest(year=year):
+                result = ibs.entries_from_pages(f"12-เบิกจ่ายสะสม วันที่ 30 ก.ย. {year}.pdf", [
+                    page(1, UNIT_TITLE, HR, [
+                        total(pba=1000, disbursed=900), ("แผนงาน : พัฒนาบุคลากรภาครัฐ", None)]),
+                    page(2, UNIT_TITLE, HR, [total(pba=30, disbursed=20)]),
+                ], [])
+                act = {code: row["allocated_pba"] for (code, _, _), row in by_key(result).items()}
+                self.assertEqual({"OPS-HR-PERSONNEL": 1000, "OPS-HR": 30}, act)
+
 
 class ProvinceNameTests(unittest.TestCase):
     def test_only_a_row_that_is_an_office_matches(self):
@@ -575,6 +586,51 @@ class LineTests(unittest.TestCase):
         self.assertEqual((300, 300, 250), tuple(plans[0].amounts[f] for f in (
             "allocated_pba", "net_budget", "disbursed")))
         self.assertEqual(1, len([note for note in result.notes if "ของปีก่อน" in note]))
+
+    def test_a_plan_with_its_owners_whole_budget_counts_every_transfer(self):
+        unit = "กองยุทธศาสตร์และแผนงาน ส่วนนโยบายและยุทธศาสตร์จังหวัดชายแดนภาคใต้"
+        result, _ = self.lines(
+            page(1, UNIT_TITLE, unit, [
+                total(pba=1000, transfer=-900, disbursed=60),
+                ("แผนงาน : บูรณาการขับเคลื่อนการแก้ไข", None),
+                ("", cells(pba=1000, transfer=-900, disbursed=60)),
+                ("ปัญหาจังหวัดชายแดนภาคใต้", None),
+                ("โครงการอำนวยความยุติธรรม", None),
+                ("งบรายจ่ายอื่น", cells(pba=1000, transfer=-900, disbursed=60))]),
+            page(2, ON_BEHALF_TITLE, unit, [
+                ("รวมทั้งสิ้น", cells(transfer=500, disbursed=200)),
+                ("งบรายจ่ายอื่น", cells(transfer=500, disbursed=200))]),
+            page(3, ALLOCATE_TITLE, unit, [
+                ("รวมงบที่โอนจัดสรรทั้งสิ้น", cells(transfer=400, disbursed=300)),
+                ("แผนงาน : บูรณาการขับเคลื่อนแก้ไขปัญหา", None),
+                ("จังหวัดชายแดนภาคใต้", None),
+                ("งบรายจ่ายอื่น", cells(transfer=400, disbursed=300))]))
+        plans = [e for e in result.entries if e.key.line and not e.key.expense_type]
+        self.assertEqual(
+            ["แผนงานบูรณาการขับเคลื่อนการแก้ไข ปัญหาจังหวัดชายแดนภาคใต้"],
+            [e.key.line for e in plans])
+        self.assertEqual((1000, 1000, 560), tuple(plans[0].amounts[f] for f in (
+            "allocated_pba", "net_budget", "disbursed")))
+        self.assertEqual([], [note for note in result.notes if "บูรณาการ" in note])
+
+    def test_money_moved_from_another_plan_is_not_of_the_integrated_plan(self):
+        unit = "สถาบันพัฒนาบุคลากรกระทรวงยุติธรรม"
+        for pba in (0, 100):  # the other plan never has an act budget
+            with self.subTest(pba=pba):
+                result, _ = self.lines(
+                    page(1, UNIT_TITLE, unit, [
+                        total(pba=pba, received=300, transfer=-200, disbursed=50),
+                        ("แผนงานพื้นฐาน", cells(received=200, transfer=-200)),
+                        ("งบดำเนินงาน", cells(received=200, transfer=-200)),
+                        ("แผนงาน : บูรณาการรัฐบาลดิจิทัล", cells(pba=pba, received=100, disbursed=50)),
+                        ("งบรายจ่ายอื่น", cells(pba=pba, received=100, disbursed=50))]),
+                    page(2, ALLOCATE_TITLE, unit, [
+                        ("รวมงบที่โอนจัดสรรทั้งสิ้น", cells(transfer=200, disbursed=20)),
+                        ("แผนงานพื้นฐาน", None),
+                        ("งบดำเนินงาน", cells(transfer=200, disbursed=20))]))
+                plans = [e for e in result.entries if e.key.line and not e.key.expense_type]
+                self.assertEqual([(100, 50)], [
+                    (e.amounts["net_budget"], e.amounts["disbursed"]) for e in plans])
 
 
 class YearTests(unittest.TestCase):

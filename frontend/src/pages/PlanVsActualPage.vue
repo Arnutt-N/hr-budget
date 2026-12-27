@@ -10,6 +10,7 @@ import Tag from 'primevue/tag'
 import StatCard from '@/components/StatCard.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
+import UsedBudgetBreakdown from '@/components/UsedBudgetBreakdown.vue'
 import { useSelectedFiscalYearReady, useFiscalYearOptions } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
 import { useSnapshotDates } from '@/queries/useBudgetSnapshots'
@@ -68,39 +69,20 @@ function formatPercent(value: number, status?: string, suppressed?: boolean): st
   return `${value}%`
 }
 
-const cards = computed(() => {
-  const s = report.value?.summary
-  if (!s) return []
-  const net = s.allocated_received + s.act_returned + s.transfer
-  return [
-    {
-      label: 'งบตาม พ.ร.บ.',
-      value: baht.format(s.plan_allocated_pba),
-      accent: 'sky' as const,
-      hero: true,
-      icon: Landmark,
-      sub: s.plan_pba_source === 'report' ? 'จากรายงานผลเบิกจ่าย (ยังไม่มียอดในแผน)' : undefined,
-    },
-    { label: 'งบสุทธิที่ได้รับ', value: baht.format(net), accent: 'emerald' as const, icon: Banknote },
-    {
-      label: 'เบิกจ่าย + PO',
-      value: baht.format(s.disbursed + s.po_commitment),
-      accent: 'amber' as const,
-      icon: Wallet,
-      sub: `เบิกจ่าย ${baht.format(s.disbursed)} · PO ${baht.format(s.po_commitment)}`,
-    },
-    {
-      label: 'อัตราเบิกจ่ายเทียบ พ.ร.บ.',
-      value: formatPercent(s.plan_execution_pct, s.plan_execution_pct_status),
-      accent: 'violet' as const,
-      icon: Percent,
-    },
-  ]
+const summary = computed(() => report.value?.summary)
+const netBudget = computed(() => {
+  const s = summary.value
+  return s ? s.allocated_received + s.act_returned + s.transfer : 0
 })
 
 const isSnapshot = computed(() => report.value?.data_source === 'snapshot')
 const asOfDate = computed(() => report.value?.as_of_date ?? null)
 const isOrgOnly = computed(() => report.value?.granularity === 'org_only')
+
+// The rows of an org_only year carry zeros where the report has no amounts.
+function formatActual(amount: number): string {
+  return isOrgOnly.value ? '-' : num.format(amount)
+}
 
 const exportUrl = computed(() =>
   planVsActualExportUrl({
@@ -347,7 +329,34 @@ const showFlat = computed(() => treeNodes.value.length === 0 && hasRows.value)
           class="h-36 animate-pulse rounded-xl border border-dark-border bg-dark-card"
         />
       </template>
-      <StatCard v-for="c in cards" v-else :key="c.label" v-bind="c" />
+      <template v-else-if="summary">
+        <StatCard
+          label="งบตาม พ.ร.บ."
+          :value="baht.format(summary.plan_allocated_pba)"
+          accent="sky"
+          hero
+          :icon="Landmark"
+          :sub="summary.plan_pba_source === 'report' ? 'จากรายงานผลเบิกจ่าย (ยังไม่มียอดในแผน)' : undefined"
+        />
+        <StatCard label="งบสุทธิ" :value="baht.format(netBudget)" accent="emerald" :icon="Banknote" />
+        <StatCard label="ใช้ไปแล้ว" :value="baht.format(summary.actual_total_used)" accent="amber" :icon="Wallet">
+          <template #details>
+            <UsedBudgetBreakdown
+              :disbursed="summary.disbursed"
+              :pending="summary.pending"
+              :po="summary.po_commitment"
+              :total-used="summary.actual_total_used"
+              :total-budget="netBudget"
+            />
+          </template>
+        </StatCard>
+        <StatCard
+          label="อัตราเบิกจ่ายเทียบ พ.ร.บ."
+          :value="formatPercent(summary.plan_execution_pct, summary.plan_execution_pct_status)"
+          accent="violet"
+          :icon="Percent"
+        />
+      </template>
     </div>
 
     <!-- Empty state -->
@@ -396,32 +405,32 @@ const showFlat = computed(() => treeNodes.value.length === 0 && hasRows.value)
           <Column header="งบตาม พ.ร.บ." class="text-right">
             <template #body="{ node }">{{ num.format(node.data.plan_allocated_pba) }}</template>
           </Column>
-          <Column header="งบที่ได้รับ" class="text-right">
-            <template #body="{ node }">{{ num.format(node.data.allocated_received) }}</template>
+          <Column header="ได้รับจัดสรร" class="text-right">
+            <template #body="{ node }">{{ formatActual(node.data.allocated_received) }}</template>
           </Column>
-          <Column header="โอน/เปลี่ยนแปลง" class="text-right">
-            <template #body="{ node }">{{ num.format(node.data.transfer) }}</template>
+          <Column header="โอนเปลี่ยนแปลง" class="text-right">
+            <template #body="{ node }">{{ formatActual(node.data.transfer) }}</template>
           </Column>
           <Column header="เบิกจ่าย" class="text-right">
-            <template #body="{ node }">{{ num.format(node.data.disbursed) }}</template>
+            <template #body="{ node }">{{ formatActual(node.data.disbursed) }}</template>
           </Column>
           <Column header="PO คงค้าง" class="text-right">
-            <template #body="{ node }">{{ num.format(node.data.po_commitment) }}</template>
+            <template #body="{ node }">{{ formatActual(node.data.po_commitment) }}</template>
           </Column>
-          <Column header="รวมใช้ไป" class="text-right">
-            <template #body="{ node }">{{ num.format(node.data.actual_total_used) }}</template>
+          <Column header="ใช้ไป" class="text-right">
+            <template #body="{ node }">{{ formatActual(node.data.actual_total_used) }}</template>
           </Column>
-          <Column header="ผลต่าง" class="text-right">
+          <Column header="ผลต่าง (ได้รับจัดสรร - พ.ร.บ.)" class="text-right">
             <template #body="{ node }">
-              <span :class="node.data.plan_vs_received_diff < 0 ? 'text-red-400' : 'text-emerald-400'">
-                {{ num.format(node.data.plan_vs_received_diff) }}
+              <span :class="isOrgOnly ? undefined : node.data.plan_vs_received_diff < 0 ? 'text-red-400' : 'text-emerald-400'">
+                {{ formatActual(node.data.plan_vs_received_diff) }}
               </span>
             </template>
           </Column>
           <Column header="% เทียบ พ.ร.บ." class="text-right">
             <template #body="{ node }">{{ formatPercent(node.data.plan_execution_pct, node.data.plan_execution_pct_status, node.data.rate_suppressed) }}</template>
           </Column>
-          <Column header="% เทียบงบที่ได้รับ" class="text-right">
+          <Column header="% เทียบงบสุทธิ" class="text-right">
             <template #body="{ node }">{{ formatPercent(node.data.net_execution_pct, node.data.net_execution_pct_status, node.data.rate_suppressed) }}</template>
           </Column>
         </TreeTable>
@@ -449,20 +458,20 @@ const showFlat = computed(() => treeNodes.value.length === 0 && hasRows.value)
           <Column header="งบตาม พ.ร.บ." class="text-right">
             <template #body="{ data }">{{ num.format(data.plan_allocated_pba) }}</template>
           </Column>
-          <Column header="งบที่ได้รับ" class="text-right">
-            <template #body="{ data }">{{ num.format(data.allocated_received) }}</template>
+          <Column header="ได้รับจัดสรร" class="text-right">
+            <template #body="{ data }">{{ formatActual(data.allocated_received) }}</template>
           </Column>
           <Column header="เบิกจ่าย" class="text-right">
-            <template #body="{ data }">{{ num.format(data.disbursed) }}</template>
+            <template #body="{ data }">{{ formatActual(data.disbursed) }}</template>
           </Column>
           <Column header="PO คงค้าง" class="text-right">
-            <template #body="{ data }">{{ num.format(data.po_commitment) }}</template>
+            <template #body="{ data }">{{ formatActual(data.po_commitment) }}</template>
           </Column>
-          <Column header="รวมใช้ไป" class="text-right">
-            <template #body="{ data }">{{ num.format(data.actual_total_used) }}</template>
+          <Column header="ใช้ไป" class="text-right">
+            <template #body="{ data }">{{ formatActual(data.actual_total_used) }}</template>
           </Column>
-          <Column header="ผลต่าง" class="text-right">
-            <template #body="{ data }">{{ num.format(data.plan_vs_received_diff) }}</template>
+          <Column header="ผลต่าง (ได้รับจัดสรร - พ.ร.บ.)" class="text-right">
+            <template #body="{ data }">{{ formatActual(data.plan_vs_received_diff) }}</template>
           </Column>
           <Column header="% เทียบ พ.ร.บ." class="text-right">
             <template #body="{ data }">{{ formatPercent(data.plan_execution_pct, data.plan_execution_pct_status, data.rate_suppressed) }}</template>

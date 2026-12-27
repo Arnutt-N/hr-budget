@@ -229,6 +229,7 @@ final class ExportTotalsMatchReportTest extends TestCase
             $report['fiscal_year'],
             $report['data_source'],
             $report['as_of_date'],
+            $report['granularity'],
         )->getActiveSheet();
         $this->assertSame('Plan vs Actual', $sheet->getTitle());
 

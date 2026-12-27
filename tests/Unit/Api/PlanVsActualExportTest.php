@@ -65,13 +65,15 @@ final class PlanVsActualExportTest extends TestCase
         $this->assertEqualsWithDelta(0.31, $sheet->getCell('S3')->getValue(), 1e-9);
     }
 
-    public function test_export_headers_are_thai(): void
+    public function test_column_names_match_the_execution_report(): void
     {
-        $sheet = $this->buildSheet([]);
-
-        $this->assertSame('หน่วยงาน', $sheet->getCell('A2')->getValue());
-        $this->assertSame('งบตาม พ.ร.บ.', $sheet->getCell('H2')->getValue());
-        $this->assertSame('ณ วันที่', $sheet->getCell('T2')->getValue());
+        $this->assertSame(
+            ['หน่วยงาน', 'แผนงาน', 'รหัสกิจกรรม', 'ผลผลิต/โครงการ', 'รหัส พ.ร.บ.', 'กิจกรรม', 'งบรายจ่าย',
+                'งบตาม พ.ร.บ.', 'คำนวณจากอัตรากำลัง', 'พิมพ์มือ', 'ได้รับจัดสรร', 'โอนเปลี่ยนแปลง', 'เบิกจ่าย',
+                'PO คงค้าง', 'ขออนุมัติ', 'ใช้ไป', 'ผลต่าง (ได้รับจัดสรร - พ.ร.บ.)', '% เทียบ พ.ร.บ.',
+                '% เทียบงบสุทธิ', 'ณ วันที่'],
+            $this->buildSheet([])->rangeToArray('A2:T2')[0]
+        );
     }
 
     public function test_snapshot_export_names_the_source_and_as_of_date(): void
@@ -105,6 +107,23 @@ final class PlanVsActualExportTest extends TestCase
         $this->assertSame('แหล่งข้อมูล: ยังไม่มีผลเบิกจ่ายสะสม', $sheet->getCell('A1')->getValue());
     }
 
+    public function test_year_without_activity_data_leaves_the_actual_cells_blank(): void
+    {
+        $sheet = $this->buildSheet([$this->row(['plan_allocated_pba' => 1200.0])], granularity: 'org_only');
+
+        $this->assertSame(1200.0, $sheet->getCell('H3')->getValue());
+        $this->assertSame([array_fill(0, 9, null)], $sheet->rangeToArray('K3:S3'));
+        $this->assertSame('ไม่มีข้อมูลระดับกิจกรรม คอลัมน์ผลเบิกจ่ายจึงเว้นว่าง', $sheet->getCell('K1')->getValue());
+    }
+
+    public function test_year_with_activity_data_keeps_zero_amounts_and_has_no_note(): void
+    {
+        $sheet = $this->buildSheet([$this->row([])]);
+
+        $this->assertSame(0.0, $sheet->getCell('M3')->getValue());
+        $this->assertNull($sheet->getCell('K1')->getValue());
+    }
+
     /** @param array<string,mixed> $overrides @return array<string,mixed> */
     private function row(array $overrides): array
     {
@@ -133,10 +152,14 @@ final class PlanVsActualExportTest extends TestCase
     }
 
     /** @param array<int,array<string,mixed>> $rows */
-    private function buildSheet(array $rows, string $dataSource = 'snapshot', ?string $asOfDate = null): \PhpOffice\PhpSpreadsheet\Worksheet\Worksheet
-    {
+    private function buildSheet(
+        array $rows,
+        string $dataSource = 'snapshot',
+        ?string $asOfDate = null,
+        string $granularity = 'activity',
+    ): \PhpOffice\PhpSpreadsheet\Worksheet\Worksheet {
         $method = new \ReflectionMethod(PlanVsActualController::class, 'buildSpreadsheet');
-        $spreadsheet = $method->invoke(new PlanVsActualController(), $rows, 2570, $dataSource, $asOfDate);
+        $spreadsheet = $method->invoke(new PlanVsActualController(), $rows, 2570, $dataSource, $asOfDate, $granularity);
 
         return $spreadsheet->getActiveSheet();
     }

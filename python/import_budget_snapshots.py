@@ -7,7 +7,7 @@ Outputs:
                              (needs migrations 103, 129, 131 and 132), closed by a check query.
   * --output-json PATH       {"rows": [...]} for POST /api/v1/budget-snapshots/import,
                              with organization ids supplied by --org-ids.
-  * --check                  assertion gate: OPS-HR at 2025-09-30 must match the
+  * --check                  assertion gate: the personnel budget at 2025-09-30 must match the
                              published งบตาม พ.ร.บ. / โอน / เบิกจ่ายสะสม figures.
 
 One PDF is one snapshot date. budget_report_tables reads the tables; this file maps
@@ -47,13 +47,15 @@ from budget_report_tables import norm, squeeze
 from province_offices import code_for
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DOCS_DIR = os.path.join(ROOT, "secrets", "docs", "ผลเบิกจ่าย")
+# The full reports. The older folder ผลเบิกจ่าย has the personnel budget only: SQL made from
+# it would delete the provincial rows of that budget.
+DOCS_DIR = os.path.join(ROOT, "secrets", "docs", "ผลเบิกจ่าย-all")
 YEARS = ("2568", "2569")
 OUT_SQL = os.path.join(ROOT, "python", "import_budget_snapshots.sql")
 
 # PR-03 (R03): content hash binds a batch to file+parser+year+org. Bump on any
 # parser change that can alter row values; same hash == same file re-import.
-PARSER_VERSION = "5"
+PARSER_VERSION = "6"
 BATCH_META_SCHEMA = "pr03-batch-v2"
 # 24 monthly close-of-period points: 2 fiscal years x 12 months.
 EXPECTED_PERIOD_COUNT = 24
@@ -103,11 +105,9 @@ HOLDER_BY_NAME = {
     squeeze("ค่าใช้จ่ายในการบริหารจัดการอาคารบูรณาการกระทรวงยุติธรรม"): "OPS-FIN-CENTRAL",
 }
 CENTRAL_EXPENSE = "ค่าใช้จ่ายส่วนกลาง"
-# From this year the personnel budget has its own unit; the 2568 files are
-# personnel-only and stay under OPS-HR.
+# The personnel budget is reported under the title of the HR division; it has its own unit.
 HR_CODE = "OPS-HR"
 PERSONNEL_CODE = "OPS-HR-PERSONNEL"
-PERSONNEL_FROM_FY = 2569
 PERSONNEL_PLAN = "พัฒนาบุคลากรภาครัฐ"
 # Reports on money carried over from the year before share the folder.
 CARRY_OVER_MARK = "เงินกัน"
@@ -118,8 +118,8 @@ AMOUNT_FIELDS = (
 )
 STORED_FIELDS = AMOUNT_FIELDS[:-1]
 
-# --check gate (PRP-1 §6.3): the published 30 ก.ย. 68 figures for OPS-HR.
-CHECK_CODE = HR_CODE
+# --check gate (PRP-1 §6.3): the published 30 ก.ย. 68 figures of the personnel budget.
+CHECK_CODE = PERSONNEL_CODE
 CHECK_DATE = "2025-09-30"
 CHECK_EXPECTED = {
     "allocated_pba": 246684200.00,
@@ -219,7 +219,7 @@ def parse_date(filename):
     return f"{ce_year:04d}-{mon:02d}-{day:02d}", fy
 
 
-def _unit_code(table: report.Table, previous_unit: str, fiscal_year: int) -> str | None:
+def _unit_code(table: report.Table, previous_unit: str) -> str | None:
     names = HOLDER_BY_NAME if table.channel else UNIT_BY_NAME
     unit = squeeze(table.unit)
     if unit == CENTRAL_EXPENSE:
@@ -227,7 +227,7 @@ def _unit_code(table: report.Table, previous_unit: str, fiscal_year: int) -> str
         unit = f"{squeeze(previous_unit)}({CENTRAL_EXPENSE})"
     code = names.get(unit)
     is_personnel = any(PERSONNEL_PLAN in squeeze(line.name) for line in table.lines)
-    if code == HR_CODE and fiscal_year >= PERSONNEL_FROM_FY and is_personnel:
+    if code == HR_CODE and is_personnel:
         return PERSONNEL_CODE
     return code
 
@@ -318,16 +318,31 @@ def line_entries(
 
 
 def _plans_of_owners(
-    own: list[tuple[str, ReportLine]], moved: list[tuple[str, ReportLine]]
+    own: list[tuple[str, ReportLine]], moved: list[tuple[str, ReportLine]],
+    entries: list[Entry],
 ) -> tuple[list[tuple[str, ReportLine]], list[str]]:
     """Integrated plans with the money their owner moved to other units.
 
     The transfer tables keep plan names of earlier years: a plan that its owner's own
-    table does not call integrated is not one, whatever the transfer table says.
+    table does not call integrated is not one, whatever the transfer table says. They
+    also write a name in another way, or none at all. That is no matter for a plan with
+    all the money of its owner's own table: whatever the owner moved is of that plan.
     """
+    totals: dict[str, dict[str, float]] = {}
+    for entry in entries:
+        if entry.key.scope == "org_total":
+            totals[entry.key.code] = _add(totals.get(entry.key.code), entry.amounts)
+    whole = {
+        code: line.name for code, line in own
+        if report.is_zero(report.plus(line.amounts, totals[code], -1))}
     known = {(code, squeeze(line.name)) for code, line in own}
     kept, ignored = list(own), set()
+    kept.extend(
+        (entry.key.holder, ReportLine(None, whole[entry.key.holder], entry.amounts))
+        for entry in entries if entry.key.holder in whole)
     for code, line in moved:
+        if code in whole:
+            continue  # counted from the amounts of the recipients
         if (code, squeeze(line.name)) in known:
             kept.append((code, line))
         else:
@@ -355,7 +370,7 @@ def entries_from_pages(
 
     for previous, table in zip([None, *tables], tables):
         where = f"หน้า {table.pages[0]} ({table.unit[:50]})"
-        code = _unit_code(table, previous.unit if previous else "", fiscal_year)
+        code = _unit_code(table, previous.unit if previous else "")
         if not code:
             unmatched.append(table.unit)
             continue
@@ -391,7 +406,7 @@ def entries_from_pages(
             Key(code, fiscal_year, snapshot_date), {f: total[f] for f in AMOUNT_FIELDS},
             "; ".join(item.reason for item in corrected)))
 
-    plans, ignored = _plans_of_owners(own_plans, moved_plans)
+    plans, ignored = _plans_of_owners(own_plans, moved_plans, entries)
     notes.extend(ignored)
     entries.extend(line_entries([*items, *plans], fiscal_year, snapshot_date))
     stock = [entry for entry in entries if not entry.key.repeats_money]
@@ -729,7 +744,7 @@ def run_check(agg):
     print(f"\nCHECK {CHECK_CODE} {CHECK_DATE}")
     key = Key(CHECK_CODE, 2568, CHECK_DATE)
     if key not in agg:
-        print("  FAIL: no OPS-HR snapshot at 2025-09-30 was extracted")
+        print(f"  FAIL: no {CHECK_CODE} snapshot at {CHECK_DATE} was extracted")
         return False
 
     values = agg[key].amounts
@@ -750,7 +765,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Import cumulative budget snapshots from PDFs")
     parser.add_argument("--output-json", metavar="PATH", help="write importer JSON rows")
     parser.add_argument("--org-ids", metavar="FILE", help="JSON object mapping organization code -> id")
-    parser.add_argument("--check", action="store_true", help="verify the 30 ก.ย. 68 OPS-HR figures")
+    parser.add_argument("--check", action="store_true", help="verify the 30 ก.ย. 68 personnel figures")
     parser.add_argument(
         "--allow-unmatched",
         action="store_true",

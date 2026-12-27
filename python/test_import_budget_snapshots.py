@@ -8,6 +8,8 @@ Behavior under test (principle-test-behavior-not-implementation): the batch
 hash and the org+period dedupe are observable through write_json's output
 file and the public helpers — no internal call order is asserted.
 """
+import contextlib
+import io
 import json
 import os
 import sys
@@ -118,6 +120,18 @@ class DedupeTests(unittest.TestCase):
         kept, conflicts = ibs.dedupe_by_org_period(rows)
         self.assertEqual(len(kept), 12)
         self.assertEqual(conflicts, [])
+
+
+class CheckGateTests(unittest.TestCase):
+    def check(self, code: str) -> bool:
+        key = ibs.Key(code, 2568, ibs.CHECK_DATE)
+        entry = ibs.Entry(key, {**_amounts(), **ibs.CHECK_EXPECTED})
+        with contextlib.redirect_stdout(io.StringIO()):
+            return ibs.run_check({key: entry})
+
+    def test_published_figures_are_those_of_the_personnel_budget(self):
+        self.assertTrue(self.check("OPS-HR-PERSONNEL"))
+        self.assertFalse(self.check("OPS-HR"))
 
 
 class WriteJsonBatchTests(unittest.TestCase):

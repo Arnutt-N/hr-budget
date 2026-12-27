@@ -120,6 +120,7 @@ final class PlanVsActualController
                 $dto->fiscalYear,
                 (string) $report['data_source'],
                 $report['as_of_date'],
+                (string) $report['granularity'],
                 $exit,
             );
         } catch (\Throwable $e) {
@@ -134,9 +135,15 @@ final class PlanVsActualController
      *
      * @param array<int,array<string,mixed>> $rows
      */
-    private function streamXlsx(array $rows, int $fiscalYear, string $dataSource, ?string $asOfDate, bool $exit = true): void
-    {
-        $spreadsheet = $this->buildSpreadsheet($rows, $fiscalYear, $dataSource, $asOfDate);
+    private function streamXlsx(
+        array $rows,
+        int $fiscalYear,
+        string $dataSource,
+        ?string $asOfDate,
+        string $granularity,
+        bool $exit = true,
+    ): void {
+        $spreadsheet = $this->buildSpreadsheet($rows, $fiscalYear, $dataSource, $asOfDate, $granularity);
         $filename = sprintf('plan_vs_actual_%d.xlsx', $fiscalYear);
         if (!headers_sent()) {
             header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -151,8 +158,13 @@ final class PlanVsActualController
     }
 
     /** @param array<int,array<string,mixed>> $rows */
-    private function buildSpreadsheet(array $rows, int $fiscalYear, string $dataSource, ?string $asOfDate): Spreadsheet
-    {
+    private function buildSpreadsheet(
+        array $rows,
+        int $fiscalYear,
+        string $dataSource,
+        ?string $asOfDate,
+        string $granularity,
+    ): Spreadsheet {
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('Plan vs Actual');
@@ -165,6 +177,15 @@ final class PlanVsActualController
         $sheet->setCellValueExplicit('A1', ExportProvenance::line($dataSource, $asOfDate), DataType::TYPE_STRING);
         $sheet->getStyle('A1')->getFont()->setBold(true);
 
+        // The rows of an org_only year carry zeros where the report has no
+        // amounts, so the actual columns stay blank under a note.
+        $hasActuals = $granularity !== 'org_only';
+        if (!$hasActuals) {
+            $sheet->setCellValue('K1', 'ไม่มีข้อมูลระดับกิจกรรม คอลัมน์ผลเบิกจ่ายจึงเว้นว่าง');
+            // Merged so that the note does not widen column K.
+            $sheet->mergeCells('K1:S1');
+        }
+
         $headers = [
             'A' => 'หน่วยงาน',
             'B' => 'แผนงาน',
@@ -176,15 +197,15 @@ final class PlanVsActualController
             'H' => 'งบตาม พ.ร.บ.',
             'I' => 'คำนวณจากอัตรากำลัง',
             'J' => 'พิมพ์มือ',
-            'K' => 'งบที่ได้รับจัดสรร',
-            'L' => 'โอน/เปลี่ยนแปลง',
+            'K' => 'ได้รับจัดสรร',
+            'L' => 'โอนเปลี่ยนแปลง',
             'M' => 'เบิกจ่าย',
             'N' => 'PO คงค้าง',
-            'O' => 'รอเบิก',
-            'P' => 'รวมใช้ไป',
-            'Q' => 'ผลต่าง (ได้รับ - แผน)',
+            'O' => 'ขออนุมัติ',
+            'P' => 'ใช้ไป',
+            'Q' => 'ผลต่าง (ได้รับจัดสรร - พ.ร.บ.)',
             'R' => '% เทียบ พ.ร.บ.',
-            'S' => '% เทียบงบที่ได้รับ',
+            'S' => '% เทียบงบสุทธิ',
             'T' => 'ณ วันที่',
         ];
         foreach ($headers as $col => $text) {
@@ -214,15 +235,17 @@ final class PlanVsActualController
             $sheet->setCellValue('H' . $rowNum, $r['plan_allocated_pba']);
             $sheet->setCellValue('I' . $rowNum, $r['plan_computed_pba']);
             $sheet->setCellValue('J' . $rowNum, $r['plan_manual_pba']);
-            $sheet->setCellValue('K' . $rowNum, $r['allocated_received']);
-            $sheet->setCellValue('L' . $rowNum, $r['transfer']);
-            $sheet->setCellValue('M' . $rowNum, $r['disbursed']);
-            $sheet->setCellValue('N' . $rowNum, $r['po_commitment']);
-            $sheet->setCellValue('O' . $rowNum, $r['pending']);
-            $sheet->setCellValue('P' . $rowNum, $r['actual_total_used']);
-            $sheet->setCellValue('Q' . $rowNum, $r['plan_vs_received_diff']);
-            $sheet->setCellValue('R' . $rowNum, ((float) $r['plan_execution_pct']) / 100);
-            $sheet->setCellValue('S' . $rowNum, ((float) $r['net_execution_pct']) / 100);
+            if ($hasActuals) {
+                $sheet->setCellValue('K' . $rowNum, $r['allocated_received']);
+                $sheet->setCellValue('L' . $rowNum, $r['transfer']);
+                $sheet->setCellValue('M' . $rowNum, $r['disbursed']);
+                $sheet->setCellValue('N' . $rowNum, $r['po_commitment']);
+                $sheet->setCellValue('O' . $rowNum, $r['pending']);
+                $sheet->setCellValue('P' . $rowNum, $r['actual_total_used']);
+                $sheet->setCellValue('Q' . $rowNum, $r['plan_vs_received_diff']);
+                $sheet->setCellValue('R' . $rowNum, ((float) $r['plan_execution_pct']) / 100);
+                $sheet->setCellValue('S' . $rowNum, ((float) $r['net_execution_pct']) / 100);
+            }
             $sheet->setCellValueExplicit('T' . $rowNum, (string) ($r['as_of_date'] ?? ''), DataType::TYPE_STRING);
 
             $rowNum++;
