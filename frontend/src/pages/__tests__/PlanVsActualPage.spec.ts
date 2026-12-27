@@ -23,9 +23,9 @@ const summaryData = ref({
     transfer: -100,
     disbursed: 500,
     po_commitment: 100,
-    pending: 0,
-    remaining: 300,
-    actual_total_used: 600,
+    pending: 50,
+    remaining: 150,
+    actual_total_used: 650,
     plan_vs_received_diff: -100,
     plan_execution_pct: 50,
     net_execution_pct: 75,
@@ -75,7 +75,11 @@ import PlanVsActualPage from '../PlanVsActualPage.vue'
 const SelectStub = { name: 'Select', props: ['options'], template: '<div />' }
 
 const TableStub = { template: '<div><slot /></div>' }
-const ColumnStub = { props: ['header'], template: '<div :data-column="header" />' }
+const ColumnStub = {
+  props: ['header'],
+  setup: () => ({ row: summaryData.value.summary }),
+  template: `<div :data-column="header"><slot name="body" :node="{ data: row }" :data="row" /></div>`,
+}
 
 function mountPage(stubs: Record<string, unknown> = {}) {
   return mount(PlanVsActualPage, {
@@ -83,7 +87,8 @@ function mountPage(stubs: Record<string, unknown> = {}) {
       stubs: {
         StatCard: {
           props: ['label', 'value', 'sub'],
-          template: '<div>{{ label }}:{{ value }}<span v-if="sub">{{ sub }}</span></div>',
+          template:
+            '<div>{{ label }}:{{ value }}<span v-if="sub">{{ sub }}</span><slot name="details" /></div>',
         },
         TreeTable: true,
         DataTable: true,
@@ -109,9 +114,9 @@ describe('PlanVsActualPage', () => {
     const text = wrapper.text()
     expect(text).toContain('งบตาม พ.ร.บ.')
     expect(text).toContain('งบสุทธิ:')
-    expect(text).toContain('เบิกจ่าย + PO')
-    // Σ disbursed 500 + PO 100
-    expect(text).toContain('600.00')
+    // Σ disbursed 500 + PO 100 + pending 50, as on the dashboard
+    expect(text).toContain('ใช้ไปแล้ว:฿650.00')
+    expect(text).toContain('ขออนุมัติวงเงิน50.00')
     // Σ allocated_received 900 + transfer -100
     expect(text).toContain('800.00')
     // Σ disbursed 500 / Σ plan_allocated_pba 1000
@@ -165,7 +170,7 @@ describe('PlanVsActualPage', () => {
       plans: [{ plan_id: 1, projects: [] }],
       columns: [
         'แผนงาน/โครงการ/กิจกรรม', 'รหัส', 'งบตาม พ.ร.บ.', 'ได้รับจัดสรร', 'โอนเปลี่ยนแปลง', 'เบิกจ่าย',
-        'PO คงค้าง', 'ใช้ไป', 'ผลต่าง', '% เทียบ พ.ร.บ.', '% เทียบงบสุทธิ',
+        'PO คงค้าง', 'ใช้ไป', 'ผลต่าง (ได้รับจัดสรร - พ.ร.บ.)', '% เทียบ พ.ร.บ.', '% เทียบงบสุทธิ',
       ],
     },
     {
@@ -173,7 +178,7 @@ describe('PlanVsActualPage', () => {
       plans: [],
       columns: [
         'หน่วยงาน', 'แผนงาน/ผลผลิต/กิจกรรม', 'รหัส', 'งบตาม พ.ร.บ.', 'ได้รับจัดสรร', 'เบิกจ่าย',
-        'PO คงค้าง', 'ใช้ไป', 'ผลต่าง', '% เทียบ พ.ร.บ.',
+        'PO คงค้าง', 'ใช้ไป', 'ผลต่าง (ได้รับจัดสรร - พ.ร.บ.)', '% เทียบ พ.ร.บ.',
       ],
     },
   ])('names the $table table columns like the execution report', ({ plans, columns }) => {
@@ -184,6 +189,43 @@ describe('PlanVsActualPage', () => {
       const wrapper = mountPage({ TreeTable: TableStub, DataTable: TableStub, Column: ColumnStub })
 
       expect(wrapper.findAll('[data-column]').map((c) => c.attributes('data-column'))).toEqual(columns)
+    } finally {
+      summaryData.value = original
+      hierarchyData.value = null
+    }
+  })
+
+  test.each([
+    { table: 'tree', plans: [{ plan_id: 1, projects: [] }], granularity: 'org_only', hasActuals: false },
+    { table: 'flat', plans: [], granularity: 'org_only', hasActuals: false },
+    { table: 'tree', plans: [{ plan_id: 1, projects: [] }], granularity: 'activity', hasActuals: true },
+    { table: 'flat', plans: [], granularity: 'activity', hasActuals: true },
+  ])('$table table of a year with $granularity data shows actual amounts: $hasActuals', ({ plans, granularity, hasActuals }) => {
+    const original = summaryData.value
+    summaryData.value = {
+      ...original,
+      granularity,
+      summary: { ...original.summary, plan_allocated_pba: 1000 },
+      rows: [{ organization_id: 1 }],
+    }
+    hierarchyData.value = { plans }
+    try {
+      const wrapper = mountPage({ TreeTable: TableStub, DataTable: TableStub, Column: ColumnStub })
+      const cell = (header: string) => wrapper.find(`[data-column="${header}"]`).text()
+
+      expect(cell('งบตาม พ.ร.บ.')).toBe('1,000.00')
+      expect({
+        received: cell('ได้รับจัดสรร'),
+        disbursed: cell('เบิกจ่าย'),
+        po: cell('PO คงค้าง'),
+        used: cell('ใช้ไป'),
+        diff: cell('ผลต่าง (ได้รับจัดสรร - พ.ร.บ.)'),
+      }).toEqual(
+        hasActuals
+          ? { received: '900.00', disbursed: '500.00', po: '100.00', used: '650.00', diff: '-100.00' }
+          : { received: '-', disbursed: '-', po: '-', used: '-', diff: '-' },
+      )
+      if (plans.length > 0) expect(cell('โอนเปลี่ยนแปลง')).toBe(hasActuals ? '-100.00' : '-')
     } finally {
       summaryData.value = original
       hierarchyData.value = null
