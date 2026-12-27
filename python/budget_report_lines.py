@@ -149,6 +149,8 @@ def integrated_plans(table: Table) -> list[ReportLine]:
             continue
         name = body[start].name
         for line in body[start + 1:end]:
+            if NUMBERS_ONLY_RE.match(line.name):
+                continue  # the amounts of the plan, printed between two lines of its name
             if line.amounts or BELOW_PLAN_RE.match(squeeze(line.name)):
                 break
             name = f"{name} {line.name}"
