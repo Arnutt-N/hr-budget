@@ -22,3 +22,15 @@ export const numberFormats = {
 }
 
 export const { baht, bahtPlain, compact } = numberFormats
+
+/** Share of a whole in percent; null when there is no whole. */
+export function percentOf(part: number, whole: number): number | null {
+  return whole > 0 ? (part / whole) * 100 : null
+}
+
+/** Share of a whole with two decimals, the way the monthly reports print it. */
+export function formatShare(part: number, whole: number): string {
+  const percent = percentOf(part, whole)
+  if (percent === null) return 'คำนวณไม่ได้'
+  return part > 0 && percent < 0.01 ? '< 0.01%' : `${percent.toFixed(2)}%`
+}

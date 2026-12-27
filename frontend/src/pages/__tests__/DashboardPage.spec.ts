@@ -91,7 +91,7 @@ function mountPage() {
       stubs: {
         PageHeader: { template: '<div><slot /></div>' },
         StatCard: {
-          props: ['label', 'value', 'sub', 'tooltips'],
+          props: ['label', 'value', 'sub'],
           template: `<div class="card" :data-label="label">{{ label }}:{{ value }}<span v-if="sub">{{ sub }}</span>
             <div class="details"><slot name="details" /></div></div>`,
         },
@@ -135,19 +135,19 @@ describe('DashboardPage', () => {
     expect(wrapper.text()).toContain('รายงานสะสม')
   })
 
-  it('shows the budget under the act on its own and explains the net budget on the net card', () => {
+  it('shows the same cards as the budget execution page', () => {
     const wrapper = mountPage()
-    const [act, net] = wrapper.findAll('.card')
+    const [act, , net, used] = wrapper.findAll('.card')
 
     expect(wrapper.findAll('.card').map((card) => card.attributes('data-label'))).toEqual([
-      'งบประมาณทั้งหมด', 'งบสุทธิ', 'เบิกจ่ายแล้ว', 'คงเหลือ', 'อัตราการใช้จ่าย',
+      'งบตาม พ.ร.บ.', 'งบที่ได้รับจัดสรร', 'งบสุทธิ', 'ใช้ไปแล้ว', 'คงเหลือ',
     ])
     expect(act.text()).toContain('200,000,000.00')
-    expect(act.text()).toContain('ตาม พ.ร.บ.')
     expect(act.find('.details').text()).toBe('')
     expect(net.text()).toContain('194,749,999.50')
     expect(net.find('.details').text()).toContain('-5,250,000.50')
     expect(net.find('.details').text()).toContain('1,000,000.00')
+    expect(used.find('.details').text()).toContain('101.67%')
   })
 
   it('shows the expense types of the selected year and unit in their own section', () => {

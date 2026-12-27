@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Landmark, Banknote, Wallet, Percent, Inbox, Download, Scale, Upload } from '@lucide/vue'
+import { Inbox, Download, Upload } from '@lucide/vue'
 import Button from 'primevue/button'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
-import StatCard from '@/components/StatCard.vue'
-import NetBudgetBreakdown from '@/components/NetBudgetBreakdown.vue'
+import BudgetStatCards from '@/components/BudgetStatCards.vue'
 import HorizontalBarChart from '@/components/HorizontalBarChart.vue'
 import BudgetSnapshotImportDialog from '@/components/BudgetSnapshotImportDialog.vue'
 import { useExecutionReport, useExecutionYears, useUpdateDefaultBudgetView } from '@/queries/useBudgetExecution'
@@ -66,7 +65,7 @@ const asOfDisabled = computed(
   () => snapshotDatesQuery.isLoading.value || (snapshotDatesQuery.data.value ?? []).length === 0,
 )
 
-const { baht, bahtPlain: num } = numberFormats
+const { bahtPlain: num } = numberFormats
 
 const stats = computed(() => reportQuery.data.value?.stats)
 const projects = computed<ExecutionProject[]>(() => reportQuery.data.value?.projects ?? [])
@@ -85,45 +84,10 @@ function usedPercentClass(value: number): string {
   return 'bg-slate-500/15 text-slate-300'
 }
 
-const cards = computed(() => {
-  const s = stats.value
-  if (!s) return []
-  return [
-    // Rows typed in by month have no figure under the act.
-    ...(isSnapshot.value
-      ? [{ label: 'งบตาม พ.ร.บ.', value: baht.format(s.allocated_pba), accent: 'sky' as const, hero: true, icon: Landmark }]
-      : []),
-    {
-      label: 'งบสุทธิ',
-      value: baht.format(s.total_budget),
-      accent: 'cyan' as const,
-      icon: Scale,
-      netBudget: {
-        allocatedPba: isSnapshot.value ? s.allocated_pba : null,
-        allocatedReceived: s.allocated,
-        actReturned: s.act_returned,
-        transfer: s.transfer,
-        totalBudget: s.total_budget,
-      },
-    },
-    {
-      label: 'ใช้ไปแล้ว',
-      value: baht.format(s.total_used),
-      accent: 'emerald' as const,
-      icon: Banknote,
-      sub: `เบิกจริง ${baht.format(s.disbursed)} · PO ${baht.format(s.po)}`,
-    },
-    {
-      label: 'คงเหลือ',
-      value: baht.format(s.remaining),
-      accent: s.remaining_negative || s.remaining < 0 ? ('rose' as const) : ('amber' as const),
-      icon: Wallet,
-      danger: s.remaining_negative || s.remaining < 0,
-      sub: s.remaining_negative || s.remaining < 0 ? 'คงเหลือติดลบ (เกินวงเงินที่ได้รับ)' : undefined,
-    },
-    { label: 'อัตราการใช้จ่าย', value: formatPercent(s.used_percent, s.used_percent_status), accent: 'violet' as const, icon: Percent },
-  ]
-})
+// Rows typed in by month have no figure under the act.
+const money = computed(
+  () => stats.value && { ...stats.value, allocated_pba: isSnapshot.value ? stats.value.allocated_pba : null },
+)
 
 const categoryChart = computed(() => reportQuery.data.value?.category_chart ?? { labels: [], values: [] })
 const orgChart = computed(() => reportQuery.data.value?.org_chart ?? { labels: [], values: [] })
@@ -335,18 +299,7 @@ watch(selectedYear, () => {
     <QueryErrorState v-if="reportQuery.isError.value" :error="reportQuery.error.value" :retry="() => reportQuery.refetch()" />
 
     <!-- KPI cards -->
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2" :class="cards.length === 4 ? 'xl:grid-cols-4' : 'xl:grid-cols-5'">
-      <template v-if="reportQuery.isLoading.value">
-        <div
-          v-for="n in 5"
-          :key="n"
-          class="h-36 animate-pulse rounded-xl border border-dark-border bg-dark-card"
-        />
-      </template>
-      <StatCard v-for="{ netBudget, ...card } in cards" v-else :key="card.label" v-bind="card">
-        <template v-if="netBudget" #details><NetBudgetBreakdown v-bind="netBudget" /></template>
-      </StatCard>
-    </div>
+    <BudgetStatCards :money="money" :loading="reportQuery.isLoading.value" />
 
     <!-- Empty state -->
     <div
@@ -418,6 +371,9 @@ watch(selectedYear, () => {
           <Column header="งบตาม พ.ร.บ." class="text-right">
             <template #body="{ data }">{{ formatPba(data.allocated_pba) }}</template>
           </Column>
+          <Column header="ได้รับจัดสรร" class="text-right">
+            <template #body="{ data }">{{ num.format(data.allocated) }}</template>
+          </Column>
           <Column v-if="isSnapshot" header="พ.ร.บ. โอนกลับ" class="text-right">
             <template #body="{ data }">{{ num.format(data.act_returned) }}</template>
           </Column>
@@ -427,7 +383,7 @@ watch(selectedYear, () => {
           <Column header="งบสุทธิ" class="text-right">
             <template #body="{ data }">{{ num.format(data.net_budget) }}</template>
           </Column>
-          <Column header="ขออนุมัติวงเงิน" class="text-right">
+          <Column header="ขออนุมัติ" class="text-right">
             <template #body="{ data }">{{ num.format(data.pending) }}</template>
           </Column>
           <Column header="ใช้ไป" class="text-right">
@@ -458,6 +414,9 @@ watch(selectedYear, () => {
                 <Column field="org_name" header="หน่วยงาน" />
                 <Column header="งบตาม พ.ร.บ." class="text-right">
                   <template #body="{ data: a }">{{ formatPba(a.allocated_pba) }}</template>
+                </Column>
+                <Column header="ได้รับจัดสรร" class="text-right">
+                  <template #body="{ data: a }">{{ num.format(a.allocated) }}</template>
                 </Column>
                 <Column v-if="isSnapshot" header="พ.ร.บ. โอนกลับ" class="text-right">
                   <template #body="{ data: a }">{{ num.format(a.act_returned) }}</template>

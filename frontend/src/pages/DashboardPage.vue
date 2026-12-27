@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Landmark, Banknote, Wallet, Percent, Inbox, Scale } from '@lucide/vue'
+import { Inbox } from '@lucide/vue'
 import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
-import StatCard from '@/components/StatCard.vue'
-import NetBudgetBreakdown from '@/components/NetBudgetBreakdown.vue'
 import BudgetExpenseTypeSection from '@/components/BudgetExpenseTypeSection.vue'
+import BudgetStatCards from '@/components/BudgetStatCards.vue'
 import DisbursementKpiSection from '@/components/DisbursementKpiSection.vue'
 import MonthlyExpenditureChart from '@/components/MonthlyExpenditureChart.vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -57,53 +56,6 @@ const { baht } = numberFormats
 
 const source = computed(() => summaryQuery.data.value?.data_source)
 const asOfDate = computed(() => summaryQuery.data.value?.as_of_date ?? null)
-
-const cards = computed(() => {
-  const s = summaryQuery.data.value
-  if (!s) return []
-  return [
-    {
-      label: 'งบประมาณทั้งหมด',
-      value: baht.format(s.allocated_pba ?? s.allocated),
-      accent: 'sky' as const,
-      hero: true,
-      icon: Landmark,
-      sub: s.allocated_pba === null ? undefined : 'ตาม พ.ร.บ. งบประมาณรายจ่าย',
-      tooltips: false,
-    },
-    {
-      label: 'งบสุทธิ',
-      value: baht.format(s.total_budget),
-      accent: 'cyan' as const,
-      icon: Scale,
-      netBudget: {
-        allocatedPba: s.allocated_pba,
-        allocatedReceived: s.allocated_received,
-        actReturned: s.act_returned,
-        transfer: s.transfer,
-        totalBudget: s.total_budget,
-        movedAllocate: s.moved_allocate,
-        movedOnBehalf: s.moved_on_behalf,
-      },
-    },
-    {
-      label: 'เบิกจ่ายแล้ว',
-      value: baht.format(s.total_used),
-      accent: 'emerald' as const,
-      icon: Banknote,
-      sub: `เบิกจริง ${baht.format(s.disbursed)}`,
-    },
-    {
-      label: 'คงเหลือ',
-      value: baht.format(s.remaining),
-      accent: s.remaining < 0 ? ('rose' as const) : ('amber' as const),
-      icon: Wallet,
-      danger: s.remaining < 0,
-      sub: s.remaining < 0 ? 'คงเหลือติดลบ (เกินวงเงินที่ได้รับ)' : undefined,
-    },
-    { label: 'อัตราการใช้จ่าย', value: `${s.used_percent}%`, accent: 'violet' as const, icon: Percent },
-  ]
-})
 
 const chartMode = ref<'monthly' | 'cumulative'>('monthly')
 const chartModeOptions = [
@@ -189,18 +141,7 @@ const chartCaption = computed(() =>
     <QueryErrorState v-if="summaryQuery.isError.value" :error="summaryQuery.error.value" :retry="() => summaryQuery.refetch()" />
 
     <!-- Stat cards -->
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
-      <template v-if="summaryQuery.isLoading.value">
-        <div
-          v-for="n in 5"
-          :key="n"
-          class="h-36 animate-pulse rounded-xl border border-dark-border bg-dark-card"
-        />
-      </template>
-      <StatCard v-for="{ netBudget, ...card } in cards" v-else :key="card.label" v-bind="card">
-        <template v-if="netBudget" #details><NetBudgetBreakdown v-bind="netBudget" /></template>
-      </StatCard>
-    </div>
+    <BudgetStatCards :money="summaryQuery.data.value" :loading="summaryQuery.isLoading.value" />
 
     <DisbursementKpiSection
       :year="readyYear"

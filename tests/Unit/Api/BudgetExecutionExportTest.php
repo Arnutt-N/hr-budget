@@ -72,6 +72,15 @@ final class BudgetExecutionExportTest extends TestCase
         $this->assertSame('หน่วยงาน', $sheet->getCell('A2')->getValue());
     }
 
+    public function test_column_names_match_the_web_page(): void
+    {
+        $this->assertSame(
+            ['หน่วยงาน', 'งบตาม พ.ร.บ.', 'ณ วันที่', 'ผลผลิต/โครงการ', 'กิจกรรม', 'ได้รับจัดสรร', 'พ.ร.บ. โอนกลับ',
+                'โอนเปลี่ยนแปลง', 'งบสุทธิ', 'เบิกจ่าย', 'PO คงค้าง', 'ขออนุมัติ', 'ใช้ไป', 'คงเหลือ', '% ใช้ไป'],
+            $this->buildSheet([])->rangeToArray('A2:O2')[0]
+        );
+    }
+
     public function test_tracking_export_names_the_source(): void
     {
         $sheet = $this->buildSheet([], 'tracking', null);

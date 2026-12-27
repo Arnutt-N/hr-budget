@@ -21,25 +21,24 @@ const signed = new Intl.NumberFormat('th-TH', {
   signDisplay: 'exceptZero',
 })
 
-const adjustments = computed(() => {
-  const received = props.allocatedPba === null ? 0 : props.allocatedReceived - props.allocatedPba
-  return [
-    ...(Math.abs(received) >= 0.01
-      ? [{ label: received < 0 ? 'ยังไม่ได้รับจัดสรร' : 'ได้รับจัดสรรเกินงบตาม พ.ร.บ.', amount: received }]
-      : []),
-    { label: 'พ.ร.บ. โอนกลับงบประมาณ', amount: props.actReturned },
-    { label: 'โอนเปลี่ยนแปลง (สุทธิ)', amount: props.transfer },
-  ]
-})
+const adjustments = computed(() => [
+  { label: 'พ.ร.บ. โอนกลับงบประมาณ', amount: props.actReturned },
+  { label: 'โอนเปลี่ยนแปลง (สุทธิ)', amount: props.transfer },
+])
 
 const moved = computed(() => props.movedAllocate + props.movedOnBehalf)
 </script>
 
 <template>
   <dl class="space-y-1.5 tabular-nums">
+    <!-- For reference only: the sum below starts from the allocation received -->
+    <div v-if="allocatedPba !== null" class="flex justify-between gap-4 border-b border-slate-600 pb-1.5">
+      <dt class="text-slate-300">งบตาม พ.ร.บ.</dt>
+      <dd class="text-white">{{ bahtPlain.format(allocatedPba) }}</dd>
+    </div>
     <div class="flex justify-between gap-4">
-      <dt class="text-slate-300">{{ allocatedPba === null ? 'งบจัดสรร' : 'งบตาม พ.ร.บ.' }}</dt>
-      <dd class="text-white">{{ bahtPlain.format(allocatedPba ?? allocatedReceived) }}</dd>
+      <dt class="text-slate-300">งบที่ได้รับจัดสรร</dt>
+      <dd class="text-white">{{ bahtPlain.format(allocatedReceived) }}</dd>
     </div>
     <div v-for="line in adjustments" :key="line.label" class="flex justify-between gap-4">
       <dt class="text-slate-300">{{ line.label }}</dt>
@@ -52,7 +51,7 @@ const moved = computed(() => props.movedAllocate + props.movedOnBehalf)
   </dl>
 
   <template v-if="moved > 0">
-    <p class="mt-4 text-xs text-dark-muted">ในงบสุทธินี้ มีส่วนที่โอนให้หน่วยงานอื่นใช้</p>
+    <p class="mt-4 text-xs text-dark-muted">โอนให้หน่วยงานอื่น</p>
     <dl class="mt-1.5 space-y-1.5 tabular-nums">
       <div class="flex justify-between gap-4">
         <dt class="text-slate-300">โอนจัดสรร</dt>
