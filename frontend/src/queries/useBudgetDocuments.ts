@@ -18,6 +18,7 @@ import {
   updateQuarterlyPlan,
 } from '@/api/budgetDocuments'
 import { requireData, requireOk } from '@/composables/useApi'
+import { orgIdsQueryKey, type OrgIdsInput } from '@/lib/orgHierarchyFilter'
 import type {
   Commitment,
   CommitmentFilters,
@@ -59,18 +60,23 @@ export function useQuarterlyPlans(
 
 export function useQuarterlyVsActual(
   fiscalYear: Ref<number | undefined>,
-  orgId: Ref<number | null>,
+  orgIds: Ref<OrgIdsInput>,
   active?: Ref<boolean>,
+  exactOrgs?: Ref<boolean>,
 ) {
   return useQuery({
     queryKey: computed(() => [
       ...QUERY_KEY,
       'quarterly-vs-actual',
       fiscalYear.value,
-      orgId.value,
+      orgIdsQueryKey(orgIds.value, exactOrgs?.value ?? false),
     ]),
     queryFn: async () => {
-      const res = await fetchQuarterlyVsActual(fiscalYear.value as number, orgId.value)
+      const res = await fetchQuarterlyVsActual(
+        fiscalYear.value as number,
+        orgIds.value,
+        exactOrgs?.value ?? false,
+      )
       return requireData(res, 'โหลดผลเบิกจ่ายรายไตรมาสไม่สำเร็จ')
     },
     enabled: computed(() => (fiscalYear.value ?? 0) > 0 && (active?.value ?? true)),

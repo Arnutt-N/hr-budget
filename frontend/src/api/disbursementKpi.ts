@@ -1,4 +1,5 @@
 import { apiFetch } from '@/composables/useApi'
+import { appendOrgIdsParam, type OrgIdsInput } from '@/lib/orgHierarchyFilter'
 import type { ApiResponse } from '@/types/api'
 import type { DisbursementKpiResult, DisbursementKpiSettings, SaveDisbursementKpi } from '@/types/disbursement-kpi'
 
@@ -10,8 +11,12 @@ export async function saveDisbursementKpiSettings(data: SaveDisbursementKpi): Pr
   return apiFetch<DisbursementKpiSettings>('/disbursement-kpi', { method: 'PUT', body: JSON.stringify(data) })
 }
 
-export async function fetchDisbursementKpi(year: number, orgId?: number | null): Promise<ApiResponse<DisbursementKpiResult>> {
+export async function fetchDisbursementKpi(
+  year: number,
+  orgIds?: OrgIdsInput,
+  exactOrgs = false,
+): Promise<ApiResponse<DisbursementKpiResult>> {
   const params = new URLSearchParams({ year: String(year) })
-  if (orgId) params.set('org_id', String(orgId))
+  appendOrgIdsParam(params, orgIds, exactOrgs)
   return apiFetch<DisbursementKpiResult>(`/dashboard/disbursement-kpi?${params.toString()}`)
 }

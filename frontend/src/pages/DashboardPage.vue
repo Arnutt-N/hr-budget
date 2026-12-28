@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { Inbox } from '@lucide/vue'
-import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import BudgetExpenseTypeSection from '@/components/BudgetExpenseTypeSection.vue'
 import BudgetStatCards from '@/components/BudgetStatCards.vue'
 import DisbursementKpiSection from '@/components/DisbursementKpiSection.vue'
 import MonthlyExpenditureChart from '@/components/MonthlyExpenditureChart.vue'
+import OrgHierarchyFilter from '@/components/OrgHierarchyFilter.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import { useDashboardSummary, useMonthlyChart } from '@/queries/useDashboard'
@@ -15,28 +16,73 @@ import { useSelectedFiscalYearReady } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
 import { useMyPermissions } from '@/queries/usePermissions'
 import { useAuthStore } from '@/stores/auth'
+import {
+  buildHierarchyModel,
+  emptyOrgFilterSelection,
+  parseOrgFilterQuery,
+  resolveEffectiveOrgIds,
+  serializeOrgFilterQuery,
+  type OrgFilterSelection,
+} from '@/lib/orgHierarchyFilter'
 import { numberFormats } from '@/lib/format'
 import { formatThaiDate } from '@/lib/date'
 
-// Every series on this page reads the same selected year + org (H11).
-const { selected: selectedYear, year: readyYear } = useSelectedFiscalYearReady()
+// Every series on this page reads the same selected year + org scope (H11).
+const route = useRoute()
+const router = useRouter()
+const { year: readyYear } = useSelectedFiscalYearReady()
 
-const selectedOrg = ref<number | null>(null)
-const summaryQuery = useDashboardSummary(readyYear, undefined, selectedOrg)
-const chartQuery = useMonthlyChart(readyYear, undefined, selectedOrg)
 const { data: permissions, isError: permissionsError } = useMyPermissions()
 const canPickOrg = computed(
   () =>
     permissions.value?.is_super_admin === true || permissions.value?.has_all_orgs === true,
 )
+// OrganizationController::list scopes non-admins to their accessible orgs.
+const canLoadOrgs = computed(() => permissions.value !== undefined)
 // The router lets only this role open the settings page.
 const auth = useAuthStore()
 const canConfigure = computed(() => auth.user?.role === 'admin')
-const { data: organizations } = useOrganizationList(canPickOrg)
-const orgOptions = computed(() => [
-  { label: 'ทุกหน่วยงาน', value: null },
-  ...(organizations.value ?? []).map((o) => ({ label: o.name_th, value: o.id })),
-])
+const { data: organizations, isLoading: orgsLoading } = useOrganizationList(canLoadOrgs)
+
+const filterSelection = ref<OrgFilterSelection>(emptyOrgFilterSelection())
+const hydratedFromUrl = ref(false)
+
+const allowedOrgIds = computed<readonly number[] | null>(() => {
+  if (!permissions.value) return null
+  if (permissions.value.is_super_admin || permissions.value.has_all_orgs) return null
+  return permissions.value.organization_ids
+})
+
+watch(
+  [organizations, permissions],
+  ([orgRows, perm]) => {
+    if (hydratedFromUrl.value || !perm || !orgRows || orgRows.length === 0) return
+    const model = buildHierarchyModel(orgRows, allowedOrgIds.value)
+    filterSelection.value = parseOrgFilterQuery(route.query, model)
+    hydratedFromUrl.value = true
+  },
+  { immediate: true },
+)
+
+function updateFilterSelection(next: OrgFilterSelection): void {
+  filterSelection.value = next
+  const serialized = serializeOrgFilterQuery(next)
+  const nextQuery: Record<string, string | string[]> = {}
+  for (const [key, value] of Object.entries(route.query)) {
+    if (key === 'ministry' || key === 'dept' || key === 'orgs') continue
+    if (typeof value === 'string') nextQuery[key] = value
+    else if (Array.isArray(value)) {
+      nextQuery[key] = value.filter((item): item is string => typeof item === 'string')
+    }
+  }
+  Object.assign(nextQuery, serialized)
+  void router.replace({ query: nextQuery })
+}
+
+const effectiveOrgIds = computed(() => resolveEffectiveOrgIds(filterSelection.value))
+const isExactOrgSelection = computed(() => filterSelection.value.divisionIds.length > 0)
+const summaryQuery = useDashboardSummary(readyYear, undefined, effectiveOrgIds, isExactOrgSelection)
+const chartQuery = useMonthlyChart(readyYear, undefined, effectiveOrgIds, isExactOrgSelection)
 
 const canViewReports = computed(
   () =>
@@ -44,7 +90,7 @@ const canViewReports = computed(
     (permissions.value?.permissions.includes('report.view') ?? false),
 )
 const permissionsLoaded = computed(() => permissions.value !== undefined)
-const vsQuery = useQuarterlyVsActual(readyYear, selectedOrg, canViewReports)
+const vsQuery = useQuarterlyVsActual(readyYear, effectiveOrgIds, canViewReports, isExactOrgSelection)
 
 const pageSubtitle = computed(() =>
   summaryQuery.data.value
@@ -109,20 +155,16 @@ const chartCaption = computed(() =>
 <template>
   <div class="space-y-6">
     <!-- The ONE page heading (name contains "Dashboard" for the e2e assertion) -->
-    <PageHeader title="ภาพรวมงบประมาณ (Dashboard)" :subtitle="pageSubtitle">
-      <div v-if="canPickOrg" class="flex items-center gap-2">
-        <span class="text-xs text-dark-muted">หน่วยงาน</span>
-        <Select
-          v-model="selectedOrg"
-          :options="orgOptions"
-          option-label="label"
-          option-value="value"
-          aria-label="เลือกหน่วยงาน"
-          placeholder="ทุกหน่วยงาน"
-          class="w-56"
-        />
-      </div>
-    </PageHeader>
+    <PageHeader title="ภาพรวมงบประมาณ (Dashboard)" :subtitle="pageSubtitle" />
+
+    <OrgHierarchyFilter
+      v-if="permissionsLoaded && ((organizations?.length ?? 0) > 0 || orgsLoading)"
+      :organizations="organizations ?? []"
+      :permissions="permissions"
+      :model-value="filterSelection"
+      :loading="orgsLoading"
+      @update:model-value="updateFilterSelection"
+    />
 
     <!-- Data source badge (rendered only once the summary has loaded) -->
     <div v-if="source" class="flex flex-wrap items-center gap-2 text-sm">
@@ -145,12 +187,17 @@ const chartCaption = computed(() =>
 
     <DisbursementKpiSection
       :year="readyYear"
-      :org-id="selectedOrg"
-      :is-partial="selectedOrg !== null || !canPickOrg"
+      :org-ids="effectiveOrgIds"
+      :exact-orgs="isExactOrgSelection"
+      :is-partial="effectiveOrgIds.length > 0 || !canPickOrg"
       :can-configure="canConfigure"
     />
 
-    <BudgetExpenseTypeSection :year="readyYear" :org-id="selectedOrg" />
+    <BudgetExpenseTypeSection
+      :year="readyYear"
+      :org-ids="effectiveOrgIds"
+      :exact-orgs="isExactOrgSelection"
+    />
 
     <!-- Monthly expenditure chart -->
     <section class="rounded-xl border border-dark-border bg-dark-card p-5 shadow-sm">

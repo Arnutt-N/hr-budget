@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, toRef } from 'vue'
+import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { CircleCheck, CircleDot, Inbox, TriangleAlert } from '@lucide/vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
@@ -10,7 +10,9 @@ import type { DisbursementKpiScore } from '@/types/disbursement-kpi'
 
 const props = defineProps<{
   year: number | undefined
-  orgId: number | null
+  orgId?: number | null
+  orgIds?: number[]
+  exactOrgs?: boolean
   /** The figures cover only some units, while the KPI scores the whole agency. */
   isPartial?: boolean
   canConfigure?: boolean
@@ -24,7 +26,12 @@ const STATES = {
   top: { icon: CircleCheck, text: 'text-emerald-300', bar: 'bg-emerald-500' },
 }
 
-const query = useDisbursementKpi(toRef(props, 'year'), toRef(props, 'orgId'))
+const yearRef = computed(() => props.year)
+const orgScopeRef = computed(() =>
+  props.orgIds !== undefined ? props.orgIds : props.orgId != null ? [props.orgId] : [],
+)
+const exactOrgsRef = computed(() => props.exactOrgs ?? false)
+const query = useDisbursementKpi(yearRef, orgScopeRef, exactOrgsRef)
 const data = computed(() => query.data.value)
 // The round that can still change comes first.
 const rounds = computed(() => [...(data.value?.rounds ?? [])].reverse())

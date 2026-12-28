@@ -131,21 +131,34 @@ final class QuarterlyPlanService
      *   behind    otherwise
      *
      * @param array<string,mixed> $user
+     * @param int|list<int>|null $organizationIds single org, multi-org list, or null for all in scope
      * @return array<string,mixed>|null null = explicit org outside the caller's scope
      */
-    public function vsActual(array $user, int $fiscalYear, ?int $organizationId = null): ?array
+    public function vsActual(array $user, int $fiscalYear, int|array|null $organizationIds = null, bool $exactOrgs = false): ?array
     {
         $orgIds = $this->resolver->readOrgIds($user);
-        if (!AccessScopeResolver::allowsOrg($orgIds, $organizationId)) {
-            return null;
+        $requestedIds = is_int($organizationIds) ? [$organizationIds] : $organizationIds;
+        if ($requestedIds !== null && $requestedIds !== []) {
+            foreach ($requestedIds as $id) {
+                if (!AccessScopeResolver::allowsOrg($orgIds, $id)) {
+                    return null;
+                }
+            }
+            if ($exactOrgs) {
+                $snapshotOrgIds = $requestedIds;
+            } else {
+                $snapshotOrgIds = $this->resolver->expandDescendants($requestedIds);
+                if ($orgIds !== null) {
+                    $snapshotOrgIds = array_values(array_intersect($snapshotOrgIds, $orgIds));
+                }
+            }
+            $planScope = AccessScopeResolver::idsFilter($snapshotOrgIds);
+        } else {
+            $snapshotOrgIds = $orgIds;
+            $planScope = AccessScopeResolver::idsFilter($orgIds);
         }
 
-        $planScope = AccessScopeResolver::idsFilter(
-            $organizationId !== null ? [$organizationId] : $orgIds
-        );
         $plan = $this->repo->quarterlyTotals($fiscalYear, $planScope);
-
-        $snapshotOrgIds = $organizationId !== null ? [$organizationId] : $orgIds;
         $series = $this->snapshots->monthlySeries($fiscalYear, $snapshotOrgIds);
         if (($series['data_source'] ?? null) === 'tracking') {
             // F3: no org_total snapshots for this year/scope — fall back to
@@ -184,9 +197,14 @@ final class QuarterlyPlanService
             ];
         }
 
+        $singleOrgId = is_int($organizationIds)
+            ? $organizationIds
+            : (is_array($organizationIds) && count($organizationIds) === 1 ? $organizationIds[0] : null);
+
         return [
             'fiscal_year' => $fiscalYear,
-            'organization_id' => $organizationId,
+            'organization_id' => $singleOrgId,
+            'organization_ids' => $requestedIds,
             'data_source' => (string) ($series['data_source'] ?? 'tracking'),
             'as_of_date' => $series['as_of_date'] ?? null,
             'quarters' => $quarters,

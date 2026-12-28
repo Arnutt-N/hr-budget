@@ -181,4 +181,61 @@ final class QuarterlyPlanServiceTest extends RbacSqliteTestCase
     {
         self::assertNull($this->service()->vsActual($this->viewerFor($this->orgA), 2568, $this->orgB));
     }
+
+    public function testVsActualSupportsMultiOrgIdsAndSubtreeExpansion(): void
+    {
+        $subA = $this->makeOrg($this->orgA, 3);
+        $this->insertQuarterlyPlan([
+            'organization_id' => $this->orgA,
+            'plan_id' => $this->planId,
+            'q1_amount' => 100,
+            'total_amount' => 100,
+        ]);
+        $this->insertQuarterlyPlan([
+            'organization_id' => $subA,
+            'plan_id' => $this->planId,
+            'q1_amount' => 50,
+            'total_amount' => 50,
+        ]);
+        $this->insertQuarterlyPlan([
+            'organization_id' => $this->orgB,
+            'plan_id' => $this->planId,
+            'q1_amount' => 200,
+            'total_amount' => 200,
+        ]);
+
+        $report = $this->service()->vsActual($this->makeAdmin(), 2568, [$this->orgA, $this->orgB]);
+
+        self::assertNotNull($report);
+        self::assertNull($report['organization_id']);
+        self::assertSame([$this->orgA, $this->orgB], $report['organization_ids']);
+        self::assertSame(350.0, (float) $report['quarters'][0]['plan_amount']);
+    }
+
+    public function testVsActualDeniesMultiOrgIdsWhenAnyOrgIsOutsideScope(): void
+    {
+        self::assertNull($this->service()->vsActual($this->viewerFor($this->orgA), 2568, [$this->orgA, $this->orgB]));
+    }
+
+    public function testVsActualWithExactOrgsExcludesDescendants(): void
+    {
+        $subA = $this->makeOrg($this->orgA, 3);
+        $this->insertQuarterlyPlan([
+            'organization_id' => $this->orgA,
+            'plan_id' => $this->planId,
+            'q1_amount' => 100,
+            'total_amount' => 100,
+        ]);
+        $this->insertQuarterlyPlan([
+            'organization_id' => $subA,
+            'plan_id' => $this->planId,
+            'q1_amount' => 50,
+            'total_amount' => 50,
+        ]);
+
+        $report = $this->service()->vsActual($this->makeAdmin(), 2568, [$this->orgA], true);
+
+        self::assertNotNull($report);
+        self::assertSame(100.0, (float) $report['quarters'][0]['plan_amount']);
+    }
 }

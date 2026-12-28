@@ -6,6 +6,7 @@ namespace App\Api\Controllers;
 
 use App\Api\Middleware\AuthMiddleware;
 use App\Api\Responses\ApiResponse;
+use App\Dtos\OrgIdsParser;
 use App\Services\AccessScopeResolver;
 use App\Services\BudgetExpenseTypeService;
 use App\Services\DashboardService;
@@ -24,102 +25,141 @@ final class DashboardController
         private readonly DisbursementKpiService $disbursementKpi = new DisbursementKpiService(),
     ) {}
 
-    public function summary(): void
+    public function summary(bool $exit = true): void
     {
         $user = AuthMiddleware::require();
 
         try {
             $fiscalYear = $this->resolveFiscalYear();
-            $orgIds = $this->resolveOrgIds($user);
-            if ($orgIds === false) {
-                ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงหน่วยงานนี้');
+            $resolved = $this->resolveOrgFilter($user);
+            if ($resolved['status'] === 'invalid') {
+                ApiResponse::validationFailed([$resolved['field'] => $resolved['error']], 'ข้อมูลไม่ถูกต้อง', $exit);
                 return;
             }
-            ApiResponse::ok($this->service->summary($fiscalYear, $orgIds, $this->resolveSource()));
+            if ($resolved['status'] === 'forbidden') {
+                ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงหน่วยงานนี้', $exit);
+                return;
+            }
+            ApiResponse::ok($this->service->summary($fiscalYear, $resolved['orgIds'], $this->resolveSource()), [], $exit);
         } catch (\Throwable $e) {
             error_log("[DashboardController::summary] {$e->getMessage()}");
-            ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);
+            ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500, null, $exit);
         }
     }
 
-    public function chartData(): void
+    public function chartData(bool $exit = true): void
     {
         $user = AuthMiddleware::require();
 
         try {
             $fiscalYear = $this->resolveFiscalYear();
-            $orgIds = $this->resolveOrgIds($user);
-            if ($orgIds === false) {
-                ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงหน่วยงานนี้');
+            $resolved = $this->resolveOrgFilter($user);
+            if ($resolved['status'] === 'invalid') {
+                ApiResponse::validationFailed([$resolved['field'] => $resolved['error']], 'ข้อมูลไม่ถูกต้อง', $exit);
                 return;
             }
-            ApiResponse::ok($this->service->monthlyExpenditure($fiscalYear, $orgIds, $this->resolveSource()));
+            if ($resolved['status'] === 'forbidden') {
+                ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงหน่วยงานนี้', $exit);
+                return;
+            }
+            ApiResponse::ok($this->service->monthlyExpenditure($fiscalYear, $resolved['orgIds'], $this->resolveSource()), [], $exit);
         } catch (\Throwable $e) {
             error_log("[DashboardController::chartData] {$e->getMessage()}");
-            ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);
+            ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500, null, $exit);
         }
     }
 
     /** The year's budget split by expense type. */
-    public function expenseTypes(): void
+    public function expenseTypes(bool $exit = true): void
     {
         $user = AuthMiddleware::require();
 
         try {
             $fiscalYear = $this->resolveFiscalYear();
-            $orgIds = $this->resolveOrgIds($user);
-            if ($orgIds === false) {
-                ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงหน่วยงานนี้');
+            $resolved = $this->resolveOrgFilter($user);
+            if ($resolved['status'] === 'invalid') {
+                ApiResponse::validationFailed([$resolved['field'] => $resolved['error']], 'ข้อมูลไม่ถูกต้อง', $exit);
                 return;
             }
-            ApiResponse::ok($this->expenseTypes->breakdown($fiscalYear, $orgIds, $this->resolveSource()));
+            if ($resolved['status'] === 'forbidden') {
+                ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงหน่วยงานนี้', $exit);
+                return;
+            }
+            ApiResponse::ok($this->expenseTypes->breakdown($fiscalYear, $resolved['orgIds'], $this->resolveSource()), [], $exit);
         } catch (\Throwable $e) {
             error_log("[DashboardController::expenseTypes] {$e->getMessage()}");
-            ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);
+            ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500, null, $exit);
         }
     }
 
-    public function disbursementKpi(): void
+    public function disbursementKpi(bool $exit = true): void
     {
         $user = AuthMiddleware::require();
 
         try {
             $fiscalYear = $this->resolveFiscalYear();
-            $orgIds = $this->resolveOrgIds($user);
-            if ($orgIds === false) {
-                ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงหน่วยงานนี้');
+            $resolved = $this->resolveOrgFilter($user);
+            if ($resolved['status'] === 'invalid') {
+                ApiResponse::validationFailed([$resolved['field'] => $resolved['error']], 'ข้อมูลไม่ถูกต้อง', $exit);
                 return;
             }
-            ApiResponse::ok($this->disbursementKpi->result($fiscalYear, $orgIds, $this->resolveSource()));
+            if ($resolved['status'] === 'forbidden') {
+                ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงหน่วยงานนี้', $exit);
+                return;
+            }
+            ApiResponse::ok($this->disbursementKpi->result($fiscalYear, $resolved['orgIds'], $this->resolveSource()), [], $exit);
         } catch (\Throwable $e) {
             error_log("[DashboardController::disbursementKpi] {$e->getMessage()}");
-            ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500);
+            ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500, null, $exit);
         }
     }
 
     /**
-     * H11: optional ?org_id= narrows every dashboard series to one org
-     * inside the caller's read reach. Returns false when the requested
-     * org sits outside the reach (403), null for unrestricted.
+     * H11: optional ?org_ids=19,8,49 or legacy ?org_id=19 narrows every
+     * dashboard series to the requested orgs and their descendants inside the
+     * caller's read reach.
      *
-     * @return list<int>|null|false
+     * @param array<string,mixed> $user
+     * @return array{status:'ok'|'invalid'|'forbidden', orgIds:list<int>|null, field?:string, error?:string}
      */
-    private function resolveOrgIds(array $user): array|null|false
+    private function resolveOrgFilter(array $user): array
     {
-        $reach = $this->resolver->readOrgIds($user);
-        $raw = $_GET['org_id'] ?? null;
-        if ($raw === null || !ctype_digit((string) $raw)) {
-            return $reach;
-        }
-        $orgId = (int) $raw;
-        if ($orgId <= 0) {
-            return $reach;
-        }
-        if ($reach !== null && !in_array($orgId, $reach, true)) {
-            return false;
+        $orgIdsRaw = isset($_GET['org_ids']) && is_string($_GET['org_ids']) ? $_GET['org_ids'] : null;
+        $orgIdRaw = isset($_GET['org_id']) && is_string($_GET['org_id']) ? $_GET['org_id'] : null;
+        $exactOrgs = ($_GET['exact_orgs'] ?? null) === '1';
+        $parsed = OrgIdsParser::parse($orgIdsRaw, $orgIdRaw);
+        if (!$parsed['ok']) {
+            return [
+                'status' => 'invalid',
+                'orgIds' => null,
+                'field' => $parsed['field'] ?? 'org_ids',
+                'error' => $parsed['error'] ?? 'รหัสหน่วยงานไม่ถูกต้อง',
+            ];
         }
 
-        return [$orgId];
+        $reach = $this->resolver->readOrgIds($user);
+        if ($parsed['ids'] === null) {
+            return ['status' => 'ok', 'orgIds' => $reach];
+        }
+
+        if ($reach !== null) {
+            foreach ($parsed['ids'] as $id) {
+                if (!in_array($id, $reach, true)) {
+                    return ['status' => 'forbidden', 'orgIds' => null];
+                }
+            }
+        }
+
+        if ($exactOrgs) {
+            return ['status' => 'ok', 'orgIds' => $parsed['ids']];
+        }
+
+        $expanded = $this->resolver->expandDescendants($parsed['ids']);
+        if ($reach !== null) {
+            $expanded = array_values(array_intersect($expanded, $reach));
+        }
+
+        return ['status' => 'ok', 'orgIds' => $expanded];
     }
 
     /** Optional ?source=; only the literal 'tracking' changes the read path. */

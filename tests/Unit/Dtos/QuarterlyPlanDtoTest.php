@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Dtos;
 
 use App\Dtos\CreateQuarterlyPlanDto;
+use App\Dtos\FiscalOrgQueryDto;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -93,5 +94,22 @@ final class QuarterlyPlanDtoTest extends TestCase
         self::assertInstanceOf(CreateQuarterlyPlanDto::class, $dto);
         self::assertSame([], $dto->validate());
         self::assertSame('40.00', $dto->totalAmountValue());
+    }
+
+    public function testFiscalOrgQueryDtoAcceptsMultiOrgIdsAndRejectsMalformed(): void
+    {
+        $valid = new FiscalOrgQueryDto(fiscalYear: 2569, orgIdsParam: '19, 8, 19, 49');
+        self::assertSame([], $valid->validate());
+        self::assertSame([19, 8, 49], $valid->orgIds());
+        self::assertNull($valid->orgId());
+
+        $single = new FiscalOrgQueryDto(fiscalYear: 2569, orgIdParam: '19');
+        self::assertSame([], $single->validate());
+        self::assertSame([19], $single->orgIds());
+        self::assertSame(19, $single->orgId());
+
+        $invalid = new FiscalOrgQueryDto(fiscalYear: 2569, orgIdsParam: '19,bad');
+        $errors = $invalid->validate();
+        self::assertArrayHasKey('org_ids', $errors);
     }
 }

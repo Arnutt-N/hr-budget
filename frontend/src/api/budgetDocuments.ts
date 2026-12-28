@@ -1,5 +1,6 @@
 import { apiFetch } from '@/composables/useApi'
 import { finiteNumber } from '@/lib/number'
+import { appendOrgIdsParam, type OrgIdsInput } from '@/lib/orgHierarchyFilter'
 import type { ApiResponse } from '@/types/api'
 import type { BudgetDataSource } from '@/types/budget-snapshot'
 import type {
@@ -339,9 +340,11 @@ export async function deleteQuarterlyPlan(id: number): Promise<ApiResponse<unkno
 
 export async function fetchQuarterlyVsActual(
   fiscalYear: number,
-  orgId?: number | null,
+  orgIds?: OrgIdsInput,
+  exactOrgs = false,
 ): Promise<ApiResponse<QuarterlyVsActual>> {
-  const search = fiscalOrgQuery({ fiscal_year: fiscalYear, org_id: orgId })
+  const search = new URLSearchParams({ fiscal_year: String(fiscalYear) })
+  appendOrgIdsParam(search, orgIds, exactOrgs)
   const res = await apiFetch<Wire>(`/quarterly-plans/vs-actual?${search.toString()}`)
   return res.success && res.data
     ? { ...res, data: toQuarterlyVsActual(res.data) }

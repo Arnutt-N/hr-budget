@@ -3,30 +3,41 @@ import { mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 
+const replaceSpy = vi.fn()
+const mockRoute = vi.hoisted(() => ({ query: {} as Record<string, string> }))
+vi.mock('vue-router', () => ({
+  useRoute: () => mockRoute,
+  useRouter: () => ({ replace: replaceSpy }),
+}))
+
+const capturedSummaryOrgIds = vi.hoisted(() => ({ value: [] as unknown[] }))
 vi.mock('@/queries/useDashboard', () => ({
-  useDashboardSummary: () => ({
-    data: ref({
-      fiscal_year: 2568,
-      allocated: 200000000,
-      allocated_pba: 200000000,
-      allocated_received: 200000000,
-      act_returned: 0,
-      transfer: -5250000.5,
-      total_budget: 194749999.5,
-      moved_allocate: 1000000,
-      moved_on_behalf: 500000,
-      disbursed: 198000000.25,
-      pending: 0,
-      po: 0,
-      total_used: 198000000.25,
-      remaining: -3250000.75,
-      used_percent: 101.6,
-      as_of_date: '2025-09-30',
-      data_source: 'snapshot',
-    }),
-    isError: ref(false),
-    isLoading: ref(false),
-  }),
+  useDashboardSummary: (_year: unknown, _source: unknown, orgIds: { value: unknown }) => {
+    capturedSummaryOrgIds.value.push(orgIds)
+    return {
+      data: ref({
+        fiscal_year: 2568,
+        allocated: 200000000,
+        allocated_pba: 200000000,
+        allocated_received: 200000000,
+        act_returned: 0,
+        transfer: -5250000.5,
+        total_budget: 194749999.5,
+        moved_allocate: 1000000,
+        moved_on_behalf: 500000,
+        disbursed: 198000000.25,
+        pending: 0,
+        po: 0,
+        total_used: 198000000.25,
+        remaining: -3250000.75,
+        used_percent: 101.6,
+        as_of_date: '2025-09-30',
+        data_source: 'snapshot',
+      }),
+      isError: ref(false),
+      isLoading: ref(false),
+    }
+  },
   useMonthlyChart: () => ({
     data: ref({
       labels: [
@@ -73,13 +84,21 @@ vi.mock('@/queries/useFiscalYears', () => ({
   }),
 }))
 const role = vi.hoisted(() => ({ value: 'viewer' }))
+const permissionsState = vi.hoisted(() => ({
+  is_super_admin: false,
+  has_all_orgs: false,
+  permissions: [] as string[],
+  organization_ids: [] as number[],
+}))
+const orgListRef = vi.hoisted(() => ({ data: [] as unknown[] }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { role: role.value } }) }))
 vi.mock('@/queries/useOrganizations', () => ({
-  useOrganizationList: () => ({ data: ref([]) }),
+  useOrganizationList: () => ({ data: ref(orgListRef.data), isLoading: ref(false) }),
 }))
 vi.mock('@/queries/usePermissions', () => ({
   useMyPermissions: () => ({
-    data: ref({ is_super_admin: false, has_all_orgs: false, permissions: [] }),
+    data: ref(permissionsState),
+    isError: ref(false),
   }),
 }))
 
@@ -96,12 +115,17 @@ function mountPage() {
             <div class="details"><slot name="details" /></div></div>`,
         },
         DisbursementKpiSection: {
-          props: ['year', 'orgId', 'isPartial', 'canConfigure'],
-          template: '<div class="kpi">{{ year }}|{{ orgId }}|{{ isPartial }}|{{ canConfigure }}</div>',
+          props: ['year', 'orgIds', 'isPartial', 'canConfigure'],
+          template: '<div class="kpi">{{ year }}|{{ (orgIds || []).join(",") }}|{{ isPartial }}|{{ canConfigure }}</div>',
         },
         BudgetExpenseTypeSection: {
-          props: ['year', 'orgId'],
-          template: '<div class="expense-types">{{ year }}|{{ orgId }}</div>',
+          props: ['year', 'orgIds'],
+          template: '<div class="expense-types">{{ year }}|{{ (orgIds || []).join(",") }}</div>',
+        },
+        OrgHierarchyFilter: {
+          props: ['organizations', 'permissions', 'modelValue', 'loading'],
+          emits: ['update:modelValue'],
+          template: '<button class="org-filter-stub" @click="$emit(\'update:modelValue\', { ministryId: 5, departmentId: 6, divisionIds: [19, 8] })">filter</button>',
         },
         MonthlyExpenditureChart: {
           props: ['labels', 'data', 'plan'],
@@ -109,7 +133,6 @@ function mountPage() {
         },
         QueryErrorState: true,
         SelectButton: true,
-        Select: true,
       },
     },
   })
@@ -159,5 +182,17 @@ describe('DashboardPage', () => {
     expect(wrapper.find('.chart').text()).toBe(
       '100,100,100,200,200,200,300,300,300,400,400,400',
     )
+  })
+
+  it('propagates multi-org filter selection to sections and URL query', async () => {
+    replaceSpy.mockClear()
+    orgListRef.data = [{ id: 5, code: 'MOJ', name_th: 'กระทรวงยุติธรรม', org_type: 'ministry', level: 0, parent_id: null, is_active: 1 }]
+    const wrapper = mountPage()
+
+    await wrapper.get('.org-filter-stub').trigger('click')
+    expect(wrapper.get('.kpi').text()).toBe('2568|19,8|true|false')
+    expect(wrapper.get('.expense-types').text()).toBe('2568|19,8')
+    expect(replaceSpy).toHaveBeenCalledWith({ query: { ministry: '5', dept: '6', orgs: '19,8' } })
+    orgListRef.data = []
   })
 })

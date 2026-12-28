@@ -25,6 +25,8 @@ final class FiscalOrgQueryDto
         public readonly int $fiscalYear,
         public readonly ?string $orgIdParam = null,
         public readonly string $yearKey = 'fiscal_year',
+        public readonly ?string $orgIdsParam = null,
+        public readonly bool $exactOrgs = false,
     ) {}
 
     /** @param array{current?: int}|null $fiscalYearConfig */
@@ -42,6 +44,8 @@ final class FiscalOrgQueryDto
             fiscalYear: $fiscalYear,
             orgIdParam: self::queryString('org_id'),
             yearKey: $yearKey,
+            orgIdsParam: self::queryString('org_ids'),
+            exactOrgs: ($_GET['exact_orgs'] ?? null) === '1',
         );
     }
 
@@ -54,8 +58,9 @@ final class FiscalOrgQueryDto
             $errors[$this->yearKey] = 'ปีงบประมาณไม่ถูกต้อง';
         }
 
-        if ($this->orgIdParam !== null && !(ctype_digit($this->orgIdParam) && (int) $this->orgIdParam > 0)) {
-            $errors['org_id'] = 'รหัสหน่วยงานไม่ถูกต้อง';
+        $parsed = OrgIdsParser::parse($this->orgIdsParam, $this->orgIdParam);
+        if (!$parsed['ok']) {
+            $errors[$parsed['field'] ?? 'org_ids'] = $parsed['error'] ?? 'รหัสหน่วยงานไม่ถูกต้อง';
         }
 
         return $errors;
@@ -64,7 +69,22 @@ final class FiscalOrgQueryDto
     /** Safe only after validate() returned no errors. */
     public function orgId(): ?int
     {
-        return $this->orgIdParam === null ? null : (int) $this->orgIdParam;
+        $ids = $this->orgIds();
+        if ($ids === null || count($ids) !== 1) {
+            return null;
+        }
+
+        return $ids[0];
+    }
+
+    /**
+     * Safe only after validate() returned no errors.
+     *
+     * @return list<int>|null
+     */
+    public function orgIds(): ?array
+    {
+        return OrgIdsParser::parse($this->orgIdsParam, $this->orgIdParam)['ids'];
     }
 
     private static function queryString(string $key): ?string
