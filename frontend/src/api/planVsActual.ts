@@ -1,5 +1,6 @@
 import { apiFetch } from '@/composables/useApi'
 import { apiUrl } from '@/api/base'
+import { appendOrgIdsParam } from '@/lib/orgHierarchyFilter'
 import type { ApiResponse } from '@/types/api'
 import type {
   PlanVsActualHierarchy,
@@ -9,7 +10,11 @@ import type {
 
 function queryString(params: PlanVsActualQueryParams): string {
   const search = new URLSearchParams({ fiscal_year: String(params.fiscal_year) })
-  if (params.org_id) search.set('org_id', String(params.org_id))
+  if (params.org_ids && params.org_ids.length > 0) {
+    appendOrgIdsParam(search, [...params.org_ids], params.exact_orgs)
+  } else if (params.org_id) {
+    search.set('org_id', String(params.org_id))
+  }
   if (params.plan_id) search.set('plan_id', String(params.plan_id))
   if (params.as_of_date) search.set('as_of_date', params.as_of_date)
   return search.toString()

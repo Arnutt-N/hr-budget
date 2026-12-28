@@ -6,6 +6,7 @@ namespace App\Api\Controllers;
 
 use App\Api\Middleware\AuthMiddleware;
 use App\Api\Responses\ApiResponse;
+use App\Dtos\OrgIdsParser;
 use App\Helpers\ExportProvenance;
 use App\Services\AccessScopeResolver;
 use App\Services\BudgetExecutionService;
@@ -47,9 +48,18 @@ final class BudgetExecutionController
         }
 
         try {
+            $resolved = $this->resolveOrgFilter($user);
+            if ($resolved['status'] === 'invalid') {
+                ApiResponse::validationFailed([$resolved['field'] => $resolved['error']], 'ข้อมูลไม่ถูกต้อง', $exit);
+                return;
+            }
+            if ($resolved['status'] === 'forbidden') {
+                ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงข้อมูลหน่วยงานนี้', $exit);
+                return;
+            }
             $result = $this->service->report(
                 $this->resolveFiscalYear(),
-                $this->resolveOrg(),
+                $resolved['orgIds'],
                 $user,
                 $this->resolveSource(),
                 $asOfDate,
@@ -119,10 +129,19 @@ final class BudgetExecutionController
         }
 
         try {
+            $resolved = $this->resolveOrgFilter($user);
+            if ($resolved['status'] === 'invalid') {
+                ApiResponse::validationFailed([$resolved['field'] => $resolved['error']], 'ข้อมูลไม่ถูกต้อง', $exit);
+                return;
+            }
+            if ($resolved['status'] === 'forbidden') {
+                ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงข้อมูลหน่วยงานนี้', $exit);
+                return;
+            }
             $fiscalYear = $this->resolveFiscalYear();
             $report = $this->service->exportReport(
                 $fiscalYear,
-                $this->resolveOrg(),
+                $resolved['orgIds'],
                 $user,
                 $this->resolveSource(),
                 $asOfDate,
@@ -265,15 +284,59 @@ final class BudgetExecutionController
         return (int) ($config['fiscal_year']['current'] ?? throw new \RuntimeException('Missing fiscal year configuration'));
     }
 
-    /** Optional organization filter from ?org=; null when absent/invalid/0. */
-    private function resolveOrg(): ?int
+    /**
+     * Optional multi-org (?org_ids=19,8,49) or legacy single-org (?org= / ?org_id=)
+     * filter. Mirrors DashboardController::resolveOrgFilter(): validates strictly,
+     * checks every requested id against caller reach, and expands descendants unless
+     * ?exact_orgs=1 is specified.
+     *
+     * @param array<string,mixed> $user
+     * @return array{status:'ok'|'invalid'|'forbidden', orgIds:list<int>|null, field?:string, error?:string}
+     */
+    private function resolveOrgFilter(array $user): array
     {
-        $param = $_GET['org'] ?? null;
-        if ($param !== null && ctype_digit((string) $param) && (int) $param > 0) {
-            return (int) $param;
+        $orgIdsRaw = isset($_GET['org_ids']) && is_string($_GET['org_ids']) ? $_GET['org_ids'] : null;
+        $legacyOrgRaw = null;
+        if (isset($_GET['org']) && is_string($_GET['org']) && trim($_GET['org']) !== '') {
+            $legacyOrgRaw = $_GET['org'];
+        } elseif (isset($_GET['org_id']) && is_string($_GET['org_id']) && trim($_GET['org_id']) !== '') {
+            $legacyOrgRaw = $_GET['org_id'];
+        }
+        $exactOrgs = ($_GET['exact_orgs'] ?? null) === '1';
+
+        $parsed = OrgIdsParser::parse($orgIdsRaw, $legacyOrgRaw);
+        if (!$parsed['ok']) {
+            return [
+                'status' => 'invalid',
+                'orgIds' => null,
+                'field' => $parsed['field'] ?? 'org_ids',
+                'error' => $parsed['error'] ?? 'รหัสหน่วยงานไม่ถูกต้อง',
+            ];
         }
 
-        return null;
+        if ($parsed['ids'] === null) {
+            return ['status' => 'ok', 'orgIds' => null];
+        }
+
+        $reach = $this->resolver->readOrgIds($user);
+        if ($reach !== null) {
+            foreach ($parsed['ids'] as $id) {
+                if (!in_array($id, $reach, true)) {
+                    return ['status' => 'forbidden', 'orgIds' => null];
+                }
+            }
+        }
+
+        if ($exactOrgs) {
+            return ['status' => 'ok', 'orgIds' => $parsed['ids']];
+        }
+
+        $expanded = $this->resolver->expandDescendants($parsed['ids']);
+        if ($reach !== null) {
+            $expanded = array_values(array_intersect($expanded, $reach));
+        }
+
+        return ['status' => 'ok', 'orgIds' => $expanded];
     }
 
     /** Optional ?source=; only the literal 'tracking' changes the read path. */

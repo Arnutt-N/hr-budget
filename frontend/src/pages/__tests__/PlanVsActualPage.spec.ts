@@ -1,8 +1,11 @@
 // @vitest-environment happy-dom
 import { describe, expect, test, vi } from 'vitest'
-import { ref } from 'vue'
+import { ref, type Ref } from 'vue'
 import { mount } from '@vue/test-utils'
 
+const routerReplace = vi.fn()
+const requestedSummaryOrgIds = { value: null as Ref<number[]> | null, exact: null as Ref<boolean> | null }
+const requestedHierarchyOrgIds = { value: null as Ref<number[]> | null, exact: null as Ref<boolean> | null }
 const snapshotDates = ref<string[]>([])
 const hierarchyData = ref<{ plans: unknown[] } | null>(null)
 
@@ -38,6 +41,10 @@ const summaryData = ref({
   rows: [] as unknown[],
 })
 
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ query: {} }),
+  useRouter: () => ({ replace: routerReplace }),
+}))
 vi.mock('@/queries/useFiscalYears', () => ({
   useSelectedFiscalYearReady: () => ({
     current: ref(2569),
@@ -47,26 +54,47 @@ vi.mock('@/queries/useFiscalYears', () => ({
   }),
   useFiscalYearOptions: () => ref([{ label: '2569', value: 2569 }]),
 }))
+vi.mock('@/queries/usePermissions', () => ({
+  useMyPermissions: () => ({
+    data: ref({
+      is_super_admin: true,
+      has_all_orgs: true,
+      organization_ids: [],
+      permissions: ['report.view'],
+    }),
+  }),
+}))
 vi.mock('@/queries/useOrganizations', () => ({
-  useOrganizationList: () => ({ data: ref([]), isLoading: ref(false) }),
+  useOrganizationList: () => ({
+    data: ref([{ id: 1, name_th: 'กระทรวง', parent_id: null, level: 0, is_active: true }]),
+    isLoading: ref(false),
+  }),
 }))
 vi.mock('@/queries/useBudgetSnapshots', () => ({
   useSnapshotDates: () => ({ data: snapshotDates, isLoading: ref(false) }),
 }))
 vi.mock('@/queries/usePlanVsActual', () => ({
-  usePlanVsActualSummary: () => ({
-    data: summaryData,
-    isLoading: ref(false),
-    isError: ref(false),
-    error: ref(null),
-    refetch: vi.fn(),
-  }),
-  usePlanVsActualHierarchy: () => ({
-    data: hierarchyData,
-    isLoading: ref(false),
-    isError: ref(false),
-    error: ref(null),
-  }),
+  usePlanVsActualSummary: (_y: unknown, orgIds: Ref<number[]>, _d: unknown, exact?: Ref<boolean>) => {
+    requestedSummaryOrgIds.value = orgIds
+    requestedSummaryOrgIds.exact = exact ?? null
+    return {
+      data: summaryData,
+      isLoading: ref(false),
+      isError: ref(false),
+      error: ref(null),
+      refetch: vi.fn(),
+    }
+  },
+  usePlanVsActualHierarchy: (_y: unknown, orgIds: Ref<number[]>, _d: unknown, _p?: unknown, exact?: Ref<boolean>) => {
+    requestedHierarchyOrgIds.value = orgIds
+    requestedHierarchyOrgIds.exact = exact ?? null
+    return {
+      data: hierarchyData,
+      isLoading: ref(false),
+      isError: ref(false),
+      error: ref(null),
+    }
+  },
 }))
 
 import PlanVsActualPage from '../PlanVsActualPage.vue'
@@ -79,6 +107,13 @@ const ColumnStub = {
   props: ['header'],
   setup: () => ({ row: summaryData.value.summary }),
   template: `<div :data-column="header"><slot name="body" :node="{ data: row }" :data="row" /></div>`,
+}
+
+const OrgHierarchyFilterStub = {
+  name: 'OrgHierarchyFilter',
+  props: ['modelValue', 'organizations', 'permissions', 'loading'],
+  emits: ['update:modelValue'],
+  template: '<div data-test="org-filter" />',
 }
 
 function mountPage(stubs: Record<string, unknown> = {}) {
@@ -95,6 +130,7 @@ function mountPage(stubs: Record<string, unknown> = {}) {
         Select: SelectStub,
         Column: true,
         Tag: true,
+        OrgHierarchyFilter: OrgHierarchyFilterStub,
         ...stubs,
       },
     },
@@ -246,6 +282,34 @@ describe('PlanVsActualPage', () => {
       ])
     } finally {
       snapshotDates.value = []
+    }
+  })
+
+  test('forwards multi-org hierarchy selection to summary, hierarchy, and export URL', async () => {
+    routerReplace.mockReset()
+    const original = summaryData.value
+    summaryData.value = { ...original, rows: [{ organization_id: 1 }] }
+    try {
+      const wrapper = mountPage({
+        Button: { props: ['label'], template: '<a :data-label="label" :href="$attrs.href">{{ label }}</a>' },
+      })
+      wrapper.findComponent(OrgHierarchyFilterStub).vm.$emit('update:modelValue', {
+        ministryId: 1,
+        departmentId: 2,
+        divisionIds: [11, 12],
+      })
+      await wrapper.vm.$nextTick()
+
+      expect(requestedSummaryOrgIds.value?.value).toEqual([11, 12])
+      expect(requestedSummaryOrgIds.exact?.value).toBe(true)
+      expect(requestedHierarchyOrgIds.value?.value).toEqual([11, 12])
+      expect(requestedHierarchyOrgIds.exact?.value).toBe(true)
+      const exportHref = wrapper.find('[data-label="ส่งออก Excel"]').attributes('href') ?? ''
+      expect(exportHref).toContain('org_ids=11%2C12')
+      expect(exportHref).toContain('exact_orgs=1')
+      expect(routerReplace).toHaveBeenCalled()
+    } finally {
+      summaryData.value = original
     }
   })
 })

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { Inbox, Download, Upload } from '@lucide/vue'
 import Button from 'primevue/button'
 import QueryErrorState from '@/components/QueryErrorState.vue'
@@ -10,20 +11,30 @@ import Column from 'primevue/column'
 import BudgetStatCards from '@/components/BudgetStatCards.vue'
 import HorizontalBarChart from '@/components/HorizontalBarChart.vue'
 import BudgetSnapshotImportDialog from '@/components/BudgetSnapshotImportDialog.vue'
+import OrgHierarchyFilter from '@/components/OrgHierarchyFilter.vue'
 import { useExecutionReport, useExecutionYears, useUpdateDefaultBudgetView } from '@/queries/useBudgetExecution'
 import { useSnapshotDates } from '@/queries/useBudgetSnapshots'
 import { useMyPermissions } from '@/queries/usePermissions'
 import { executionExportUrl } from '@/api/budgetExecution'
 import { useOrganizationList } from '@/queries/useOrganizations'
 import { useSelectedFiscalYearReady } from '@/queries/useFiscalYears'
+import {
+  buildHierarchyModel,
+  emptyOrgFilterSelection,
+  parseOrgFilterQuery,
+  resolveEffectiveOrgIds,
+  serializeOrgFilterQuery,
+  type OrgFilterSelection,
+} from '@/lib/orgHierarchyFilter'
 import type { BudgetView, ExecutionProject } from '@/types/budget-execution'
 import { numberFormats } from '@/lib/format'
 import { queryClient } from '@/lib/queryClient'
 import { formatThaiDate } from '@/lib/date'
 import { useNotify } from '@/composables/useNotify'
 
+const route = useRoute()
+const router = useRouter()
 const { current: currentFiscalYear, selected: selectedYear, year: readyYear } = useSelectedFiscalYearReady()
-const selectedOrg = ref<number | null>(null)
 const selectedAsOfDate = ref<string | null>(null)
 // The view this browser picked last; null = the default view the server applies.
 const VIEW_STORAGE_KEY = 'budget-execution-view'
@@ -38,10 +49,56 @@ function pickView(next: BudgetView): void {
 const importDialogVisible = ref(false)
 
 const yearsQuery = useExecutionYears()
-const orgQuery = useOrganizationList()
 const snapshotDatesQuery = useSnapshotDates(readyYear)
 const permissionsQuery = useMyPermissions()
-const reportQuery = useExecutionReport(readyYear, selectedOrg, selectedAsOfDate, undefined, selectedView)
+const permissionsLoaded = computed(() => permissionsQuery.data.value !== undefined)
+const orgQuery = useOrganizationList(permissionsLoaded)
+
+const filterSelection = ref<OrgFilterSelection>(emptyOrgFilterSelection())
+const hydratedFromUrl = ref(false)
+const allowedOrgIds = computed<readonly number[] | null>(() => {
+  const perm = permissionsQuery.data.value
+  if (!perm) return null
+  if (perm.is_super_admin || perm.has_all_orgs) return null
+  return perm.organization_ids
+})
+
+watch(
+  [() => orgQuery.data.value, () => permissionsQuery.data.value],
+  ([orgRows, perm]) => {
+    if (hydratedFromUrl.value || !perm || !orgRows || orgRows.length === 0) return
+    const model = buildHierarchyModel(orgRows, allowedOrgIds.value)
+    filterSelection.value = parseOrgFilterQuery(route.query, model)
+    hydratedFromUrl.value = true
+  },
+  { immediate: true },
+)
+
+function updateFilterSelection(next: OrgFilterSelection): void {
+  filterSelection.value = next
+  const serialized = serializeOrgFilterQuery(next)
+  const nextQuery: Record<string, string | string[]> = {}
+  for (const [key, value] of Object.entries(route.query)) {
+    if (key === 'ministry' || key === 'dept' || key === 'orgs') continue
+    if (typeof value === 'string') nextQuery[key] = value
+    else if (Array.isArray(value)) {
+      nextQuery[key] = value.filter((item): item is string => typeof item === 'string')
+    }
+  }
+  Object.assign(nextQuery, serialized)
+  void router.replace({ query: nextQuery })
+}
+
+const effectiveOrgIds = computed(() => resolveEffectiveOrgIds(filterSelection.value))
+const isExactOrgSelection = computed(() => filterSelection.value.divisionIds.length > 0)
+const reportQuery = useExecutionReport(
+  readyYear,
+  effectiveOrgIds,
+  selectedAsOfDate,
+  undefined,
+  selectedView,
+  isExactOrgSelection,
+)
 
 // Year options: data years ∪ current year, deduped, newest first — so the
 // current year is always selectable even before any disbursement is recorded.
@@ -50,11 +107,6 @@ const yearOptions = computed(() => {
   for (const y of yearsQuery.data.value ?? []) years.add(y.fiscal_year)
   return [...years].sort((a, b) => b - a).map((y) => ({ label: `ปีงบ ${y}`, value: y }))
 })
-
-const orgOptions = computed(() => [
-  { label: 'ทุกหน่วยงาน', value: null },
-  ...(orgQuery.data.value ?? []).map((o) => ({ label: o.name_th, value: o.id })),
-])
 
 // null = the latest close-of-period date (server default).
 const asOfOptions = computed(() => [
@@ -93,7 +145,14 @@ const categoryChart = computed(() => reportQuery.data.value?.category_chart ?? {
 const orgChart = computed(() => reportQuery.data.value?.org_chart ?? { labels: [], values: [] })
 
 const exportUrl = computed(() =>
-  executionExportUrl(selectedYear.value, selectedOrg.value, selectedAsOfDate.value, undefined, selectedView.value),
+  executionExportUrl(
+    selectedYear.value,
+    effectiveOrgIds.value,
+    selectedAsOfDate.value,
+    undefined,
+    selectedView.value,
+    isExactOrgSelection.value,
+  ),
 )
 
 const source = computed(() => reportQuery.data.value?.data_source)
@@ -173,7 +232,7 @@ function onImported(): void {
 // Row expansion state — expand a project to reveal its activity rows.
 const expandedRows = ref<Record<number, boolean>>({})
 // Collapse expansions whenever the underlying report changes.
-watch([selectedYear, selectedOrg, selectedAsOfDate, selectedView], () => {
+watch([selectedYear, effectiveOrgIds, selectedAsOfDate, selectedView], () => {
   expandedRows.value = {}
 })
 // The close-of-period list belongs to one fiscal year; reset with the year.
@@ -212,16 +271,6 @@ watch(selectedYear, () => {
           :disabled="asOfDisabled"
           :loading="snapshotDatesQuery.isLoading.value"
         />
-        <Select
-          v-model="selectedOrg"
-          :options="orgOptions"
-          option-label="label"
-          option-value="value"
-          aria-label="เลือกหน่วยงาน"
-          placeholder="ทุกหน่วยงาน"
-          class="w-56"
-          :loading="orgQuery.isLoading.value"
-        />
         <Button
           v-if="canImport"
           label="นำเข้าผลเบิกจ่ายสะสม"
@@ -244,6 +293,15 @@ watch(selectedYear, () => {
         </Button>
       </div>
     </header>
+
+    <OrgHierarchyFilter
+      v-if="permissionsLoaded && ((orgQuery.data.value?.length ?? 0) > 0 || orgQuery.isLoading.value)"
+      :organizations="orgQuery.data.value ?? []"
+      :permissions="permissionsQuery.data.value"
+      :model-value="filterSelection"
+      :loading="orgQuery.isLoading.value"
+      @update:model-value="updateFilterSelection"
+    />
 
     <!-- Data source badge (rendered only once the report has loaded) -->
     <div v-if="source" class="flex flex-wrap items-center gap-2 text-sm">

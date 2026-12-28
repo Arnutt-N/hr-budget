@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { Landmark, Banknote, Wallet, Percent, Download, Inbox } from '@lucide/vue'
 import Button from 'primevue/button'
 import Select from 'primevue/select'
@@ -10,12 +11,22 @@ import Tag from 'primevue/tag'
 import StatCard from '@/components/StatCard.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
+import OrgHierarchyFilter from '@/components/OrgHierarchyFilter.vue'
 import UsedBudgetBreakdown from '@/components/UsedBudgetBreakdown.vue'
 import { useSelectedFiscalYearReady, useFiscalYearOptions } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
+import { useMyPermissions } from '@/queries/usePermissions'
 import { useSnapshotDates } from '@/queries/useBudgetSnapshots'
 import { usePlanVsActualHierarchy, usePlanVsActualSummary } from '@/queries/usePlanVsActual'
 import { planVsActualExportUrl } from '@/api/planVsActual'
+import {
+  buildHierarchyModel,
+  emptyOrgFilterSelection,
+  parseOrgFilterQuery,
+  resolveEffectiveOrgIds,
+  serializeOrgFilterQuery,
+  type OrgFilterSelection,
+} from '@/lib/orgHierarchyFilter'
 import { numberFormats } from '@/lib/format'
 import { formatThaiDate } from '@/lib/date'
 import type {
@@ -26,25 +37,72 @@ import type {
   PlanVsActualRow,
 } from '@/types/plan-vs-actual'
 
+const route = useRoute()
+const router = useRouter()
 const { selected: selectedYear, year: readyYear } = useSelectedFiscalYearReady()
-const selectedOrg = ref<number | null>(null)
 const selectedAsOfDate = ref<string | null>(null)
 
 const yearOptions = useFiscalYearOptions()
-const orgQuery = useOrganizationList()
+const permissionsQuery = useMyPermissions()
+const permissionsLoaded = computed(() => permissionsQuery.data.value !== undefined)
+const orgQuery = useOrganizationList(permissionsLoaded)
 const snapshotDatesQuery = useSnapshotDates(readyYear)
-const summaryQuery = usePlanVsActualSummary(readyYear, selectedOrg, selectedAsOfDate)
-const hierarchyQuery = usePlanVsActualHierarchy(readyYear, selectedOrg, selectedAsOfDate)
+
+const filterSelection = ref<OrgFilterSelection>(emptyOrgFilterSelection())
+const hydratedFromUrl = ref(false)
+const allowedOrgIds = computed<readonly number[] | null>(() => {
+  const perm = permissionsQuery.data.value
+  if (!perm) return null
+  if (perm.is_super_admin || perm.has_all_orgs) return null
+  return perm.organization_ids
+})
+
+watch(
+  [() => orgQuery.data.value, () => permissionsQuery.data.value],
+  ([orgRows, perm]) => {
+    if (hydratedFromUrl.value || !perm || !orgRows || orgRows.length === 0) return
+    const model = buildHierarchyModel(orgRows, allowedOrgIds.value)
+    filterSelection.value = parseOrgFilterQuery(route.query, model)
+    hydratedFromUrl.value = true
+  },
+  { immediate: true },
+)
+
+function updateFilterSelection(next: OrgFilterSelection): void {
+  filterSelection.value = next
+  const serialized = serializeOrgFilterQuery(next)
+  const nextQuery: Record<string, string | string[]> = {}
+  for (const [key, value] of Object.entries(route.query)) {
+    if (key === 'ministry' || key === 'dept' || key === 'orgs') continue
+    if (typeof value === 'string') nextQuery[key] = value
+    else if (Array.isArray(value)) {
+      nextQuery[key] = value.filter((item): item is string => typeof item === 'string')
+    }
+  }
+  Object.assign(nextQuery, serialized)
+  void router.replace({ query: nextQuery })
+}
+
+const effectiveOrgIds = computed(() => resolveEffectiveOrgIds(filterSelection.value))
+const isExactOrgSelection = computed(() => filterSelection.value.divisionIds.length > 0)
+const summaryQuery = usePlanVsActualSummary(
+  readyYear,
+  effectiveOrgIds,
+  selectedAsOfDate,
+  isExactOrgSelection,
+)
+const hierarchyQuery = usePlanVsActualHierarchy(
+  readyYear,
+  effectiveOrgIds,
+  selectedAsOfDate,
+  undefined,
+  isExactOrgSelection,
+)
 
 // The close-of-period list belongs to one fiscal year; reset with the year.
 watch(selectedYear, () => {
   selectedAsOfDate.value = null
 })
-
-const orgOptions = computed(() => [
-  { label: 'ทุกหน่วยงาน', value: null },
-  ...(orgQuery.data.value ?? []).map((o) => ({ label: o.name_th, value: o.id })),
-])
 
 // null = the latest close-of-period date (server default).
 const asOfOptions = computed(() => [
@@ -87,7 +145,8 @@ function formatActual(amount: number): string {
 const exportUrl = computed(() =>
   planVsActualExportUrl({
     fiscal_year: selectedYear.value,
-    org_id: selectedOrg.value,
+    org_ids: effectiveOrgIds.value.length > 0 ? effectiveOrgIds.value : null,
+    exact_orgs: isExactOrgSelection.value,
     as_of_date: selectedAsOfDate.value,
   }),
 )
@@ -257,16 +316,6 @@ const showFlat = computed(() => treeNodes.value.length === 0 && hasRows.value)
           class="w-40"
         />
         <Select
-          v-model="selectedOrg"
-          :options="orgOptions"
-          option-label="label"
-          option-value="value"
-          aria-label="เลือกหน่วยงาน"
-          placeholder="ทุกหน่วยงาน"
-          class="w-56"
-          :loading="orgQuery.isLoading.value"
-        />
-        <Select
           v-model="selectedAsOfDate"
           :options="asOfOptions"
           option-label="label"
@@ -291,6 +340,15 @@ const showFlat = computed(() => treeNodes.value.length === 0 && hasRows.value)
         </Button>
       </div>
     </header>
+
+    <OrgHierarchyFilter
+      v-if="permissionsLoaded && ((orgQuery.data.value?.length ?? 0) > 0 || orgQuery.isLoading.value)"
+      :organizations="orgQuery.data.value ?? []"
+      :permissions="permissionsQuery.data.value"
+      :model-value="filterSelection"
+      :loading="orgQuery.isLoading.value"
+      @update:model-value="updateFilterSelection"
+    />
 
     <!-- Data source badges -->
     <div v-if="report" class="space-y-2 text-sm">

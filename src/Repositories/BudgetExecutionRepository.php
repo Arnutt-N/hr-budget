@@ -33,9 +33,11 @@ final class BudgetExecutionRepository
      * One row per (project, activity) with money sums + quarterly disbursed
      * splits. Quarters follow the Thai fiscal year (Q1 = Oct–Dec).
      *
+     * @param int|list<int>|null $orgId
+     * @param array{sql:string,params:array<int,mixed>}|null $scopeFilter
      * @return array<int,array<string,mixed>>
      */
-    public function breakdownRows(int $fiscalYear, ?int $orgId, ?array $scopeFilter = null): array
+    public function breakdownRows(int $fiscalYear, int|array|null $orgId, ?array $scopeFilter = null): array
     {
         $sql = "SELECT
                     p.id AS project_id,
@@ -59,11 +61,7 @@ final class BudgetExecutionRepository
                 INNER JOIN organizations o ON ds.organization_id = o.id AND o.is_active = 1
                 WHERE ds.fiscal_year = ?";
 
-        $params = [$fiscalYear];
-        if ($orgId !== null) {
-            $sql .= " AND ds.organization_id = ?";
-            $params[] = $orgId;
-        }
+        $params = $this->appendOrgFilter($sql, [$fiscalYear], $orgId);
         $params = $this->appendScope($sql, $params, $scopeFilter);
         // The organization is part of the row identity: combining several orgs
         // under one activity would label their money with a single org name
@@ -76,26 +74,55 @@ final class BudgetExecutionRepository
     /**
      * Total allocated per organization, ranked, for the org chart.
      *
+     * @param int|list<int>|null $orgId
+     * @param array{sql:string,params:array<int,mixed>}|null $scopeFilter
      * @return array<int,array<string,mixed>>
      */
-    public function orgTotals(int $fiscalYear, ?int $orgId, int $limit, ?array $scopeFilter = null): array
+    public function orgTotals(int $fiscalYear, int|array|null $orgId, int $limit, ?array $scopeFilter = null): array
     {
         $sql = "SELECT MAX(o.name_th) AS name, COALESCE(SUM(bt.allocated), 0) AS allocated"
             . self::FROM_JOINED
             . " INNER JOIN organizations o ON ds.organization_id = o.id AND o.is_active = 1
                 WHERE ds.fiscal_year = ?";
 
-        $params = [$fiscalYear];
-        if ($orgId !== null) {
-            $sql .= " AND ds.organization_id = ?";
-            $params[] = $orgId;
-        }
+        $params = $this->appendOrgFilter($sql, [$fiscalYear], $orgId);
         // Scope params must precede the trailing LIMIT ? param.
         $params = $this->appendScope($sql, $params, $scopeFilter);
         $sql .= " GROUP BY o.id ORDER BY SUM(bt.allocated) DESC LIMIT ?";
         $params[] = $limit;
 
         return Database::query($sql, $params);
+    }
+
+    /**
+     * Append single-org or multi-org filter to the WHERE clause.
+     *
+     * @param int|list<int>|null $orgId
+     * @param array<int,mixed> $params
+     * @return array<int,mixed>
+     */
+    private function appendOrgFilter(string &$sql, array $params, int|array|null $orgId): array
+    {
+        if (is_array($orgId)) {
+            if ($orgId === []) {
+                $sql .= " AND 1=0";
+                return $params;
+            }
+            $ids = array_values(array_map('intval', $orgId));
+            $placeholders = implode(',', array_fill(0, count($ids), '?'));
+            $sql .= " AND ds.organization_id IN ({$placeholders})";
+            foreach ($ids as $id) {
+                $params[] = $id;
+            }
+            return $params;
+        }
+
+        if ($orgId !== null) {
+            $sql .= " AND ds.organization_id = ?";
+            $params[] = $orgId;
+        }
+
+        return $params;
     }
 
     /**

@@ -755,4 +755,42 @@ final class BudgetExecutionServiceTest extends TestCase
         $this->assertCount(1, $trackingReport['projects']);
         $this->assertSame(['กองการเจ้าหน้าที่'], $trackingReport['org_chart']['labels']);
     }
+
+    /** @test */
+    public function multi_org_filter_works_for_snapshot_and_tracking_paths(): void
+    {
+        $this->seedSnapshot($this->pdo, [
+            'organization_id' => 1, 'fiscal_year' => 2570, 'snapshot_scope' => 'org_total',
+            'snapshot_date' => '2027-09-30', 'fiscal_month' => 9,
+            'allocated_received' => 1000, 'disbursed' => 400,
+        ]);
+        $this->seedSnapshot($this->pdo, [
+            'organization_id' => 2, 'fiscal_year' => 2570, 'snapshot_scope' => 'org_total',
+            'snapshot_date' => '2027-09-30', 'fiscal_month' => 9,
+            'allocated_received' => 2000, 'disbursed' => 800,
+        ]);
+
+        $snapshotReport = $this->service()->report(2570, [1, 2]);
+        $this->assertNotNull($snapshotReport);
+        $this->assertNull($snapshotReport['organization_id']);
+        $this->assertSame([1, 2], $snapshotReport['organization_ids']);
+        $this->assertSame('หน่วยงานที่เลือก (2 หน่วยงาน)', $snapshotReport['organization_label']);
+        $this->assertSame(3000.0, $snapshotReport['stats']['allocated']);
+
+        $trackingReport = $this->service()->report(2569, [1, 2], null, 'tracking');
+        $this->assertNotNull($trackingReport);
+        $this->assertNull($trackingReport['organization_id']);
+        $this->assertSame([1, 2], $trackingReport['organization_ids']);
+        $this->assertSame('หน่วยงานที่เลือก (2 หน่วยงาน)', $trackingReport['organization_label']);
+        $this->assertSame(3800.0, $trackingReport['stats']['allocated']);
+    }
+
+    /** @test */
+    public function scoped_viewer_is_denied_when_any_requested_org_is_outside_scope(): void
+    {
+        $user = $this->scopedUser(1);
+
+        $this->assertNull($this->service()->report(2569, [1, 2], $user));
+        $this->assertNull($this->service()->exportReport(2569, [1, 2], $user));
+    }
 }
