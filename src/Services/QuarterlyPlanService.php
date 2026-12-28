@@ -138,27 +138,12 @@ final class QuarterlyPlanService
      */
     public function vsActual(array $user, int $fiscalYear, int|array|null $organizationIds = null, bool $exactOrgs = false): ?array
     {
-        $orgIds = $this->resolver->readOrgIds($user);
-        $requestedIds = is_int($organizationIds) ? [$organizationIds] : $organizationIds;
-        if ($requestedIds !== null && $requestedIds !== []) {
-            foreach ($requestedIds as $id) {
-                if (!AccessScopeResolver::allowsOrg($orgIds, $id)) {
-                    return null;
-                }
-            }
-            if ($exactOrgs) {
-                $snapshotOrgIds = $requestedIds;
-            } else {
-                $snapshotOrgIds = $this->resolver->expandDescendants($requestedIds);
-                if ($orgIds !== null) {
-                    $snapshotOrgIds = array_values(array_intersect($snapshotOrgIds, $orgIds));
-                }
-            }
-            $planScope = AccessScopeResolver::idsFilter($snapshotOrgIds);
-        } else {
-            $snapshotOrgIds = $orgIds;
-            $planScope = AccessScopeResolver::idsFilter($orgIds);
+        $resolved = $this->resolver->resolveOrgFilterScope($user, $organizationIds, $exactOrgs);
+        if ($resolved['denied']) {
+            return null;
         }
+        $snapshotOrgIds = $resolved['effectiveOrgIds'];
+        $planScope = AccessScopeResolver::idsFilter($snapshotOrgIds);
 
         $plan = $this->repo->quarterlyTotals($fiscalYear, $planScope);
         $series = $this->snapshots->monthlySeries($fiscalYear, $snapshotOrgIds);
@@ -199,14 +184,10 @@ final class QuarterlyPlanService
             ];
         }
 
-        $singleOrgId = is_int($organizationIds)
-            ? $organizationIds
-            : (is_array($organizationIds) && count($organizationIds) === 1 ? $organizationIds[0] : null);
-
         return [
             'fiscal_year' => $fiscalYear,
-            'organization_id' => $singleOrgId,
-            'organization_ids' => $requestedIds,
+            'organization_id' => $resolved['singleOrgId'],
+            'organization_ids' => $resolved['requestedIds'],
             'data_source' => (string) ($series['data_source'] ?? 'tracking'),
             'as_of_date' => $series['as_of_date'] ?? null,
             'quarters' => $quarters,
