@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
 import { Landmark, Banknote, Wallet, Percent, Download, Inbox } from '@lucide/vue'
 import Button from 'primevue/button'
 import Select from 'primevue/select'
@@ -13,20 +12,13 @@ import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import OrgHierarchyFilter from '@/components/OrgHierarchyFilter.vue'
 import UsedBudgetBreakdown from '@/components/UsedBudgetBreakdown.vue'
+import { useOrgHierarchyFilter } from '@/composables/useOrgHierarchyFilter'
 import { useSelectedFiscalYearReady, useFiscalYearOptions } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
 import { useMyPermissions } from '@/queries/usePermissions'
 import { useSnapshotDates } from '@/queries/useBudgetSnapshots'
 import { usePlanVsActualHierarchy, usePlanVsActualSummary } from '@/queries/usePlanVsActual'
 import { planVsActualExportUrl } from '@/api/planVsActual'
-import {
-  buildHierarchyModel,
-  emptyOrgFilterSelection,
-  parseOrgFilterQuery,
-  resolveEffectiveOrgIds,
-  serializeOrgFilterQuery,
-  type OrgFilterSelection,
-} from '@/lib/orgHierarchyFilter'
 import { numberFormats } from '@/lib/format'
 import { formatThaiDate } from '@/lib/date'
 import type {
@@ -37,54 +29,21 @@ import type {
   PlanVsActualRow,
 } from '@/types/plan-vs-actual'
 
-const route = useRoute()
-const router = useRouter()
 const { selected: selectedYear, year: readyYear } = useSelectedFiscalYearReady()
 const selectedAsOfDate = ref<string | null>(null)
 
 const yearOptions = useFiscalYearOptions()
 const permissionsQuery = useMyPermissions()
-const permissionsLoaded = computed(() => permissionsQuery.data.value !== undefined)
-const orgQuery = useOrganizationList(permissionsLoaded)
+const orgQuery = useOrganizationList(computed(() => permissionsQuery.data.value !== undefined))
 const snapshotDatesQuery = useSnapshotDates(readyYear)
 
-const filterSelection = ref<OrgFilterSelection>(emptyOrgFilterSelection())
-const hydratedFromUrl = ref(false)
-const allowedOrgIds = computed<readonly number[] | null>(() => {
-  const perm = permissionsQuery.data.value
-  if (!perm) return null
-  if (perm.is_super_admin || perm.has_all_orgs) return null
-  return perm.organization_ids
-})
-
-watch(
-  [() => orgQuery.data.value, () => permissionsQuery.data.value],
-  ([orgRows, perm]) => {
-    if (hydratedFromUrl.value || !perm || !orgRows || orgRows.length === 0) return
-    const model = buildHierarchyModel(orgRows, allowedOrgIds.value)
-    filterSelection.value = parseOrgFilterQuery(route.query, model)
-    hydratedFromUrl.value = true
-  },
-  { immediate: true },
-)
-
-function updateFilterSelection(next: OrgFilterSelection): void {
-  filterSelection.value = next
-  const serialized = serializeOrgFilterQuery(next)
-  const nextQuery: Record<string, string | string[]> = {}
-  for (const [key, value] of Object.entries(route.query)) {
-    if (key === 'ministry' || key === 'dept' || key === 'orgs') continue
-    if (typeof value === 'string') nextQuery[key] = value
-    else if (Array.isArray(value)) {
-      nextQuery[key] = value.filter((item): item is string => typeof item === 'string')
-    }
-  }
-  Object.assign(nextQuery, serialized)
-  void router.replace({ query: nextQuery })
-}
-
-const effectiveOrgIds = computed(() => resolveEffectiveOrgIds(filterSelection.value))
-const isExactOrgSelection = computed(() => filterSelection.value.divisionIds.length > 0)
+const {
+  filterSelection,
+  effectiveOrgIds,
+  isExactOrgSelection,
+  permissionsLoaded,
+  updateFilterSelection,
+} = useOrgHierarchyFilter(orgQuery.data, permissionsQuery.data)
 const summaryQuery = usePlanVsActualSummary(
   readyYear,
   effectiveOrgIds,

@@ -14,7 +14,9 @@ import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import ComparisonChart from '@/components/ComparisonChart.vue'
+import OrgHierarchyFilter from '@/components/OrgHierarchyFilter.vue'
 import RowActions from '@/components/RowActions.vue'
+import { useOrgHierarchyFilter } from '@/composables/useOrgHierarchyFilter'
 import { numberFormats } from '@/lib/format'
 import { formatThaiDate } from '@/lib/date'
 import { useDeleteAction } from '@/composables/useDeleteAction'
@@ -40,9 +42,17 @@ const notify = useNotify()
 
 const { selected: selectedYear, year: readyYear } = useSelectedFiscalYearReady()
 const yearOptions = useFiscalYearOptions()
-const selectedOrg = ref<number | null>(null)
-const { data: organizations } = useOrganizationList()
 const { data: permissions } = useMyPermissions()
+const { data: organizations, isLoading: orgsLoading } = useOrganizationList(
+  computed(() => permissions.value !== undefined),
+)
+const {
+  filterSelection,
+  effectiveOrgIds,
+  isExactOrgSelection,
+  permissionsLoaded,
+  updateFilterSelection,
+} = useOrgHierarchyFilter(organizations, permissions)
 
 const canEdit = computed(
   () =>
@@ -51,13 +61,8 @@ const canEdit = computed(
 )
 const { data: plans } = usePlanList(canEdit)
 
-const orgOptions = computed(() => [
-  { label: 'ทุกหน่วยงาน', value: null },
-  ...(organizations.value ?? []).map((o) => ({ label: o.name_th, value: o.id })),
-])
-
-const plansQuery = useQuarterlyPlans(readyYear, selectedOrg)
-const vsQuery = useQuarterlyVsActual(readyYear, selectedOrg)
+const plansQuery = useQuarterlyPlans(readyYear, effectiveOrgIds, undefined, isExactOrgSelection)
+const vsQuery = useQuarterlyVsActual(readyYear, effectiveOrgIds, undefined, isExactOrgSelection)
 
 const { baht, bahtPlain: num } = numberFormats
 
@@ -112,7 +117,7 @@ const dialogTitle = computed(() =>
 function emptyForm(): PlanForm {
   return {
     fiscal_year: selectedYear.value,
-    organization_id: selectedOrg.value,
+    organization_id: effectiveOrgIds.value.length === 1 ? effectiveOrgIds.value[0] : null,
     plan_id: null,
     project_id: null,
     activity_id: null,
@@ -253,20 +258,20 @@ const confirmQuarterlyPlanDelete = useDeleteAction(useDeleteQuarterlyPlan(), { s
           aria-label="เลือกปีงบประมาณ"
           class="w-40"
         />
-        <Select
-          v-model="selectedOrg"
-          :options="orgOptions"
-          option-label="label"
-          option-value="value"
-          aria-label="เลือกหน่วยงาน"
-          placeholder="ทุกหน่วยงาน"
-          class="w-56"
-        />
         <Button v-if="canEdit" label="เพิ่มแผนรายไตรมาส" @click="openCreate">
           <template #icon><Plus aria-hidden="true" class="h-4 w-4 shrink-0" /></template>
         </Button>
       </div>
     </PageHeader>
+
+    <OrgHierarchyFilter
+      v-if="permissionsLoaded && ((organizations?.length ?? 0) > 0 || orgsLoading)"
+      :organizations="organizations ?? []"
+      :permissions="permissions"
+      :model-value="filterSelection"
+      :loading="orgsLoading"
+      @update:model-value="updateFilterSelection"
+    />
 
     <!-- Plan vs actual -->
     <QueryErrorState

@@ -397,6 +397,66 @@ final class AccessScopeResolver
     }
 
     /**
+     * Resolve an optional multi-org filter against the caller's read reach.
+     * Rejects any requested org outside reach (denied = true), and expands
+     * descendants intersected with reach unless $exactOrgs is true.
+     *
+     * @param array<string,mixed> $user
+     * @param int|list<int>|null $requestedOrgIds
+     * @return array{denied:bool, effectiveOrgIds:list<int>|null, singleOrgId:?int, requestedIds:list<int>|null}
+     */
+    public function resolveOrgFilterScope(array $user, int|array|null $requestedOrgIds, bool $exactOrgs = false): array
+    {
+        $reach = $this->readOrgIds($user);
+        if (is_int($requestedOrgIds)) {
+            $requestedIds = [$requestedOrgIds];
+        } elseif (is_array($requestedOrgIds)) {
+            $requestedIds = array_values(array_unique(array_map('intval', $requestedOrgIds)));
+            if ($requestedIds === []) {
+                $requestedIds = null;
+            }
+        } else {
+            $requestedIds = null;
+        }
+
+        if ($requestedIds === null) {
+            return [
+                'denied' => false,
+                'effectiveOrgIds' => $reach,
+                'singleOrgId' => null,
+                'requestedIds' => null,
+            ];
+        }
+
+        foreach ($requestedIds as $id) {
+            if (!self::allowsOrg($reach, $id)) {
+                return [
+                    'denied' => true,
+                    'effectiveOrgIds' => null,
+                    'singleOrgId' => null,
+                    'requestedIds' => $requestedIds,
+                ];
+            }
+        }
+
+        if ($exactOrgs) {
+            $effective = $requestedIds;
+        } else {
+            $effective = $this->expandDescendants($requestedIds);
+            if ($reach !== null) {
+                $effective = array_values(array_intersect($effective, $reach));
+            }
+        }
+
+        return [
+            'denied' => false,
+            'effectiveOrgIds' => $effective,
+            'singleOrgId' => count($requestedIds) === 1 ? $requestedIds[0] : null,
+            'requestedIds' => $requestedIds,
+        ];
+    }
+
+    /**
      * Read reach of a user as an org-id list (null = unrestricted), for
      * services whose reads are org-scoped by orgScopeFilter().
      *

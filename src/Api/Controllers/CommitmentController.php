@@ -61,7 +61,7 @@ final class CommitmentController
                 return;
             }
 
-            $result = $this->service->list($user, $dto->fiscalYear, $dto->orgId(), $status, $budgetSource, $provinceId);
+            $result = $this->service->list($user, $dto->fiscalYear, $dto->orgIds(), $status, $budgetSource, $provinceId, $dto->exactOrgs);
             if ($result === null) {
                 ApiResponse::forbidden(self::READ_DENIED, $exit);
                 return;
@@ -182,7 +182,7 @@ final class CommitmentController
                 ApiResponse::validationFailed($errors, 'ข้อมูลไม่ถูกต้อง', $exit);
                 return;
             }
-            $result = $this->service->summary($user, $dto->fiscalYear, $dto->orgId());
+            $result = $this->service->summary($user, $dto->fiscalYear, $dto->orgIds(), $dto->exactOrgs);
             if ($result === null) {
                 ApiResponse::forbidden(self::READ_DENIED, $exit);
                 return;

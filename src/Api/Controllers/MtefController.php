@@ -43,7 +43,7 @@ final class MtefController
                 ApiResponse::validationFailed($errors, 'ข้อมูลไม่ถูกต้อง', $exit);
                 return;
             }
-            $result = $this->service->summary($user, $dto->fiscalYear, $dto->orgId());
+            $result = $this->service->summary($user, $dto->fiscalYear, $dto->orgIds(), $dto->exactOrgs);
             if ($result === null) {
                 ApiResponse::forbidden(self::READ_DENIED, $exit);
                 return;
@@ -70,7 +70,12 @@ final class MtefController
                 ApiResponse::validationFailed($errors, 'ข้อมูลไม่ถูกต้อง', $exit);
                 return;
             }
-            ApiResponse::ok($this->service->byAgency($user, $dto->fiscalYear), [], $exit);
+            $result = $this->service->byAgency($user, $dto->fiscalYear, $dto->orgIds(), $dto->exactOrgs);
+            if ($result === null) {
+                ApiResponse::forbidden(self::READ_DENIED, $exit);
+                return;
+            }
+            ApiResponse::ok($result, [], $exit);
         } catch (\Throwable $e) {
             error_log("[MtefController::byAgency] {$e->getMessage()}");
             ApiResponse::error('เกิดข้อผิดพลาดในระบบ', 500, null, $exit);
@@ -92,7 +97,7 @@ final class MtefController
                 ApiResponse::validationFailed($errors, 'ข้อมูลไม่ถูกต้อง', $exit);
                 return;
             }
-            $result = $this->service->nonBudgetaryFunds($user, $dto->fiscalYear, $dto->orgId());
+            $result = $this->service->nonBudgetaryFunds($user, $dto->fiscalYear, $dto->orgIds(), $dto->exactOrgs);
             if ($result === null) {
                 ApiResponse::forbidden(self::READ_DENIED, $exit);
                 return;

@@ -33,24 +33,26 @@ final class QuarterlyPlanService
 
     /**
      * @param array<string,mixed> $user
+     * @param int|list<int>|null $organizationIds single org, multi-org list, or null for all in scope
      * @return array<int,array<string,mixed>>|null null = explicit org outside the caller's scope
      */
     public function list(
         array $user,
         int $fiscalYear,
-        ?int $organizationId = null,
+        int|array|null $organizationIds = null,
         ?int $planId = null,
+        bool $exactOrgs = false,
     ): ?array {
-        $orgIds = $this->resolver->readOrgIds($user);
-        if (!AccessScopeResolver::allowsOrg($orgIds, $organizationId)) {
+        $resolved = $this->resolver->resolveOrgFilterScope($user, $organizationIds, $exactOrgs);
+        if ($resolved['denied']) {
             return null;
         }
 
         return $this->repo->list(
             $fiscalYear,
-            $organizationId,
+            null,
             $planId,
-            AccessScopeResolver::idsFilter($orgIds),
+            AccessScopeResolver::idsFilter($resolved['effectiveOrgIds'], 'qp.organization_id'),
         );
     }
 
