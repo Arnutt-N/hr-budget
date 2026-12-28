@@ -90,4 +90,32 @@ final class PlanVsActualQueryDtoTest extends TestCase
         $this->assertSame('รหัสแผนงานไม่ถูกต้อง', $errors['plan_id']);
         $this->assertSame('รูปแบบวันที่ต้องเป็น YYYY-MM-DD', $errors['as_of_date']);
     }
+
+    public function test_parses_org_ids_and_exact_orgs_with_precedence_over_org_id(): void
+    {
+        $_GET = [
+            'fiscal_year' => '2570',
+            'org_ids' => '19, 8, 19',
+            'org_id' => '99',
+            'exact_orgs' => '1',
+        ];
+
+        $dto = PlanVsActualQueryDto::fromQueryString();
+
+        $this->assertSame([], $dto->validate());
+        $this->assertSame([19, 8], $dto->orgIds());
+        $this->assertTrue($dto->exactOrgs);
+    }
+
+    public function test_rejects_malformed_org_ids(): void
+    {
+        $_GET = [
+            'fiscal_year' => '2570',
+            'org_ids' => '19,abc',
+        ];
+
+        $errors = PlanVsActualQueryDto::fromQueryString()->validate();
+
+        $this->assertSame('รหัสหน่วยงานไม่ถูกต้อง', $errors['org_ids']);
+    }
 }

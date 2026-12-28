@@ -64,28 +64,32 @@ final class BudgetExecutionService
      * It only matters for a year whose reports have such rows; null means the
      * default an admin has set.
      *
+     * @param int|list<int>|null $orgId
      * @return array|null null = caller denied (org outside scope / no scope)
      */
     public function report(
         int $fiscalYear,
-        ?int $orgId,
+        int|array|null $orgId,
         ?array $user = null,
         ?string $source = null,
         ?string $asOfDate = null,
         ?string $view = null,
     ): ?array {
-        $scope = $this->scopeResolver->resolveReportScope($user, $orgId, 'ds.organization_id');
+        $requestedIds = $this->normalizeOrgIds($orgId);
+        $scope = $this->scopeResolver->resolveReportScope($user, null, 'ds.organization_id');
         if ($scope['denied']) {
             return null;
         }
-        $filter = $scope['filter'];
-
-        $orgIds = $scope['orgIds'];
-        if ($orgId !== null) {
-            // An explicit org narrows the snapshot lookup even for an
-            // unrestricted caller.
-            $orgIds = [$orgId];
+        if ($requestedIds !== null && $scope['orgIds'] !== null) {
+            foreach ($requestedIds as $id) {
+                if (!in_array($id, $scope['orgIds'], true)) {
+                    return null;
+                }
+            }
         }
+        $filter = $scope['filter'];
+        $orgIds = $requestedIds ?? $scope['orgIds'];
+
         $canSwitchView = $this->snapshotBuilder->canSwitchView($fiscalYear, $orgIds, $source);
         $defaultView = $canSwitchView ? $this->defaultView() : null;
         $view = $defaultView === null
@@ -101,7 +105,7 @@ final class BudgetExecutionService
 
         $rows = $snapshotScope !== null
             ? $this->snapshotBuilder->breakdownRows($fiscalYear, $orgIds, $asOfDate, $snapshotScope, $view)
-            : $this->repo->breakdownRows($fiscalYear, $orgId, $filter);
+            : $this->repo->breakdownRows($fiscalYear, $requestedIds, $filter);
 
         $grouped = [];
         foreach ($rows as $row) {
@@ -144,13 +148,18 @@ final class BudgetExecutionService
         $rankKey = $view === BudgetSnapshotViews::SPENDER ? 'net_budget' : 'allocated';
         usort($projects, static fn (array $a, array $b): int => $b[$rankKey] <=> $a[$rankKey]);
 
-        $organizationLabel = $orgId !== null
-            ? $this->organizationLabel($projects, $orgId)
-            : ($scope['orgIds'] === null ? 'ทุกหน่วยงาน' : 'เฉพาะหน่วยงานตามสิทธิ์');
+        if ($requestedIds === null) {
+            $organizationLabel = $scope['orgIds'] === null ? 'ทุกหน่วยงาน' : 'เฉพาะหน่วยงานตามสิทธิ์';
+        } elseif (count($requestedIds) === 1) {
+            $organizationLabel = $this->organizationLabel($projects, $requestedIds[0]);
+        } else {
+            $organizationLabel = 'หน่วยงานที่เลือก (' . count($requestedIds) . ' หน่วยงาน)';
+        }
 
         return [
             'fiscal_year' => $fiscalYear,
-            'organization_id' => $orgId,
+            'organization_id' => $requestedIds !== null && count($requestedIds) === 1 ? $requestedIds[0] : null,
+            'organization_ids' => $requestedIds,
             'organization_label' => $organizationLabel,
             'grain' => $snapshotScope ?? 'activity',
             'data_source' => $useSnapshots ? 'snapshot' : 'tracking',
@@ -163,7 +172,7 @@ final class BudgetExecutionService
             'category_chart' => $this->categoryChart($projects, $rankKey),
             // Derived from the same rows as the table for a snapshot year, so
             // the chart can never disagree with (or empty out ahead of) it.
-            'org_chart' => $useSnapshots ? $this->snapshotBuilder->orgChart($rows, $view) : $this->orgChart($fiscalYear, $orgId, $filter),
+            'org_chart' => $useSnapshots ? $this->snapshotBuilder->orgChart($rows, $view) : $this->orgChart($fiscalYear, $requestedIds, $filter),
         ];
     }
 
@@ -227,12 +236,13 @@ final class BudgetExecutionService
      * Tracking rows export '' for allocated_pba and as_of_date (no such
      * figures exist for monthly flows).
      *
+     * @param int|list<int>|null $orgId
      * @return array{rows:array<int,array<string,mixed>>,data_source:string,as_of_date:?string,view:?string}|null
      *         null = caller denied; view null = the year has only one view
      */
     public function exportReport(
         int $fiscalYear,
-        ?int $orgId,
+        int|array|null $orgId,
         ?array $user = null,
         ?string $source = null,
         ?string $asOfDate = null,
@@ -280,11 +290,12 @@ final class BudgetExecutionService
     }
 
     /**
+     * @param int|list<int>|null $orgId
      * @return array<int,array<string,mixed>>|null null = caller denied
      */
     public function exportRows(
         int $fiscalYear,
-        ?int $orgId,
+        int|array|null $orgId,
         ?array $user = null,
         ?string $source = null,
         ?string $asOfDate = null,
@@ -456,8 +467,25 @@ final class BudgetExecutionService
         return ['labels' => array_values($labels), 'values' => array_values($values)];
     }
 
-    /** @return array{labels:list<string>,values:list<float>} */
-    private function orgChart(int $fiscalYear, ?int $orgId, ?array $filter): array
+    /**
+     * @param int|list<int>|null $orgId
+     * @return list<int>|null
+     */
+    private function normalizeOrgIds(int|array|null $orgId): ?array
+    {
+        if (is_array($orgId)) {
+            $ids = array_values(array_unique(array_map('intval', $orgId)));
+            return $ids === [] ? null : $ids;
+        }
+
+        return $orgId !== null ? [$orgId] : null;
+    }
+
+    /**
+     * @param int|list<int>|null $orgId
+     * @return array{labels:list<string>,values:list<float>}
+     */
+    private function orgChart(int $fiscalYear, int|array|null $orgId, ?array $filter): array
     {
         $rows = $this->repo->orgTotals($fiscalYear, $orgId, self::ORG_CHART_LIMIT, $filter);
 

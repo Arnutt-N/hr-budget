@@ -1,19 +1,35 @@
 import { apiFetch } from '@/composables/useApi'
 import { apiUrl } from '@/api/base'
+import { appendOrgIdsParam } from '@/lib/orgHierarchyFilter'
 import type { ApiResponse } from '@/types/api'
 import type { BudgetDataSource } from '@/types/budget-snapshot'
 import type { BudgetView, ExecutionReport, ExecutionYear } from '@/types/budget-execution'
 
+function appendBudgetExecutionOrgParams(
+  params: URLSearchParams,
+  org?: number | readonly number[] | null,
+  exactOrgs?: boolean,
+): void {
+  if (typeof org === 'number') {
+    if (org > 0) params.set('org', String(org))
+    return
+  }
+  if (Array.isArray(org)) {
+    appendOrgIdsParam(params, [...org], exactOrgs)
+  }
+}
+
 export async function fetchExecutionReport(
   year?: number,
-  org?: number | null,
+  org?: number | readonly number[] | null,
   asOfDate?: string | null,
   source?: BudgetDataSource,
   view?: BudgetView | null,
+  exactOrgs?: boolean,
 ): Promise<ApiResponse<ExecutionReport>> {
   const params = new URLSearchParams()
   if (year) params.set('year', String(year))
-  if (org) params.set('org', String(org))
+  appendBudgetExecutionOrgParams(params, org, exactOrgs)
   if (asOfDate) params.set('as_of_date', asOfDate)
   if (source) params.set('source', source)
   if (view) params.set('view', view)
@@ -40,13 +56,14 @@ export async function updateDefaultBudgetView(view: BudgetView): Promise<ApiResp
  */
 export function executionExportUrl(
   year: number,
-  org?: number | null,
+  org?: number | readonly number[] | null,
   asOfDate?: string | null,
   source?: BudgetDataSource,
   view?: BudgetView | null,
+  exactOrgs?: boolean,
 ): string {
   const params = new URLSearchParams({ year: String(year) })
-  if (org) params.set('org', String(org))
+  appendBudgetExecutionOrgParams(params, org, exactOrgs)
   if (asOfDate) params.set('as_of_date', asOfDate)
   if (source) params.set('source', source)
   if (view) params.set('view', view)

@@ -24,6 +24,8 @@ final class PlanVsActualQueryDto
         public readonly ?string $orgIdParam = null,
         public readonly ?string $planIdParam = null,
         public readonly ?string $asOfDate = null,
+        public readonly ?string $orgIdsParam = null,
+        public readonly bool $exactOrgs = false,
     ) {}
 
     /** @param array{current?: int}|null $fiscalYearConfig */
@@ -42,6 +44,8 @@ final class PlanVsActualQueryDto
             orgIdParam: self::queryString('org_id'),
             planIdParam: self::queryString('plan_id'),
             asOfDate: self::queryString('as_of_date'),
+            orgIdsParam: self::queryString('org_ids'),
+            exactOrgs: ($_GET['exact_orgs'] ?? null) === '1',
         );
     }
 
@@ -54,8 +58,9 @@ final class PlanVsActualQueryDto
             $errors['fiscal_year'] = 'ปีงบประมาณไม่ถูกต้อง';
         }
 
-        if ($this->orgIdParam !== null && !$this->isPositiveInt($this->orgIdParam)) {
-            $errors['org_id'] = 'รหัสหน่วยงานไม่ถูกต้อง';
+        $parsedOrgs = OrgIdsParser::parse($this->orgIdsParam, $this->orgIdParam);
+        if (!$parsedOrgs['ok']) {
+            $errors[$parsedOrgs['field'] ?? 'org_ids'] = $parsedOrgs['error'] ?? 'รหัสหน่วยงานไม่ถูกต้อง';
         }
 
         if ($this->planIdParam !== null && !$this->isPositiveInt($this->planIdParam)) {
@@ -67,6 +72,16 @@ final class PlanVsActualQueryDto
         }
 
         return $errors;
+    }
+
+    /**
+     * Safe only after validate() returned no errors.
+     *
+     * @return list<int>|null
+     */
+    public function orgIds(): ?array
+    {
+        return OrgIdsParser::parse($this->orgIdsParam, $this->orgIdParam)['ids'];
     }
 
     /** Safe only after validate() returned no errors. */

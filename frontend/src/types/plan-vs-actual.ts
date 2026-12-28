@@ -8,6 +8,8 @@
 export interface PlanVsActualQueryParams {
   fiscal_year: number
   org_id?: number | null
+  org_ids?: readonly number[] | null
+  exact_orgs?: boolean
   plan_id?: number | null
   as_of_date?: string | null
 }
@@ -93,6 +95,7 @@ export interface PlanVsActualActivityNode extends PlanVsActualNodeTotals {
 export interface PlanVsActualEnvelope {
   fiscal_year: number
   organization_id: number | null
+  organization_ids?: number[] | null
   organization_label?: string
   grain?: string
   scope: 'all' | 'subtree'

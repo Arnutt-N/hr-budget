@@ -49,12 +49,13 @@ final class PlanVsActualService
     /**
      * Flat report: summary cards plus one row per merged grain.
      *
+     * @param int|list<int>|null $orgId
      * @param array<string,mixed>|null $user null = unrestricted (tests / legacy callers)
      * @return array<string,mixed>|null null = caller denied
      */
     public function summary(
         int $fiscalYear,
-        ?int $orgId = null,
+        int|array|null $orgId = null,
         ?array $user = null,
         ?string $asOfDate = null,
         ?int $planId = null,
@@ -66,7 +67,8 @@ final class PlanVsActualService
 
         return [
             'fiscal_year' => $fiscalYear,
-            'organization_id' => $orgId,
+            'organization_id' => $report['organization_id'],
+            'organization_ids' => $report['organization_ids'],
             'organization_label' => $report['organization_label'],
             'grain' => $report['granularity'],
             'scope' => $report['scope'],
@@ -81,12 +83,13 @@ final class PlanVsActualService
     /**
      * Nested plan -> project -> activity -> expense_type tree for the SPA.
      *
+     * @param int|list<int>|null $orgId
      * @param array<string,mixed>|null $user null = unrestricted (tests / legacy callers)
      * @return array<string,mixed>|null null = caller denied
      */
     public function hierarchy(
         int $fiscalYear,
-        ?int $orgId = null,
+        int|array|null $orgId = null,
         ?int $planId = null,
         ?array $user = null,
         ?string $asOfDate = null,
@@ -98,7 +101,8 @@ final class PlanVsActualService
 
         return [
             'fiscal_year' => $fiscalYear,
-            'organization_id' => $orgId,
+            'organization_id' => $report['organization_id'],
+            'organization_ids' => $report['organization_ids'],
             'organization_label' => $report['organization_label'],
             'grain' => $report['granularity'],
             'plan_id' => $planId,
@@ -114,28 +118,37 @@ final class PlanVsActualService
     /**
      * Read both silos, enforce scope, and merge them on the canonical grain.
      *
+     * @param int|list<int>|null $orgId
      * @param array<string,mixed>|null $user
      * @return array<string,mixed>|null null = caller denied
      */
     private function build(
         int $fiscalYear,
-        ?int $orgId,
+        int|array|null $orgId,
         ?int $planId,
         ?array $user,
         ?string $asOfDate,
     ): ?array {
-        $scope = $this->scopeResolver->resolveReportScope($user, $orgId, self::ORG_EXPR);
+        $requestedIds = $this->normalizeOrgIds($orgId);
+        $scope = $this->scopeResolver->resolveReportScope($user, null, self::ORG_EXPR);
         if ($scope['denied']) {
             return null;
         }
+        if ($requestedIds !== null && $scope['orgIds'] !== null) {
+            foreach ($requestedIds as $id) {
+                if (!in_array($id, $scope['orgIds'], true)) {
+                    return null;
+                }
+            }
+        }
 
         $planRows = $this->repo->planRows($fiscalYear, $scope['filter']);
-        $snapshotOrgIds = $orgId !== null ? [$orgId] : $scope['orgIds'];
+        $snapshotOrgIds = $requestedIds ?? $scope['orgIds'];
         $actualRows = $this->snapshotRepo->hasSnapshots($fiscalYear, $snapshotOrgIds, 'activity_item')
             ? $this->snapshotRepo->latestActivityBreakdown(
                 $fiscalYear,
-                $orgId,
-                AccessScopeResolver::idsFilter($scope['orgIds']),
+                null,
+                AccessScopeResolver::idsFilter($snapshotOrgIds),
                 $asOfDate,
             )
             : [];
@@ -150,17 +163,17 @@ final class PlanVsActualService
                 static fn (array $row): bool => (int) ($row['plan_id'] ?? 0) === $planId
             ));
         }
-        if ($orgId !== null) {
-            // An explicit org narrows both sides even for an unrestricted
-            // caller; the plan query itself only knows the RBAC scope.
+        if ($requestedIds !== null) {
+            // An explicit org selection narrows both sides even for an
+            // unrestricted caller; the plan query itself only knows RBAC scope.
             $planRows = array_values(array_filter(
                 $planRows,
-                static fn (array $row): bool => (int) ($row['organization_id'] ?? 0) === $orgId
+                static fn (array $row): bool => in_array((int) ($row['organization_id'] ?? 0), $requestedIds, true)
             ));
         }
 
         $granularity = $actualRows === [] ? 'org_only' : 'activity';
-        $organizationLabel = $this->organizationLabel($scope, $orgId);
+        $organizationLabel = $this->organizationLabel($scope, $requestedIds);
 
         $merged = [];
         foreach ($planRows as $row) {
@@ -208,6 +221,8 @@ final class PlanVsActualService
 
         return [
             'scope' => $scope['scope'],
+            'organization_id' => $requestedIds !== null && count($requestedIds) === 1 ? $requestedIds[0] : null,
+            'organization_ids' => $requestedIds,
             'organization_label' => $organizationLabel,
             'data_source' => $dataSource,
             'granularity' => $granularity,
@@ -364,14 +379,34 @@ final class PlanVsActualService
         return $numerator > 0 && ($numerator / $denominator * 100) < 0.01 ? 'below_threshold' : 'ok';
     }
 
-    /** @param array<string,mixed> $scope */
-    private function organizationLabel(array $scope, ?int $orgId): string
+    /**
+     * @param int|list<int>|null $orgId
+     * @return list<int>|null
+     */
+    private function normalizeOrgIds(int|array|null $orgId): ?array
     {
-        if ($orgId !== null) {
+        if (is_array($orgId)) {
+            $ids = array_values(array_unique(array_map('intval', $orgId)));
+            return $ids === [] ? null : $ids;
+        }
+
+        return $orgId !== null ? [$orgId] : null;
+    }
+
+    /**
+     * @param array<string,mixed> $scope
+     * @param list<int>|null $requestedIds
+     */
+    private function organizationLabel(array $scope, ?array $requestedIds): string
+    {
+        if ($requestedIds === null) {
+            return ($scope['scope'] ?? 'all') === 'all' ? 'ทุกหน่วยงาน' : 'เฉพาะหน่วยงานตามสิทธิ์';
+        }
+        if (count($requestedIds) === 1) {
             return 'หน่วยงานที่เลือก';
         }
 
-        return ($scope['scope'] ?? 'all') === 'all' ? 'ทุกหน่วยงาน' : 'เฉพาะหน่วยงานตามสิทธิ์';
+        return 'หน่วยงานที่เลือก (' . count($requestedIds) . ' หน่วยงาน)';
     }
 
     /**

@@ -58,4 +58,22 @@ describe('plan-vs-actual API request shapes', () => {
       planVsActualExportUrl({ fiscal_year: 2569, org_id: 7, as_of_date: '2026-09-30' }),
     ).toBe('/api/v1/plan-vs-actual/export?fiscal_year=2569&org_id=7&as_of_date=2026-09-30')
   })
+
+  test('serializes org_ids and exact_orgs when multiple orgs are selected', async () => {
+    await fetchPlanVsActualSummary({
+      fiscal_year: 2570,
+      org_ids: [11, 12],
+      exact_orgs: true,
+    })
+    expect(lastCall()[0]).toBe(
+      '/api/v1/plan-vs-actual/summary?fiscal_year=2570&org_ids=11%2C12&exact_orgs=1',
+    )
+    expect(
+      planVsActualExportUrl({
+        fiscal_year: 2570,
+        org_ids: [11, 12],
+        exact_orgs: true,
+      }),
+    ).toBe('/api/v1/plan-vs-actual/export?fiscal_year=2570&org_ids=11%2C12&exact_orgs=1')
+  })
 })

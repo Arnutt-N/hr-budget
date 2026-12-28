@@ -505,4 +505,31 @@ final class PlanVsActualServiceTest extends TestCase
         $this->assertSame('all', $report['scope']);
         $this->assertSame(1700.0, $report['summary']['plan_allocated_pba']);
     }
+
+    /** @test */
+    public function filters_summary_and_hierarchy_to_multiple_orgs(): void
+    {
+        $this->seedActivitySnapshots();
+
+        $summary = $this->service()->summary(2570, [1, 2], ['id' => 1, 'role' => 'admin']);
+        $hierarchy = $this->service()->hierarchy(2570, [1, 2], null, ['id' => 1, 'role' => 'admin']);
+
+        $this->assertNotNull($summary);
+        $this->assertNotNull($hierarchy);
+        $this->assertNull($summary['organization_id']);
+        $this->assertSame([1, 2], $summary['organization_ids']);
+        $this->assertSame('หน่วยงานที่เลือก (2 หน่วยงาน)', $summary['organization_label']);
+        $this->assertSame(1700.0, $summary['summary']['plan_allocated_pba']);
+        $this->assertSame([1, 2], $hierarchy['organization_ids']);
+        $this->assertSame('หน่วยงานที่เลือก (2 หน่วยงาน)', $hierarchy['organization_label']);
+    }
+
+    /** @test */
+    public function scoped_viewer_is_denied_when_any_requested_org_is_outside_scope(): void
+    {
+        $user = $this->scopedUser(1);
+
+        $this->assertNull($this->service()->summary(2570, [1, 2], $user));
+        $this->assertNull($this->service()->hierarchy(2570, [1, 2], null, $user));
+    }
 }

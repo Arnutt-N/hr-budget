@@ -48,7 +48,13 @@ final class PlanVsActualController
                 return;
             }
 
-            $result = $this->service->summary($dto->fiscalYear, $dto->orgId(), $user, $dto->asOfDate);
+            $resolved = $this->resolveOrgIds($dto, $user);
+            if ($resolved['forbidden']) {
+                ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงข้อมูลหน่วยงานนี้', $exit);
+                return;
+            }
+
+            $result = $this->service->summary($dto->fiscalYear, $resolved['orgIds'], $user, $dto->asOfDate);
             if ($result === null) {
                 ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงข้อมูลหน่วยงานนี้', $exit);
                 return;
@@ -76,9 +82,15 @@ final class PlanVsActualController
                 return;
             }
 
+            $resolved = $this->resolveOrgIds($dto, $user);
+            if ($resolved['forbidden']) {
+                ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงข้อมูลหน่วยงานนี้', $exit);
+                return;
+            }
+
             $result = $this->service->hierarchy(
                 $dto->fiscalYear,
-                $dto->orgId(),
+                $resolved['orgIds'],
                 $dto->planId(),
                 $user,
                 $dto->asOfDate,
@@ -110,7 +122,13 @@ final class PlanVsActualController
                 return;
             }
 
-            $report = $this->service->summary($dto->fiscalYear, $dto->orgId(), $user, $dto->asOfDate, $dto->planId());
+            $resolved = $this->resolveOrgIds($dto, $user);
+            if ($resolved['forbidden']) {
+                ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงข้อมูลหน่วยงานนี้', $exit);
+                return;
+            }
+
+            $report = $this->service->summary($dto->fiscalYear, $resolved['orgIds'], $user, $dto->asOfDate, $dto->planId());
             if ($report === null) {
                 ApiResponse::forbidden('ไม่มีสิทธิ์เข้าถึงข้อมูลหน่วยงานนี้', $exit);
                 return;
@@ -127,6 +145,41 @@ final class PlanVsActualController
             error_log("[PlanVsActualController::export] {$e->getMessage()}");
             ApiResponse::error('สร้างไฟล์ส่งออกไม่สำเร็จ', 500, null, $exit);
         }
+    }
+
+    /**
+     * Resolve requested org filter IDs against caller reach and expand
+     * descendants unless ?exact_orgs=1 is set.
+     *
+     * @param array<string,mixed> $user
+     * @return array{forbidden:bool, orgIds:list<int>|null}
+     */
+    private function resolveOrgIds(PlanVsActualQueryDto $dto, array $user): array
+    {
+        $ids = $dto->orgIds();
+        if ($ids === null) {
+            return ['forbidden' => false, 'orgIds' => null];
+        }
+
+        $reach = $this->resolver->readOrgIds($user);
+        if ($reach !== null) {
+            foreach ($ids as $id) {
+                if (!in_array($id, $reach, true)) {
+                    return ['forbidden' => true, 'orgIds' => null];
+                }
+            }
+        }
+
+        if ($dto->exactOrgs) {
+            return ['forbidden' => false, 'orgIds' => $ids];
+        }
+
+        $expanded = $this->resolver->expandDescendants($ids);
+        if ($reach !== null) {
+            $expanded = array_values(array_intersect($expanded, $reach));
+        }
+
+        return ['forbidden' => false, 'orgIds' => $expanded];
     }
 
     /**

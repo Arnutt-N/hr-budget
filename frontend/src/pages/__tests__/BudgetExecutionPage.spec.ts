@@ -28,17 +28,35 @@ function report(overrides: Partial<ExecutionReport> = {}): ExecutionReport {
   }
 }
 
+const routerReplace = vi.fn()
 const state = {
   data: ref<ExecutionReport | undefined>(report()),
   isSuperAdmin: ref(true),
   requestedView: null as Ref<BudgetView | null> | null,
+  requestedOrgIds: null as Ref<number[]> | null,
+  requestedExactOrgs: null as Ref<boolean> | null,
   setDefault: vi.fn(),
   notifySuccess: vi.fn(),
+  organizations: ref([{ id: 1, name_th: 'กระทรวง', parent_id: null, level: 0, is_active: true }]),
 }
+
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ query: {} }),
+  useRouter: () => ({ replace: routerReplace }),
+}))
 
 vi.mock('@/queries/useBudgetExecution', () => ({
   useExecutionYears: () => ({ data: ref([]) }),
-  useExecutionReport: (_y: unknown, _o: unknown, _d: unknown, _s: unknown, view: Ref<BudgetView | null>) => {
+  useExecutionReport: (
+    _y: unknown,
+    o: Ref<number[]>,
+    _d: unknown,
+    _s: unknown,
+    view: Ref<BudgetView | null>,
+    exact?: Ref<boolean>,
+  ) => {
+    state.requestedOrgIds = o
+    state.requestedExactOrgs = exact ?? null
     state.requestedView = view
     return { data: state.data, isLoading: ref(false), isError: ref(false), error: ref(null), refetch: vi.fn() }
   },
@@ -48,9 +66,18 @@ vi.mock('@/queries/useBudgetExecution', () => ({
 }))
 vi.mock('@/queries/useBudgetSnapshots', () => ({ useSnapshotDates: () => ({ data: ref([]), isLoading: ref(false) }) }))
 vi.mock('@/queries/usePermissions', () => ({
-  useMyPermissions: () => ({ data: ref({ is_super_admin: state.isSuperAdmin.value, permissions: [] }) }),
+  useMyPermissions: () => ({
+    data: ref({
+      is_super_admin: state.isSuperAdmin.value,
+      has_all_orgs: state.isSuperAdmin.value,
+      organization_ids: [],
+      permissions: [],
+    }),
+  }),
 }))
-vi.mock('@/queries/useOrganizations', () => ({ useOrganizationList: () => ({ data: ref([]), isLoading: ref(false) }) }))
+vi.mock('@/queries/useOrganizations', () => ({
+  useOrganizationList: () => ({ data: state.organizations, isLoading: ref(false) }),
+}))
 vi.mock('@/composables/useNotify', () => ({ useNotify: () => ({ success: state.notifySuccess }) }))
 vi.mock('@/queries/useFiscalYears', () => ({
   useSelectedFiscalYearReady: () => ({ current: ref(2569), selected: ref(2569), year: ref(2569) }),
@@ -69,12 +96,19 @@ const Button = { props: ['label'], template: '<button :data-label="label" :href=
 const DataTable = { props: ['value'], provide(this: { value: unknown[] }) { return { row: this.value[0] } }, template: '<div><slot /></div>' }
 const Column = { props: ['header'], inject: ['row'], template: '<div :data-column="header">{{ header }} <slot name="body" :data="row" /></div>' }
 
+const OrgHierarchyFilterStub = {
+  name: 'OrgHierarchyFilter',
+  props: ['modelValue', 'organizations', 'permissions', 'loading'],
+  emits: ['update:modelValue'],
+  template: '<div data-test="org-filter" />',
+}
+
 function render() {
   return mount(BudgetExecutionPage, {
     global: {
       stubs: {
         Button, Column, DataTable, SelectButton, Select: true, HorizontalBarChart: true,
-        BudgetSnapshotImportDialog: true, QueryErrorState: true,
+        BudgetSnapshotImportDialog: true, QueryErrorState: true, OrgHierarchyFilter: OrgHierarchyFilterStub,
       },
     },
   })
@@ -83,6 +117,7 @@ function render() {
 describe('BudgetExecutionPage views', () => {
   beforeEach(() => {
     localStorage.clear()
+    routerReplace.mockReset()
     state.notifySuccess.mockReset()
     state.data.value = report()
     state.isSuperAdmin.value = true
@@ -176,5 +211,22 @@ describe('BudgetExecutionPage views', () => {
     state.data.value = report({ view: 'owner', projects: [] })
 
     expect(render().text()).toContain('หน่วยงานนี้ไม่ได้เป็นเจ้าของงบ')
+  })
+
+  it('forwards multi-org hierarchy selection to report query, export URL, and URL query', async () => {
+    const wrapper = render()
+    wrapper.findComponent(OrgHierarchyFilterStub).vm.$emit('update:modelValue', {
+      ministryId: 1,
+      departmentId: 2,
+      divisionIds: [11, 12],
+    })
+    await flushPromises()
+
+    expect(state.requestedOrgIds?.value).toEqual([11, 12])
+    expect(state.requestedExactOrgs?.value).toBe(true)
+    const exportHref = wrapper.find('[data-label="ส่งออก Excel"]').attributes('href') ?? ''
+    expect(exportHref).toContain('org_ids=11%2C12')
+    expect(exportHref).toContain('exact_orgs=1')
+    expect(routerReplace).toHaveBeenCalled()
   })
 })
