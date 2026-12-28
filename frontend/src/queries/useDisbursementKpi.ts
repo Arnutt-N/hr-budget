@@ -4,6 +4,7 @@ import {
   fetchDisbursementKpi, fetchDisbursementKpiSettings, saveDisbursementKpiSettings,
 } from '@/api/disbursementKpi'
 import { requireData } from '@/composables/useApi'
+import { orgIdsQueryKey, type OrgIdsInput } from '@/lib/orgHierarchyFilter'
 import type { SaveDisbursementKpi } from '@/types/disbursement-kpi'
 
 const SETTINGS_KEY = ['disbursement-kpi'] as const
@@ -34,11 +35,23 @@ export function useSaveDisbursementKpiSettings() {
   })
 }
 
-export function useDisbursementKpi(year: Ref<number | undefined>, orgId: Ref<number | null>) {
+export function useDisbursementKpi(
+  year: Ref<number | undefined>,
+  orgIds: Ref<OrgIdsInput>,
+  exactOrgs?: Ref<boolean>,
+) {
   return useQuery({
-    queryKey: computed(() => [...RESULT_KEY, year.value ?? null, orgId.value]),
+    queryKey: computed(() => [
+      ...RESULT_KEY,
+      year.value ?? null,
+      orgIdsQueryKey(orgIds.value, exactOrgs?.value ?? false),
+    ]),
     queryFn: async () => {
-      const res = await fetchDisbursementKpi(year.value as number, orgId.value)
+      const res = await fetchDisbursementKpi(
+        year.value as number,
+        orgIds.value,
+        exactOrgs?.value ?? false,
+      )
       return requireData(res, 'โหลดตัวชี้วัดการเบิกจ่ายไม่สำเร็จ')
     },
     enabled: computed(() => (year.value ?? 0) > 0),

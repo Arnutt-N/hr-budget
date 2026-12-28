@@ -1,12 +1,17 @@
 <script setup lang="ts">
-import { computed, toRef } from 'vue'
+import { computed } from 'vue'
 import { Inbox } from '@lucide/vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import { useExpenseTypes } from '@/queries/useDashboard'
 import { bahtPlain } from '@/lib/format'
 import type { ExpenseTypeMoney } from '@/types/dashboard'
 
-const props = defineProps<{ year: number | undefined; orgId: number | null }>()
+const props = defineProps<{
+  year: number | undefined
+  orgId?: number | null
+  orgIds?: number[]
+  exactOrgs?: boolean
+}>()
 
 // Checked as pairs on the card colour (#1e293b) for colour-blind separation and contrast.
 const NATURE_COLORS = { recurring: '#8b5cf6', capital: '#e76624', unspecified: '#64748b' }
@@ -22,7 +27,12 @@ const MEASURES = [
   { key: 'total_used', label: 'ใช้ไป' },
 ] as const
 
-const query = useExpenseTypes(toRef(props, 'year'), toRef(props, 'orgId'))
+const yearRef = computed(() => props.year)
+const orgScopeRef = computed(() =>
+  props.orgIds !== undefined ? props.orgIds : props.orgId != null ? [props.orgId] : [],
+)
+const exactOrgsRef = computed(() => props.exactOrgs ?? false)
+const query = useExpenseTypes(yearRef, orgScopeRef, exactOrgsRef)
 const data = computed(() => query.data.value)
 const types = computed(() => data.value?.types ?? [])
 const unspecified = computed(() => data.value?.unspecified ?? null)
