@@ -16,7 +16,9 @@ import FormField from '@/components/FormField.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import CommitmentSchedulesTimeline from '@/components/CommitmentSchedulesTimeline.vue'
+import OrgHierarchyFilter from '@/components/OrgHierarchyFilter.vue'
 import RowActions from '@/components/RowActions.vue'
+import { useOrgHierarchyFilter } from '@/composables/useOrgHierarchyFilter'
 import { numberFormats } from '@/lib/format'
 import { queryClient } from '@/lib/queryClient'
 import { useDeleteAction } from '@/composables/useDeleteAction'
@@ -47,12 +49,20 @@ const notify = useNotify()
 
 const { selected: selectedYear, year: readyYear } = useSelectedFiscalYearReady()
 const yearOptions = useFiscalYearOptions()
-const selectedOrg = ref<number | null>(null)
 const commitmentStatus = ref<CommitmentStatus | null>(null)
 const budgetSource = ref<BudgetSource | null>(null)
 
-const { data: organizations } = useOrganizationList()
 const { data: permissions } = useMyPermissions()
+const { data: organizations, isLoading: orgsLoading } = useOrganizationList(
+  computed(() => permissions.value !== undefined),
+)
+const {
+  filterSelection,
+  effectiveOrgIds,
+  isExactOrgSelection,
+  permissionsLoaded,
+  updateFilterSelection,
+} = useOrgHierarchyFilter(organizations, permissions)
 
 const canEdit = computed(
   () =>
@@ -60,11 +70,6 @@ const canEdit = computed(
     (permissions.value?.permissions.includes('budget.edit') ?? false),
 )
 const { data: plans } = usePlanList(canEdit)
-
-const orgOptions = computed(() => [
-  { label: 'ทุกหน่วยงาน', value: null },
-  ...(organizations.value ?? []).map((o) => ({ label: o.name_th, value: o.id })),
-])
 
 const statusOptions: { label: string; value: CommitmentStatus | null }[] = [
   { label: 'ทั้งหมด', value: null },
@@ -80,13 +85,14 @@ const budgetSourceOptions: { label: string; value: BudgetSource | null }[] = [
 
 const filters = computed<CommitmentFilters>(() => ({
   fiscal_year: readyYear.value ?? 0,
-  org_id: selectedOrg.value,
+  org_ids: effectiveOrgIds.value.length > 0 ? effectiveOrgIds.value : null,
+  exact_orgs: isExactOrgSelection.value,
   status: commitmentStatus.value,
   budget_source: budgetSource.value,
 }))
 
 const commitmentsQuery = useCommitments(filters)
-const summaryQuery = useCommitmentSummary(readyYear, selectedOrg)
+const summaryQuery = useCommitmentSummary(readyYear, effectiveOrgIds, isExactOrgSelection)
 
 const { bahtPlain: num, count } = numberFormats
 
@@ -122,7 +128,7 @@ const rows = computed(() => commitmentsQuery.data.value ?? [])
 const summaryRows = computed(() => summaryQuery.data.value?.rows ?? [])
 const expandedRows = ref<Record<string, boolean>>({})
 
-watch([selectedYear, selectedOrg, commitmentStatus, budgetSource], () => {
+watch([selectedYear, effectiveOrgIds, commitmentStatus, budgetSource], () => {
   expandedRows.value = {}
 })
 
@@ -169,7 +175,7 @@ const form = reactive<CommitmentForm>(emptyForm())
 function emptyForm(): CommitmentForm {
   return {
     fiscal_year: selectedYear.value,
-    organization_id: selectedOrg.value,
+    organization_id: effectiveOrgIds.value.length === 1 ? effectiveOrgIds.value[0] : null,
     plan_id: null,
     project_id: null,
     activity_id: null,
@@ -372,15 +378,6 @@ const confirmCommitmentDelete = useDeleteAction(useDeleteCommitment(), { success
           class="w-40"
         />
         <Select
-          v-model="selectedOrg"
-          :options="orgOptions"
-          option-label="label"
-          option-value="value"
-          aria-label="เลือกหน่วยงาน"
-          placeholder="ทุกหน่วยงาน"
-          class="w-56"
-        />
-        <Select
           v-model="budgetSource"
           :options="budgetSourceOptions"
           option-label="label"
@@ -393,6 +390,15 @@ const confirmCommitmentDelete = useDeleteAction(useDeleteCommitment(), { success
         </Button>
       </div>
     </PageHeader>
+
+    <OrgHierarchyFilter
+      v-if="permissionsLoaded && ((organizations?.length ?? 0) > 0 || orgsLoading)"
+      :organizations="organizations ?? []"
+      :permissions="permissions"
+      :model-value="filterSelection"
+      :loading="orgsLoading"
+      @update:model-value="updateFilterSelection"
+    />
 
     <div class="flex flex-wrap items-center gap-3">
       <span class="text-sm text-dark-muted">สถานะ:</span>

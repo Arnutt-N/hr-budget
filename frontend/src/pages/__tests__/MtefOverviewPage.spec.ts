@@ -1,10 +1,26 @@
 // @vitest-environment happy-dom
 import { describe, expect, test, vi } from 'vitest'
-import { ref } from 'vue'
+import { ref, type Ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+const routerReplace = vi.fn()
+const capturedMtefSummary: { value: Ref<number[]> | null; exact: Ref<boolean> | null } = { value: null, exact: null }
+const capturedByAgency: { value: Ref<number[]> | null; exact: Ref<boolean> | null } = { value: null, exact: null }
+const capturedFunds: { value: Ref<number[]> | null; exact: Ref<boolean> | null } = { value: null, exact: null }
+const capturedLinks: { value: Ref<number[]> | null; exact: Ref<boolean> | null } = { value: null, exact: null }
+
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ query: {} }),
+  useRouter: () => ({ replace: routerReplace }),
+}))
+vi.mock('@/queries/usePermissions', () => ({
+  useMyPermissions: () => ({
+    data: ref({ is_super_admin: true, has_all_orgs: true, organization_ids: [], permissions: ['report.view'] }),
+  }),
+}))
 
 vi.mock('@/queries/useFiscalYears', () => ({
   useSelectedFiscalYearReady: () => ({
@@ -19,54 +35,77 @@ vi.mock('@/queries/useOrganizations', () => ({
   useOrganizationList: () => ({ data: ref([{ id: 7, name_th: 'กองทดสอบ' }]) }),
 }))
 vi.mock('@/queries/useBudgetDocuments', () => ({
-  useMtefSummary: () => ({
-    data: ref({
-      base_fiscal_year: 2569,
-      organization_id: null,
-      rows: [
-        { target_fiscal_year: 2571, projection_type: 'approved_act', budget_source: 'budgetary', row_count: 1, total_amount: 50 },
-        { target_fiscal_year: 2571, projection_type: 'forward_estimate', budget_source: 'budgetary', row_count: 1, total_amount: 100 },
-        { target_fiscal_year: 2572, projection_type: 'forward_estimate', budget_source: 'budgetary', row_count: 1, total_amount: 200 },
-      ],
-    }),
-    isLoading: ref(false),
-    isError: ref(false),
-    error: ref(null),
-    refetch: vi.fn(),
-  }),
-  useMtefByAgency: () => ({
-    data: ref({
-      base_fiscal_year: 2569,
-      rows: [{ organization_id: 7, org_name: 'กองทดสอบ', target_fiscal_year: 2571, total_amount: 150 }],
-    }),
-    isLoading: ref(false),
-    isError: ref(false),
-    error: ref(null),
-    refetch: vi.fn(),
-  }),
-  useNonBudgetaryFunds: () => ({
-    data: ref({
-      base_fiscal_year: 2569,
-      organization_id: null,
-      rows: [
-        { id: 1, base_fiscal_year: 2569, target_fiscal_year: 2570, organization_id: 7, fund_name: 'กองทุนทดสอบ', metric_category: 'opening_balance', amount: 900, notes: null, org_name: 'กองทดสอบ' },
-      ],
-    }),
-    isLoading: ref(false),
-    isError: ref(false),
-    error: ref(null),
-    refetch: vi.fn(),
-  }),
-  useStrategicLinks: () => ({
-    data: ref({ fiscal_year: 2569, organization_id: null, nodes: [], links: [] }),
-    isLoading: ref(false),
-    isError: ref(false),
-    error: ref(null),
-    refetch: vi.fn(),
-  }),
+  useMtefSummary: (_y: unknown, orgIds: Ref<number[]>, exact?: Ref<boolean>) => {
+    capturedMtefSummary.value = orgIds
+    capturedMtefSummary.exact = exact ?? null
+    return {
+      data: ref({
+        base_fiscal_year: 2569,
+        organization_id: null,
+        rows: [
+          { target_fiscal_year: 2571, projection_type: 'approved_act', budget_source: 'budgetary', row_count: 1, total_amount: 50 },
+          { target_fiscal_year: 2571, projection_type: 'forward_estimate', budget_source: 'budgetary', row_count: 1, total_amount: 100 },
+          { target_fiscal_year: 2572, projection_type: 'forward_estimate', budget_source: 'budgetary', row_count: 1, total_amount: 200 },
+        ],
+      }),
+      isLoading: ref(false),
+      isError: ref(false),
+      error: ref(null),
+      refetch: vi.fn(),
+    }
+  },
+  useMtefByAgency: (_y: unknown, _a?: unknown, orgIds?: Ref<number[]>, exact?: Ref<boolean>) => {
+    capturedByAgency.value = orgIds ?? null
+    capturedByAgency.exact = exact ?? null
+    return {
+      data: ref({
+        base_fiscal_year: 2569,
+        rows: [{ organization_id: 7, org_name: 'กองทดสอบ', target_fiscal_year: 2571, total_amount: 150 }],
+      }),
+      isLoading: ref(false),
+      isError: ref(false),
+      error: ref(null),
+      refetch: vi.fn(),
+    }
+  },
+  useNonBudgetaryFunds: (_y: unknown, orgIds: Ref<number[]>, _a?: unknown, exact?: Ref<boolean>) => {
+    capturedFunds.value = orgIds
+    capturedFunds.exact = exact ?? null
+    return {
+      data: ref({
+        base_fiscal_year: 2569,
+        organization_id: null,
+        rows: [
+          { id: 1, base_fiscal_year: 2569, target_fiscal_year: 2570, organization_id: 7, fund_name: 'กองทุนทดสอบ', metric_category: 'opening_balance', amount: 900, notes: null, org_name: 'กองทดสอบ' },
+        ],
+      }),
+      isLoading: ref(false),
+      isError: ref(false),
+      error: ref(null),
+      refetch: vi.fn(),
+    }
+  },
+  useStrategicLinks: (_y: unknown, orgIds: Ref<number[]>, _a?: unknown, exact?: Ref<boolean>) => {
+    capturedLinks.value = orgIds
+    capturedLinks.exact = exact ?? null
+    return {
+      data: ref({ fiscal_year: 2569, organization_id: null, nodes: [], links: [] }),
+      isLoading: ref(false),
+      isError: ref(false),
+      error: ref(null),
+      refetch: vi.fn(),
+    }
+  },
 }))
 
 import MtefOverviewPage from '../MtefOverviewPage.vue'
+
+const OrgHierarchyFilterStub = {
+  name: 'OrgHierarchyFilter',
+  props: ['modelValue', 'organizations', 'permissions', 'loading'],
+  emits: ['update:modelValue'],
+  template: '<div data-test="org-filter" />',
+}
 
 const stubs = {
   PageHeader: {
@@ -89,6 +128,7 @@ const stubs = {
     template:
       '<div class="grouped">{{ labels.join(",") }}|{{ series.map((s) => s.label + ":" + s.data.join("/")).join(";") }}</div>',
   },
+  OrgHierarchyFilter: OrgHierarchyFilterStub,
 }
 
 function mountPage() {
@@ -121,6 +161,27 @@ describe('MtefOverviewPage', () => {
     const wrapper = mountPage()
     // PageHeader is stubbed above, so its slot text is visible in the output.
     expect(wrapper.text()).toContain('ประมาณการรายจ่ายล่วงหน้า (MTEF)')
+  })
+
+  test('forwards multi-org selection to summary, by-agency, funds, and strategic queries', async () => {
+    routerReplace.mockReset()
+    const wrapper = mountPage()
+    wrapper.findComponent(OrgHierarchyFilterStub).vm.$emit('update:modelValue', {
+      ministryId: 1,
+      departmentId: 2,
+      divisionIds: [11, 12],
+    })
+    await wrapper.vm.$nextTick()
+
+    expect(capturedMtefSummary.value?.value).toEqual([11, 12])
+    expect(capturedMtefSummary.exact?.value).toBe(true)
+    expect(capturedByAgency.value?.value).toEqual([11, 12])
+    expect(capturedByAgency.exact?.value).toBe(true)
+    expect(capturedFunds.value?.value).toEqual([11, 12])
+    expect(capturedFunds.exact?.value).toBe(true)
+    expect(capturedLinks.value?.value).toEqual([11, 12])
+    expect(capturedLinks.exact?.value).toBe(true)
+    expect(routerReplace).toHaveBeenCalled()
   })
 })
 

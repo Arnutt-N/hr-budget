@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, ref } from 'vue'
 import { Inbox } from '@lucide/vue'
 import SelectButton from 'primevue/selectbutton'
 import BudgetExpenseTypeSection from '@/components/BudgetExpenseTypeSection.vue'
@@ -10,26 +9,17 @@ import MonthlyExpenditureChart from '@/components/MonthlyExpenditureChart.vue'
 import OrgHierarchyFilter from '@/components/OrgHierarchyFilter.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
+import { useOrgHierarchyFilter } from '@/composables/useOrgHierarchyFilter'
 import { useDashboardSummary, useMonthlyChart } from '@/queries/useDashboard'
 import { useQuarterlyVsActual } from '@/queries/useBudgetDocuments'
 import { useSelectedFiscalYearReady } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
 import { useMyPermissions } from '@/queries/usePermissions'
 import { useAuthStore } from '@/stores/auth'
-import {
-  buildHierarchyModel,
-  emptyOrgFilterSelection,
-  parseOrgFilterQuery,
-  resolveEffectiveOrgIds,
-  serializeOrgFilterQuery,
-  type OrgFilterSelection,
-} from '@/lib/orgHierarchyFilter'
 import { numberFormats } from '@/lib/format'
 import { formatThaiDate } from '@/lib/date'
 
 // Every series on this page reads the same selected year + org scope (H11).
-const route = useRoute()
-const router = useRouter()
 const { year: readyYear } = useSelectedFiscalYearReady()
 
 const { data: permissions, isError: permissionsError } = useMyPermissions()
@@ -44,43 +34,14 @@ const auth = useAuthStore()
 const canConfigure = computed(() => auth.user?.role === 'admin')
 const { data: organizations, isLoading: orgsLoading } = useOrganizationList(canLoadOrgs)
 
-const filterSelection = ref<OrgFilterSelection>(emptyOrgFilterSelection())
-const hydratedFromUrl = ref(false)
+const {
+  filterSelection,
+  effectiveOrgIds,
+  isExactOrgSelection,
+  permissionsLoaded,
+  updateFilterSelection,
+} = useOrgHierarchyFilter(organizations, permissions)
 
-const allowedOrgIds = computed<readonly number[] | null>(() => {
-  if (!permissions.value) return null
-  if (permissions.value.is_super_admin || permissions.value.has_all_orgs) return null
-  return permissions.value.organization_ids
-})
-
-watch(
-  [organizations, permissions],
-  ([orgRows, perm]) => {
-    if (hydratedFromUrl.value || !perm || !orgRows || orgRows.length === 0) return
-    const model = buildHierarchyModel(orgRows, allowedOrgIds.value)
-    filterSelection.value = parseOrgFilterQuery(route.query, model)
-    hydratedFromUrl.value = true
-  },
-  { immediate: true },
-)
-
-function updateFilterSelection(next: OrgFilterSelection): void {
-  filterSelection.value = next
-  const serialized = serializeOrgFilterQuery(next)
-  const nextQuery: Record<string, string | string[]> = {}
-  for (const [key, value] of Object.entries(route.query)) {
-    if (key === 'ministry' || key === 'dept' || key === 'orgs') continue
-    if (typeof value === 'string') nextQuery[key] = value
-    else if (Array.isArray(value)) {
-      nextQuery[key] = value.filter((item): item is string => typeof item === 'string')
-    }
-  }
-  Object.assign(nextQuery, serialized)
-  void router.replace({ query: nextQuery })
-}
-
-const effectiveOrgIds = computed(() => resolveEffectiveOrgIds(filterSelection.value))
-const isExactOrgSelection = computed(() => filterSelection.value.divisionIds.length > 0)
 const summaryQuery = useDashboardSummary(readyYear, undefined, effectiveOrgIds, isExactOrgSelection)
 const chartQuery = useMonthlyChart(readyYear, undefined, effectiveOrgIds, isExactOrgSelection)
 
@@ -89,7 +50,6 @@ const canViewReports = computed(
     permissions.value?.is_super_admin === true ||
     (permissions.value?.permissions.includes('report.view') ?? false),
 )
-const permissionsLoaded = computed(() => permissions.value !== undefined)
 const vsQuery = useQuarterlyVsActual(readyYear, effectiveOrgIds, canViewReports, isExactOrgSelection)
 
 const pageSubtitle = computed(() =>

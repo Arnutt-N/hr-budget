@@ -295,11 +295,21 @@ function toStrategicLinks(raw: Wire): StrategicLinks {
 interface FiscalOrgParams {
   fiscal_year: number
   org_id?: number | null
+  org_ids?: readonly number[] | OrgIdsInput | null
+  exact_orgs?: boolean
 }
 
 function fiscalOrgQuery(params: FiscalOrgParams, yearKey = 'fiscal_year'): URLSearchParams {
   const search = new URLSearchParams({ [yearKey]: String(params.fiscal_year) })
-  if (params.org_id != null) search.set('org_id', String(params.org_id))
+  if (Array.isArray(params.org_ids)) {
+    if (params.org_ids.length > 0) {
+      appendOrgIdsParam(search, [...params.org_ids], params.exact_orgs ?? false)
+    }
+  } else if (typeof params.org_ids === 'number' && params.org_ids > 0) {
+    appendOrgIdsParam(search, params.org_ids, params.exact_orgs ?? false)
+  } else if (params.org_id != null) {
+    search.set('org_id', String(params.org_id))
+  }
   return search
 }
 
@@ -397,9 +407,14 @@ export async function deleteCommitment(id: number): Promise<ApiResponse<unknown>
 
 export async function fetchCommitmentSummary(
   fiscalYear: number,
-  orgId?: number | null,
+  orgIds?: OrgIdsInput | readonly number[],
+  exactOrgs = false,
 ): Promise<ApiResponse<CommitmentSummary>> {
-  const search = fiscalOrgQuery({ fiscal_year: fiscalYear, org_id: orgId })
+  const search = fiscalOrgQuery({
+    fiscal_year: fiscalYear,
+    org_ids: Array.isArray(orgIds) ? [...orgIds] : orgIds,
+    exact_orgs: exactOrgs,
+  })
   const res = await apiFetch<Wire>(`/commitments/summary?${search.toString()}`)
   return res.success && res.data
     ? { ...res, data: toCommitmentSummary(res.data) }
@@ -409,9 +424,17 @@ export async function fetchCommitmentSummary(
 
 export async function fetchMtefSummary(
   baseFiscalYear: number,
-  orgId?: number | null,
+  orgIds?: OrgIdsInput | readonly number[],
+  exactOrgs = false,
 ): Promise<ApiResponse<MtefSummary>> {
-  const search = fiscalOrgQuery({ fiscal_year: baseFiscalYear, org_id: orgId }, 'base_fiscal_year')
+  const search = fiscalOrgQuery(
+    {
+      fiscal_year: baseFiscalYear,
+      org_ids: Array.isArray(orgIds) ? [...orgIds] : orgIds,
+      exact_orgs: exactOrgs,
+    },
+    'base_fiscal_year',
+  )
   const res = await apiFetch<Wire>(`/mtef/summary?${search.toString()}`)
   return res.success && res.data
     ? { ...res, data: toMtefSummary(res.data) }
@@ -420,8 +443,17 @@ export async function fetchMtefSummary(
 
 export async function fetchMtefByAgency(
   baseFiscalYear: number,
+  orgIds?: OrgIdsInput | readonly number[],
+  exactOrgs = false,
 ): Promise<ApiResponse<MtefByAgency>> {
-  const search = fiscalOrgQuery({ fiscal_year: baseFiscalYear }, 'base_fiscal_year')
+  const search = fiscalOrgQuery(
+    {
+      fiscal_year: baseFiscalYear,
+      org_ids: Array.isArray(orgIds) ? [...orgIds] : orgIds,
+      exact_orgs: exactOrgs,
+    },
+    'base_fiscal_year',
+  )
   const res = await apiFetch<Wire>(`/mtef/by-agency?${search.toString()}`)
   return res.success && res.data
     ? { ...res, data: toMtefByAgency(res.data) }
@@ -430,9 +462,17 @@ export async function fetchMtefByAgency(
 
 export async function fetchNonBudgetaryFunds(
   baseFiscalYear: number,
-  orgId?: number | null,
+  orgIds?: OrgIdsInput | readonly number[],
+  exactOrgs = false,
 ): Promise<ApiResponse<FundPlanList>> {
-  const search = fiscalOrgQuery({ fiscal_year: baseFiscalYear, org_id: orgId }, 'base_fiscal_year')
+  const search = fiscalOrgQuery(
+    {
+      fiscal_year: baseFiscalYear,
+      org_ids: Array.isArray(orgIds) ? [...orgIds] : orgIds,
+      exact_orgs: exactOrgs,
+    },
+    'base_fiscal_year',
+  )
   const res = await apiFetch<Wire>(`/non-budgetary-funds?${search.toString()}`)
   return res.success && res.data
     ? { ...res, data: toFundPlanList(res.data) }
@@ -442,9 +482,14 @@ export async function fetchNonBudgetaryFunds(
 
 export async function fetchStrategicLinks(
   fiscalYear: number,
-  orgId?: number | null,
+  orgIds?: OrgIdsInput | readonly number[],
+  exactOrgs = false,
 ): Promise<ApiResponse<StrategicLinks>> {
-  const search = fiscalOrgQuery({ fiscal_year: fiscalYear, org_id: orgId })
+  const search = fiscalOrgQuery({
+    fiscal_year: fiscalYear,
+    org_ids: Array.isArray(orgIds) ? [...orgIds] : orgIds,
+    exact_orgs: exactOrgs,
+  })
   const res = await apiFetch<Wire>(`/strategic-links?${search.toString()}`)
   return res.success && res.data
     ? { ...res, data: toStrategicLinks(res.data) }

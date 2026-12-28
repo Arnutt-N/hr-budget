@@ -1,10 +1,20 @@
 // @vitest-environment happy-dom
 import { describe, expect, test, vi } from 'vitest'
-import { ref } from 'vue'
+import { ref, type Ref } from 'vue'
 import { mount } from '@vue/test-utils'
 
+const routerReplace = vi.fn()
 const permissionsRef = { value: null as unknown }
 let capturedFilters: { value: unknown } | null = null
+const capturedSummaryOrgIds: { value: Ref<number[]> | null; exact: Ref<boolean> | null } = {
+  value: null,
+  exact: null,
+}
+
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ query: {} }),
+  useRouter: () => ({ replace: routerReplace }),
+}))
 
 vi.mock('@/queries/useFiscalYears', () => ({
   useSelectedFiscalYearReady: () => ({
@@ -35,19 +45,23 @@ vi.mock('@/queries/useBudgetDocuments', () => ({
       refetch: vi.fn(),
     }
   },
-  useCommitmentSummary: () => ({
-    data: ref({
-      fiscal_year: 2569,
-      organization_id: null,
-      rows: [
-        { schedule_fiscal_year: 2570, schedule_type: 'future_committed', commitment_count: 2, total_amount: 1200 },
-      ],
-    }),
-    isLoading: ref(false),
-    isError: ref(false),
-    error: ref(null),
-    refetch: vi.fn(),
-  }),
+  useCommitmentSummary: (_y: unknown, orgIds: Ref<number[]>, exact?: Ref<boolean>) => {
+    capturedSummaryOrgIds.value = orgIds
+    capturedSummaryOrgIds.exact = exact ?? null
+    return {
+      data: ref({
+        fiscal_year: 2569,
+        organization_id: null,
+        rows: [
+          { schedule_fiscal_year: 2570, schedule_type: 'future_committed', commitment_count: 2, total_amount: 1200 },
+        ],
+      }),
+      isLoading: ref(false),
+      isError: ref(false),
+      error: ref(null),
+      refetch: vi.fn(),
+    }
+  },
   useCreateCommitment: () => ({ mutateAsync: vi.fn() }),
   useUpdateCommitment: () => ({ mutateAsync: vi.fn() }),
   useDeleteCommitment: () => ({ mutateAsync: vi.fn() }),
@@ -57,6 +71,13 @@ vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
 vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: vi.fn() }) }))
 
 import CommitmentsPage from '../CommitmentsPage.vue'
+
+const OrgHierarchyFilterStub = {
+  name: 'OrgHierarchyFilter',
+  props: ['modelValue', 'organizations', 'permissions', 'loading'],
+  emits: ['update:modelValue'],
+  template: '<div data-test="org-filter" />',
+}
 
 const stubs = {
   PageHeader: { template: '<div><slot /></div>' },
@@ -86,6 +107,7 @@ const stubs = {
   Tag: { props: ['value'], template: '<span class="tag">{{ value }}</span>' },
   Textarea: { template: '<textarea />' },
   CommitmentSchedulesTimeline: true,
+  OrgHierarchyFilter: OrgHierarchyFilterStub,
 }
 
 function mountPage() {
@@ -124,5 +146,23 @@ describe('CommitmentsPage', () => {
 
     permissionsRef.value = { is_super_admin: false, permissions: ['report.view', 'budget.edit'] }
     expect(mountPage().text()).toContain('เพิ่มรายการผูกพัน')
+  })
+
+  test('forwards multi-org selection to list filters, summary query, and router', async () => {
+    routerReplace.mockReset()
+    permissionsRef.value = { is_super_admin: true, has_all_orgs: true, organization_ids: [], permissions: ['report.view'] }
+    const wrapper = mountPage()
+    wrapper.findComponent(OrgHierarchyFilterStub).vm.$emit('update:modelValue', {
+      ministryId: 1,
+      departmentId: 2,
+      divisionIds: [11, 12],
+    })
+    await wrapper.vm.$nextTick()
+
+    expect((capturedFilters?.value as { org_ids: number[]; exact_orgs: boolean }).org_ids).toEqual([11, 12])
+    expect((capturedFilters?.value as { org_ids: number[]; exact_orgs: boolean }).exact_orgs).toBe(true)
+    expect(capturedSummaryOrgIds.value?.value).toEqual([11, 12])
+    expect(capturedSummaryOrgIds.exact?.value).toBe(true)
+    expect(routerReplace).toHaveBeenCalled()
   })
 })

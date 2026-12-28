@@ -239,4 +239,29 @@ describe('budget document api request shapes', () => {
     expect(res.data?.[0].total_amount).toBe(100.5)
     expect(res.data?.[0].organization_id).toBe(7)
   })
+
+  test('serializes org_ids and exact_orgs across Group 2 endpoints', async () => {
+    await fetchQuarterlyPlans({ fiscal_year: 2570, org_ids: [11, 12], exact_orgs: true })
+    expect(lastCall()[0]).toBe('/api/v1/quarterly-plans?fiscal_year=2570&org_ids=11%2C12&exact_orgs=1')
+
+    await fetchCommitments({ fiscal_year: 2570, org_ids: [11, 12], exact_orgs: true })
+    expect(lastCall()[0]).toBe('/api/v1/commitments?fiscal_year=2570&org_ids=11%2C12&exact_orgs=1')
+
+    stubFetch(200, { success: true, data: { rows: [] } })
+    await fetchCommitmentSummary(2570, [11, 12], true)
+    expect(lastCall()[0]).toBe('/api/v1/commitments/summary?fiscal_year=2570&org_ids=11%2C12&exact_orgs=1')
+
+    await fetchMtefSummary(2570, [11, 12], true)
+    expect(lastCall()[0]).toBe('/api/v1/mtef/summary?base_fiscal_year=2570&org_ids=11%2C12&exact_orgs=1')
+
+    await fetchMtefByAgency(2570, [11, 12], true)
+    expect(lastCall()[0]).toBe('/api/v1/mtef/by-agency?base_fiscal_year=2570&org_ids=11%2C12&exact_orgs=1')
+
+    await fetchNonBudgetaryFunds(2570, [11, 12], true)
+    expect(lastCall()[0]).toBe('/api/v1/non-budgetary-funds?base_fiscal_year=2570&org_ids=11%2C12&exact_orgs=1')
+
+    stubFetch(200, { success: true, data: { nodes: [], links: [] } })
+    await fetchStrategicLinks(2570, [11, 12], true)
+    expect(lastCall()[0]).toBe('/api/v1/strategic-links?fiscal_year=2570&org_ids=11%2C12&exact_orgs=1')
+  })
 })

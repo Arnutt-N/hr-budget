@@ -14,9 +14,12 @@ import PageHeader from '@/components/PageHeader.vue'
 import QueryErrorState from '@/components/QueryErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import GroupedBarChart from '@/components/GroupedBarChart.vue'
+import OrgHierarchyFilter from '@/components/OrgHierarchyFilter.vue'
+import { useOrgHierarchyFilter } from '@/composables/useOrgHierarchyFilter'
 import { numberFormats } from '@/lib/format'
 import { useSelectedFiscalYearReady, useFiscalYearOptions } from '@/queries/useFiscalYears'
 import { useOrganizationList } from '@/queries/useOrganizations'
+import { useMyPermissions } from '@/queries/usePermissions'
 import {
   useMtefByAgency,
   useMtefSummary,
@@ -31,30 +34,33 @@ import type {
 
 const { selected: selectedYear, year: readyYear } = useSelectedFiscalYearReady()
 const yearOptions = useFiscalYearOptions()
-const selectedOrg = ref<number | null>(null)
-const { data: organizations } = useOrganizationList()
+const { data: permissions } = useMyPermissions()
+const { data: organizations, isLoading: orgsLoading } = useOrganizationList(
+  computed(() => permissions.value !== undefined),
+)
+const {
+  filterSelection,
+  effectiveOrgIds,
+  isExactOrgSelection,
+  permissionsLoaded,
+  updateFilterSelection,
+} = useOrgHierarchyFilter(organizations, permissions)
 
 const activeTab = ref<'overview' | 'funds' | 'strategic'>('overview')
 const overviewActive = computed(() => activeTab.value === 'overview')
 const fundsActive = computed(() => activeTab.value === 'funds')
 const strategicActive = computed(() => activeTab.value === 'strategic')
 
-const orgOptions = computed(() => [
-  { label: 'ทุกหน่วยงาน', value: null },
-  ...(organizations.value ?? []).map((o) => ({ label: o.name_th, value: o.id })),
-])
-
-const summaryQuery = useMtefSummary(readyYear, selectedOrg)
-// Backend by-agency has no org_id param, so honor the picker client-side.
-const byAgencyQuery = useMtefByAgency(readyYear, overviewActive)
+const summaryQuery = useMtefSummary(readyYear, effectiveOrgIds, isExactOrgSelection)
+const byAgencyQuery = useMtefByAgency(readyYear, overviewActive, effectiveOrgIds, isExactOrgSelection)
 const agencyKeyRows = computed(() =>
   (byAgencyQuery.data.value?.rows ?? []).map((row) => ({
     ...row,
     agencyKey: `${row.organization_id}-${row.target_fiscal_year}`,
   })),
 )
-const fundsQuery = useNonBudgetaryFunds(readyYear, selectedOrg, fundsActive)
-const strategicQuery = useStrategicLinks(readyYear, selectedOrg, strategicActive)
+const fundsQuery = useNonBudgetaryFunds(readyYear, effectiveOrgIds, fundsActive, isExactOrgSelection)
+const strategicQuery = useStrategicLinks(readyYear, effectiveOrgIds, strategicActive, isExactOrgSelection)
 
 const { bahtPlain: num } = numberFormats
 
@@ -105,11 +111,7 @@ const chart = computed(() => {
   return { labels: years.map(String), series }
 })
 
-const agencyRows = computed(() =>
-  agencyKeyRows.value.filter(
-    (row) => selectedOrg.value === null || row.organization_id === selectedOrg.value,
-  ),
-)
+const agencyRows = computed(() => agencyKeyRows.value)
 
 // Group outside-budget rows by fund + metric category.
 const fundGroups = computed(() => {
@@ -159,17 +161,17 @@ const hasStrategicData = computed(
           aria-label="เลือกปีฐาน"
           class="w-40"
         />
-        <Select
-          v-model="selectedOrg"
-          :options="orgOptions"
-          option-label="label"
-          option-value="value"
-          aria-label="เลือกหน่วยงาน"
-          placeholder="ทุกหน่วยงาน"
-          class="w-56"
-        />
       </div>
     </PageHeader>
+
+    <OrgHierarchyFilter
+      v-if="permissionsLoaded && ((organizations?.length ?? 0) > 0 || orgsLoading)"
+      :organizations="organizations ?? []"
+      :permissions="permissions"
+      :model-value="filterSelection"
+      :loading="orgsLoading"
+      @update:model-value="updateFilterSelection"
+    />
 
     <Tabs v-model:value="activeTab">
       <TabList>

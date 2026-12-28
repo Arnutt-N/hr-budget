@@ -33,23 +33,30 @@ function invalidateAll(qc: ReturnType<typeof useQueryClient>): void {
 }
 
 
+function toOrgIdsInput(input: OrgIdsInput | readonly number[]): OrgIdsInput {
+  return Array.isArray(input) ? [...input] : (input as number | null | undefined)
+}
+
 export function useQuarterlyPlans(
   fiscalYear: Ref<number | undefined>,
-  orgId: Ref<number | null>,
+  orgIds: Ref<OrgIdsInput | readonly number[]>,
   planId?: Ref<number | null>,
+  exactOrgs?: Ref<boolean>,
 ) {
   return useQuery({
     queryKey: computed(() => [
       ...QUERY_KEY,
       'quarterly-plans',
       fiscalYear.value,
-      orgId.value,
+      orgIdsQueryKey(toOrgIdsInput(orgIds.value), exactOrgs?.value ?? false),
       planId?.value ?? null,
     ]),
     queryFn: async () => {
+      const normalized = toOrgIdsInput(orgIds.value)
       const res = await fetchQuarterlyPlans({
         fiscal_year: fiscalYear.value as number,
-        org_id: orgId.value,
+        org_ids: Array.isArray(normalized) ? normalized : normalized ? [normalized] : null,
+        exact_orgs: exactOrgs?.value ?? false,
         plan_id: planId?.value ?? null,
       })
       return requireData(res, 'โหลดแผนการใช้จ่ายรายไตรมาสไม่สำเร็จ')
@@ -130,7 +137,10 @@ export function useCommitments(filters: Ref<CommitmentFilters>) {
       ...QUERY_KEY,
       'commitments',
       filters.value.fiscal_year,
-      filters.value.org_id ?? null,
+      orgIdsQueryKey(
+        filters.value.org_ids ? [...filters.value.org_ids] : filters.value.org_id ?? null,
+        filters.value.exact_orgs ?? false,
+      ),
       filters.value.status ?? null,
       filters.value.budget_source ?? null,
       filters.value.province_id ?? null,
@@ -163,17 +173,25 @@ export function useCommitmentDetail(id: MaybeRef<number>) {
   })
 }
 
-export function useCommitmentSummary(fiscalYear: Ref<number | undefined>, orgId: Ref<number | null>) {
+export function useCommitmentSummary(
+  fiscalYear: Ref<number | undefined>,
+  orgIds: Ref<OrgIdsInput | readonly number[]>,
+  exactOrgs?: Ref<boolean>,
+) {
   return useQuery({
     queryKey: computed(() => [
       ...QUERY_KEY,
       'commitments',
       'summary',
       fiscalYear.value,
-      orgId.value,
+      orgIdsQueryKey(toOrgIdsInput(orgIds.value), exactOrgs?.value ?? false),
     ]),
     queryFn: async () => {
-      const res = await fetchCommitmentSummary(fiscalYear.value as number, orgId.value)
+      const res = await fetchCommitmentSummary(
+        fiscalYear.value as number,
+        toOrgIdsInput(orgIds.value),
+        exactOrgs?.value ?? false,
+      )
       return requireData(res, 'โหลดสรุปรายการผูกพันไม่สำเร็จ')
     },
     enabled: computed(() => (fiscalYear.value ?? 0) > 0),
@@ -216,22 +234,51 @@ export function useDeleteCommitment() {
 }
 
 
-export function useMtefSummary(baseFiscalYear: Ref<number | undefined>, orgId: Ref<number | null>) {
+export function useMtefSummary(
+  baseFiscalYear: Ref<number | undefined>,
+  orgIds: Ref<OrgIdsInput | readonly number[]>,
+  exactOrgs?: Ref<boolean>,
+) {
   return useQuery({
-    queryKey: computed(() => [...QUERY_KEY, 'mtef', 'summary', baseFiscalYear.value, orgId.value]),
+    queryKey: computed(() => [
+      ...QUERY_KEY,
+      'mtef',
+      'summary',
+      baseFiscalYear.value,
+      orgIdsQueryKey(toOrgIdsInput(orgIds.value), exactOrgs?.value ?? false),
+    ]),
     queryFn: async () => {
-      const res = await fetchMtefSummary(baseFiscalYear.value as number, orgId.value)
+      const res = await fetchMtefSummary(
+        baseFiscalYear.value as number,
+        toOrgIdsInput(orgIds.value),
+        exactOrgs?.value ?? false,
+      )
       return requireData(res, 'โหลดข้อมูล MTEF ไม่สำเร็จ')
     },
     enabled: computed(() => (baseFiscalYear.value ?? 0) > 0),
   })
 }
 
-export function useMtefByAgency(baseFiscalYear: Ref<number | undefined>, active?: Ref<boolean>) {
+export function useMtefByAgency(
+  baseFiscalYear: Ref<number | undefined>,
+  active?: Ref<boolean>,
+  orgIds?: Ref<OrgIdsInput | readonly number[]>,
+  exactOrgs?: Ref<boolean>,
+) {
   return useQuery({
-    queryKey: computed(() => [...QUERY_KEY, 'mtef', 'by-agency', baseFiscalYear.value]),
+    queryKey: computed(() => [
+      ...QUERY_KEY,
+      'mtef',
+      'by-agency',
+      baseFiscalYear.value,
+      orgIdsQueryKey(orgIds ? toOrgIdsInput(orgIds.value) : null, exactOrgs?.value ?? false),
+    ]),
     queryFn: async () => {
-      const res = await fetchMtefByAgency(baseFiscalYear.value as number)
+      const res = await fetchMtefByAgency(
+        baseFiscalYear.value as number,
+        orgIds ? toOrgIdsInput(orgIds.value) : null,
+        exactOrgs?.value ?? false,
+      )
       return requireData(res, 'โหลดข้อมูล MTEF รายหน่วยงานไม่สำเร็จ')
     },
     enabled: computed(() => (baseFiscalYear.value ?? 0) > 0 && (active?.value ?? true)),
@@ -240,18 +287,23 @@ export function useMtefByAgency(baseFiscalYear: Ref<number | undefined>, active?
 
 export function useNonBudgetaryFunds(
   baseFiscalYear: Ref<number | undefined>,
-  orgId: Ref<number | null>,
+  orgIds: Ref<OrgIdsInput | readonly number[]>,
   active?: Ref<boolean>,
+  exactOrgs?: Ref<boolean>,
 ) {
   return useQuery({
     queryKey: computed(() => [
       ...QUERY_KEY,
       'non-budgetary-funds',
       baseFiscalYear.value,
-      orgId.value,
+      orgIdsQueryKey(toOrgIdsInput(orgIds.value), exactOrgs?.value ?? false),
     ]),
     queryFn: async () => {
-      const res = await fetchNonBudgetaryFunds(baseFiscalYear.value as number, orgId.value)
+      const res = await fetchNonBudgetaryFunds(
+        baseFiscalYear.value as number,
+        toOrgIdsInput(orgIds.value),
+        exactOrgs?.value ?? false,
+      )
       return requireData(res, 'โหลดข้อมูลเงินนอกงบประมาณไม่สำเร็จ')
     },
     enabled: computed(() => (baseFiscalYear.value ?? 0) > 0 && (active?.value ?? true)),
@@ -261,18 +313,23 @@ export function useNonBudgetaryFunds(
 
 export function useStrategicLinks(
   fiscalYear: Ref<number | undefined>,
-  orgId: Ref<number | null>,
+  orgIds: Ref<OrgIdsInput | readonly number[]>,
   active?: Ref<boolean>,
+  exactOrgs?: Ref<boolean>,
 ) {
   return useQuery({
     queryKey: computed(() => [
       ...QUERY_KEY,
       'strategic-links',
       fiscalYear.value,
-      orgId.value,
+      orgIdsQueryKey(toOrgIdsInput(orgIds.value), exactOrgs?.value ?? false),
     ]),
     queryFn: async () => {
-      const res = await fetchStrategicLinks(fiscalYear.value as number, orgId.value)
+      const res = await fetchStrategicLinks(
+        fiscalYear.value as number,
+        toOrgIdsInput(orgIds.value),
+        exactOrgs?.value ?? false,
+      )
       return requireData(res, 'โหลดความเชื่อมโยงยุทธศาสตร์ไม่สำเร็จ')
     },
     enabled: computed(() => (fiscalYear.value ?? 0) > 0 && (active?.value ?? true)),

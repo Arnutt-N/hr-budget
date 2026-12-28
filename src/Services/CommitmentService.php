@@ -26,28 +26,30 @@ final class CommitmentService
 
     /**
      * @param array<string,mixed> $user
+     * @param int|list<int>|null $organizationIds
      * @return array<int,array<string,mixed>>|null null = explicit org outside the caller's scope
      */
     public function list(
         array $user,
         int $fiscalYear,
-        ?int $organizationId = null,
+        int|array|null $organizationIds = null,
         ?string $status = null,
         ?string $budgetSource = null,
         ?int $provinceId = null,
+        bool $exactOrgs = false,
     ): ?array {
-        $orgIds = $this->resolver->readOrgIds($user);
-        if (!AccessScopeResolver::allowsOrg($orgIds, $organizationId)) {
+        $resolved = $this->resolver->resolveOrgFilterScope($user, $organizationIds, $exactOrgs);
+        if ($resolved['denied']) {
             return null;
         }
 
         return $this->repo->list(
             $fiscalYear,
-            $organizationId,
+            null,
             $status,
             $budgetSource,
             $provinceId,
-            AccessScopeResolver::idsFilter($orgIds, 'c.organization_id'),
+            AccessScopeResolver::idsFilter($resolved['effectiveOrgIds'], 'c.organization_id'),
         );
     }
 
@@ -159,22 +161,28 @@ final class CommitmentService
      * Commitment burden grouped by schedule fiscal year and type.
      *
      * @param array<string,mixed> $user
+     * @param int|list<int>|null $organizationIds
      * @return array<string,mixed>|null null = explicit org outside the caller's scope
      */
-    public function summary(array $user, int $fiscalYear, ?int $organizationId = null): ?array
-    {
-        $orgIds = $this->resolver->readOrgIds($user);
-        if (!AccessScopeResolver::allowsOrg($orgIds, $organizationId)) {
+    public function summary(
+        array $user,
+        int $fiscalYear,
+        int|array|null $organizationIds = null,
+        bool $exactOrgs = false,
+    ): ?array {
+        $resolved = $this->resolver->resolveOrgFilterScope($user, $organizationIds, $exactOrgs);
+        if ($resolved['denied']) {
             return null;
         }
 
         return [
             'fiscal_year' => $fiscalYear,
-            'organization_id' => $organizationId,
+            'organization_id' => $resolved['singleOrgId'],
+            'organization_ids' => $resolved['requestedIds'],
             'rows' => $this->repo->summary(
                 $fiscalYear,
-                $organizationId,
-                AccessScopeResolver::idsFilter($orgIds, 'c.organization_id'),
+                null,
+                AccessScopeResolver::idsFilter($resolved['effectiveOrgIds'], 'c.organization_id'),
             ),
         ];
     }

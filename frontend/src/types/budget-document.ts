@@ -58,6 +58,8 @@ export interface QuarterlyPlanPayload {
 export interface QuarterlyPlanFilters {
   fiscal_year: number
   org_id?: number | null
+  org_ids?: readonly number[] | null
+  exact_orgs?: boolean
   plan_id?: number | null
 }
 
@@ -155,6 +157,8 @@ export interface CommitmentPayload {
 export interface CommitmentFilters {
   fiscal_year: number
   org_id?: number | null
+  org_ids?: readonly number[] | null
+  exact_orgs?: boolean
   status?: CommitmentStatus | null
   budget_source?: BudgetSource | null
   province_id?: number | null

@@ -35,7 +35,7 @@ final class StrategicController
                 ApiResponse::validationFailed($errors, 'ข้อมูลไม่ถูกต้อง', $exit);
                 return;
             }
-            $result = $this->service->strategicLinks($user, $dto->fiscalYear, $dto->orgId());
+            $result = $this->service->strategicLinks($user, $dto->fiscalYear, $dto->orgIds(), $dto->exactOrgs);
             if ($result === null) {
                 ApiResponse::forbidden(self::READ_DENIED, $exit);
                 return;
@@ -58,7 +58,7 @@ final class StrategicController
                 ApiResponse::validationFailed($errors, 'ข้อมูลไม่ถูกต้อง', $exit);
                 return;
             }
-            $result = $this->service->expenditureNature($user, $dto->fiscalYear, $dto->orgId());
+            $result = $this->service->expenditureNature($user, $dto->fiscalYear, $dto->orgIds(), $dto->exactOrgs);
             if ($result === null) {
                 ApiResponse::forbidden(self::READ_DENIED, $exit);
                 return;

@@ -54,7 +54,7 @@ final class QuarterlyPlanController
                 return;
             }
 
-            $result = $this->service->list($user, $dto->fiscalYear, $dto->orgId(), $planId);
+            $result = $this->service->list($user, $dto->fiscalYear, $dto->orgIds(), $planId, $dto->exactOrgs);
             if ($result === null) {
                 ApiResponse::forbidden(self::READ_DENIED, $exit);
                 return;

@@ -62,58 +62,83 @@ final class MtefService
 
     /**
      * @param array<string,mixed> $user
+     * @param int|list<int>|null $organizationIds
      * @return array<string,mixed>|null null = explicit org outside the caller's scope
      */
-    public function summary(array $user, int $baseFiscalYear, ?int $organizationId = null): ?array
-    {
-        $orgIds = $this->resolver->readOrgIds($user);
-        if (!AccessScopeResolver::allowsOrg($orgIds, $organizationId)) {
+    public function summary(
+        array $user,
+        int $baseFiscalYear,
+        int|array|null $organizationIds = null,
+        bool $exactOrgs = false,
+    ): ?array {
+        $resolved = $this->resolver->resolveOrgFilterScope($user, $organizationIds, $exactOrgs);
+        if ($resolved['denied']) {
             return null;
         }
 
         return [
             'base_fiscal_year' => $baseFiscalYear,
-            'organization_id' => $organizationId,
+            'organization_id' => $resolved['singleOrgId'],
+            'organization_ids' => $resolved['requestedIds'],
             'rows' => $this->repo->summary(
                 $baseFiscalYear,
-                $organizationId,
-                AccessScopeResolver::idsFilter($orgIds),
+                null,
+                AccessScopeResolver::idsFilter($resolved['effectiveOrgIds']),
             ),
         ];
     }
 
     /**
      * @param array<string,mixed> $user
-     * @return array<string,mixed>
-     */
-    public function byAgency(array $user, int $baseFiscalYear): array
-    {
-        $orgIds = $this->resolver->readOrgIds($user);
-
-        return [
-            'base_fiscal_year' => $baseFiscalYear,
-            'rows' => $this->repo->byAgency($baseFiscalYear, AccessScopeResolver::idsFilter($orgIds, 'm.organization_id')),
-        ];
-    }
-
-    /**
-     * @param array<string,mixed> $user
+     * @param int|list<int>|null $organizationIds
      * @return array<string,mixed>|null null = explicit org outside the caller's scope
      */
-    public function nonBudgetaryFunds(array $user, int $baseFiscalYear, ?int $organizationId = null): ?array
-    {
-        $orgIds = $this->resolver->readOrgIds($user);
-        if (!AccessScopeResolver::allowsOrg($orgIds, $organizationId)) {
+    public function byAgency(
+        array $user,
+        int $baseFiscalYear,
+        int|array|null $organizationIds = null,
+        bool $exactOrgs = false,
+    ): ?array {
+        $resolved = $this->resolver->resolveOrgFilterScope($user, $organizationIds, $exactOrgs);
+        if ($resolved['denied']) {
             return null;
         }
 
         return [
             'base_fiscal_year' => $baseFiscalYear,
-            'organization_id' => $organizationId,
+            'organization_id' => $resolved['singleOrgId'],
+            'organization_ids' => $resolved['requestedIds'],
+            'rows' => $this->repo->byAgency(
+                $baseFiscalYear,
+                AccessScopeResolver::idsFilter($resolved['effectiveOrgIds'], 'm.organization_id'),
+            ),
+        ];
+    }
+
+    /**
+     * @param array<string,mixed> $user
+     * @param int|list<int>|null $organizationIds
+     * @return array<string,mixed>|null null = explicit org outside the caller's scope
+     */
+    public function nonBudgetaryFunds(
+        array $user,
+        int $baseFiscalYear,
+        int|array|null $organizationIds = null,
+        bool $exactOrgs = false,
+    ): ?array {
+        $resolved = $this->resolver->resolveOrgFilterScope($user, $organizationIds, $exactOrgs);
+        if ($resolved['denied']) {
+            return null;
+        }
+
+        return [
+            'base_fiscal_year' => $baseFiscalYear,
+            'organization_id' => $resolved['singleOrgId'],
+            'organization_ids' => $resolved['requestedIds'],
             'rows' => $this->repo->fundPlans(
                 $baseFiscalYear,
-                $organizationId,
-                AccessScopeResolver::idsFilter($orgIds, 'f.organization_id'),
+                null,
+                AccessScopeResolver::idsFilter($resolved['effectiveOrgIds'], 'f.organization_id'),
             ),
         ];
     }

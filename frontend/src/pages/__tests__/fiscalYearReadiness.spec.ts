@@ -47,6 +47,10 @@ vi.mock('@/api/disbursementKpi', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/disbursementKpi')>()),
   fetchDisbursementKpi: api.fetchDisbursementKpi,
 }))
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ query: {} }),
+  useRouter: () => ({ replace: vi.fn() }),
+}))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { role: 'viewer' } }) }))
 vi.mock('@/api/rbac', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/rbac')>()),
@@ -169,9 +173,9 @@ describe('fiscal-year readiness', () => {
     })
     await vi.waitFor(() => expect(api.fetchMtefSummary).toHaveBeenCalledTimes(1))
 
-    expect(api.fetchMtefSummary).toHaveBeenCalledWith(DB_YEAR, null)
-    expect(api.fetchMtefByAgency).toHaveBeenCalledWith(DB_YEAR)
-    expect(api.fetchMtefSummary).not.toHaveBeenCalledWith(osClockYear, null)
+    expect(api.fetchMtefSummary).toHaveBeenCalledWith(DB_YEAR, [], false)
+    expect(api.fetchMtefByAgency).toHaveBeenCalledWith(DB_YEAR, [], false)
+    expect(api.fetchMtefSummary).not.toHaveBeenCalledWith(osClockYear, expect.anything(), expect.anything())
   })
 })
 
